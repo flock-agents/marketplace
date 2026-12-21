@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.6.2",
+  "version": "5.6.3-beta.1",
   "minFlockVersion": "0.35.0",
   "type": "fullstack",
   "access": "private",
@@ -326,7 +326,7 @@
         }
       ],
       "required": "later",
-      "help": "Sent by the Meal Planner itself, once per home, when a read of a shop's orders ends with something to show (nothing is said otherwise); boughtSaid is what the app worked out from the orders. refill: true on a yes (refill reminders on), false on a no; until a yes nothing due by its cycle goes on a cart."
+      "help": "Sent by the Meal Planner itself, once per home, with the next morning message after a read of a shop's orders ends with something to show (nothing is said otherwise); boughtSaid is what the app worked out from the orders. refill: true on a yes (refill reminders on), false on a no; until a yes nothing due by its cycle goes on a cart."
     },
     {
       "id": "final",
@@ -1113,7 +1113,7 @@
       },
       {
         "name": "get_reminder",
-        "description": "The daily message to send now, built from the plan and the carts. { which: morning | prep, date?: the date the message's wake gave, YYYY-MM-DD (so a call after midnight builds that same message) }. morning is tomorrow's meals and tomorrow's cart: it puts on what is due by each item's cycle and what the meals ahead need, each for tomorrow, once however often you call it; when the prep message is set to the same time, tonight's prep is in it too. prep is tonight's prep only, and empty on a day with nothing to do tonight or when the morning message carries it. Nothing is asked about stock. Answers { which, date, meals, added, cart_items, tomorrow: [{ app, items, total }], delivery_gap, prep, ordered: [{ order_id, app, message }], empty, messages, carts: [{ order_id, app, status, lines, sync }] }. empty: send nothing. Send each of messages as its own message, in order, word for word, nothing added, in every chat (the plan, then the shopping); never a block. Copy each cart with sync: true (a Zepto or Instamart cart with changes) to its app, then sync_cart, then call get_reminder again with the same which and date and send that answer. Check out every cart in ordered (Order without asking is on; a retry lists the same ones): say its message, check out, record_order.",
+        "description": "The daily message to send now, built from the plan and the carts. { which: morning | prep, date?: the date the message's wake gave, YYYY-MM-DD (so a call after midnight builds that same message) }. morning is tomorrow's meals and tomorrow's cart: it puts on what is due by each item's cycle and what the meals ahead need, each for tomorrow, once however often you call it; when the prep message is set to the same time, tonight's prep is in it too. prep is tonight's prep only, and empty on a day with nothing to do tonight or when the morning message carries it. Nothing is asked about stock. Answers { which, date, meals, added, cart_items, tomorrow: [{ app, items, total }], delivery_gap, prep, ordered: [{ order_id, app, message }], empty, messages, carts: [{ order_id, app, status, lines, sync }] }. empty: nothing to tell them. Each of messages is its own message, in order, word for word, nothing added (the plan, then the shopping, then a question of the planner's own when one is due); never a block. Copy each cart with sync: true (a Zepto or Instamart cart with changes) to its app, then sync_cart, then call get_reminder again with the same which and date and use that answer. Check out every cart in ordered (Order without asking is on; a retry lists the same ones): say its message, check out, record_order.",
         "use": "A daily message wake: build the morning message or the evening prep message to send.",
         "input": {
           "type": "object",

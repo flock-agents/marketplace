@@ -193,7 +193,7 @@ only: `from: "request"`). Precedence (`withHabit`, `habitFor`): what the family 
 replaces a said one of the same kind and item, a said one replaces an inferred one; among inferred ones the newest wins; in
 `habitFor` said item, said kind, inferred item, inferred kind, in that order. An inferred habit counts as answered for the line.
 **Refill reminders** (`refill.ts`) are off until a yes: when a shop's read ends with something to show (`items.ts boughtList`),
-the planner wakes its agent once per home to send "This is what your home buys regularly: … Do you want me to remind you when
+the question is due, and the next morning message ends with it, once per home (`reminder.ts refillLine`): "This is what your home buys regularly: … Do you want me to remind you when
 things might be running out?"; the answer is `set_refill_reminders`. Off, nothing due by its cycle goes on a cart (`reminder.ts
 fillTomorrow`), or shows as Due (`estimate.ts pantryStatus`), and Order without asking leaves such lines out; plan lines and ordering on demand work
 either way. Homes connected before 5.6.1 are set on by the upgrade (`upgrades.ts refillKept`).

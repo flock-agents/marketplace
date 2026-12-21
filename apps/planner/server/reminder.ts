@@ -26,7 +26,7 @@ import { plannedPrep, prepHabits } from "./core/prepBook";
 import { reminderMessages, type TomorrowCart } from "./messages";
 import { ORDERS_FRESH_MS, readRunning } from "./ordersRead";
 import { sayTime, timeAskLine, connectLineDue, CONNECT_LINE, inPrepWindow, MORNING_TIME, MOVED_LINE, PREP_TIME, PREP_WINDOW_SAID } from "./reminderAsks";
-import { refillOn } from "./refill";
+import { refillAsked, refillOn, refillQuestion } from "./refill";
 import { groceryMorningDue } from "./core/setup";
 import { groceryMorningAsk } from "./core/grocery";
 
@@ -131,6 +131,15 @@ function groceryMorningLine(tx: Db, d: WeekDeps, key: string, today: string, dry
       handedAt: { ...setup.handedAt, apps: at, connectLater: at } } }, "app");
   }
   return groceryMorningAsk(link ? link(mondayOf(fp.from)) : null);
+}
+
+/** The refill question (refill.ts), once, as the morning message's last message: kept as asked when built for real, never by a
+ *  dry run. Null when not due. */
+function refillLine(tx: Db, d: WeekDeps, key: string, dry: boolean, now: Date): string | null {
+  const stored = d.households.load();
+  const ask = refillQuestion(tx, stored, key);
+  if (ask && !dry && !stored.setup.grocery?.refillAskedAt) d.households.save(refillAsked(stored, key, now.toISOString()), "app");
+  return ask;
 }
 
 /** The day a message runs on, from its `date` (the meals' date, tomorrow): the day before. */
@@ -284,12 +293,14 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
   // The grocery question after a first plan with no reply: once, as its own last message; on a morning with nothing else to
   // say it is the message (the routine wakes the agent for it).
   const groceryAsk = groceryMorningLine(tx, d, key, today, dry, now, link);
+  // One question a morning: the refill question waits for the next one.
+  const lastAsk = groceryAsk ?? refillLine(tx, d, key, dry, now);
   const r: Reminder = { which, date, meals, added, cart_items, tomorrow: tomorrowView, prep,
     delivery_gap: short ? { app: appLabel(tx, short.app), rupees: short.delivery_gap! } : null, ordered,
-    empty: !meals.length && !prep.length && !cart_items.length && !ordered.length && !groceryAsk, messages: [], carts };
+    empty: !meals.length && !prep.length && !cart_items.length && !ordered.length && !lastAsk, messages: [], carts };
   r.messages = reminderMessages(r);
   if (!r.empty && r.messages.length) r.messages = withOnceLines(tx, d, key, today, r.messages, by, changes, dry, now);
-  if (groceryAsk) r.messages = [...r.messages, groceryAsk];
+  if (lastAsk) r.messages = [...r.messages, lastAsk];
   return r;
 }
 

@@ -230,9 +230,9 @@ function cutDetail(v: unknown): unknown {
 export type ShopReadDeps = { platform: () => ShopPlatform | null; model: ModelCall; now: () => Date; hono: () => Hono<any>;
   /** Hold the app busy until the returned release is called (the SDK's holdBusy): a read outlives the request that started it. */
   holdBusy?: () => () => void;
-  /** Told when a read ends, done or stopped, with the routine whose agent ran it (refill.ts afterRead). Never awaited by the read;
-   *  a failure in it is the hook's own. */
-  readDone?: (r: { app: string; routine: string | null; state: "done" | "stopped" }) => void | Promise<void> };
+  /** Told when a read ends, done or stopped (refill.ts afterRead). A failure in
+   *  it is the hook's own. */
+  readDone?: (r: { state: "done" | "stopped" }) => void };
 
 export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopReadDeps) {
   const write = writeRoutes(hono);
@@ -413,7 +413,7 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
       stopped = `the read failed: ${clean(e instanceof Error ? e.message : String(e), 120) ?? "error"}`;
     }
     set(row.id, { state: stopped ? "stopped" : "done", stopped_reason: stopped, finished_at: deps.now().toISOString(), pages, listed: listed.length, imported });
-    try { await deps.readDone?.({ app: row.app, routine: row.routine ?? null, state: stopped ? "stopped" : "done" }); } catch { /* the hook's own */ }
+    try { deps.readDone?.({ state: stopped ? "stopped" : "done" }); } catch { /* the hook's own */ }
   }
 
   /** Start a read of one row, unless one is running. */

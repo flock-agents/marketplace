@@ -6,9 +6,6 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-/** How a plan's or a reminder's message goes out. */
-export const SEND_TO_LINE = "Send it only to the people in `send_to`; never to visitors or guests.";
-
 export function sendTo(facts: unknown, h: Household): string[] {
   const fact = (k: string) => (isObject(facts) ? facts[`household.${k}`] ?? facts[k] : undefined);
   const visitors = new Set(h.tree.filter((n) => !n.presence.usuallyHome).map((n) => n.name.toLowerCase()));

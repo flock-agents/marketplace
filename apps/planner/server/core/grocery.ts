@@ -20,9 +20,13 @@ export type GroceryState = {
   /** When the evening reminder's connect line went (reminderAsks.ts connectLineDue), kept under that reminder's key: never a
    *  second time. Missing (a home from before it was kept) is as null: not yet said. */
   reofferedAt?: string | null;
-  /** When the planner's "This is what your home buys regularly" question went (refill.ts askRefill): once per home, after the
-   *  first read of a shop's orders that has something to show. */
+  /** The planner's "This is what your home buys regularly" question waits for the next morning message: a read of a shop's orders
+   *  ended with something to show (refill.ts afterRead). */
+  refillAskDue?: boolean;
+  /** When that question went: once per home. */
   refillAskedAt?: string | null;
+  /** The morning message's key (reminder.ts) it went with: the same message built again says it again. */
+  refillAskedIn?: string | null;
   /** Refill reminders (owner, 17 Dec): true once they said yes to that question (or set_refill_reminders on), false on a no.
    *  Missing is off: what is due by its buying cycle goes on no cart until they say yes (refill.ts refillOn). */
   refill?: boolean;

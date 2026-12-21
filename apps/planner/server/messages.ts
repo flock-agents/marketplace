@@ -147,10 +147,6 @@ export const reminderMessages = (r: ReminderText): string[] => [planMessage(r), 
  *  the person in to this app only and drops the marker. */
 export function weekLink(basePath: string, weekStart?: string): string { return `${basePath}/?flock_scope=app#/week${weekStart ? `?week=${weekStart}` : ""}`; }
 
-/** What the agent is told to do with a planned week's message: the message as it is (its link is the only one, signed in to
- *  this app), and nothing after. */
-export const WEEK_SEND_TEXT = "Forward message to the family verbatim, word for word, as one message. It already holds the only links they need (the Week page, signed in to this app, and a dish's video when it has one): send no other link, no link of your own, and do not reword it. After sending it, end your turn.";
-
 // ── Recipe links ──
 
 /** A link read as a URL, or null when it is not one. */
