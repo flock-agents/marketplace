@@ -152,8 +152,10 @@ function someOnly(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
   const who = m.status === "cook" ? m.plates.map((p) => p.who) : [];
   if (!who.length || who.includes("household")) return [];
   const has = (n: TreeNode | undefined): boolean => !!n && (who.includes(n.id) || has(tree.find((x) => x.id === n.parent)));
+  // By name: the owner's own node and their named one are one person.
+  const people = (ns: readonly TreeNode[]) => new Set(ns.map((n) => low(n.name) || n.id)).size;
   const home = tree.filter((n) => n.kind === "person" && n.presence?.usuallyHome !== false);
-  return home.length > 1 && home.filter(has).length * 2 <= home.length ? who : [];
+  return people(home) > 1 && people(home.filter(has)) * 2 <= people(home) ? who : [];
 }
 
 /** Meals as facts, in chat order. Nothing the chat's list leaves out to read shorter is left out here (owner, 21 Dec: the agent
