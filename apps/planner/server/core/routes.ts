@@ -20,7 +20,7 @@ import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 export const NOT_READ_STATUS = 503 as const;
 export const NOT_READ_SAY = "Say in a few words that you'll come back to this shortly, then go on with the next question. Nothing is lost.";
 /** How the Butler sends a plan's message. */
-export const SEND_PLAN = "Send message to the family word for word as one message, only to the people in send_to; it holds the only link they need. Then end your turn.";
+export const SEND_PLAN = "Send message to the family word for word as one message; it holds the only link they need. Then end your turn.";
 /** In tell's answer when meals are owed (plan_update): the instruction itself, ahead of the focus, which may say something else.
  *  After the first plan (owner 19 Dec) update_plan answers facts, which the Butler answers in its own words. */
 export const UPDATE_PLAN_NEXT = "Call planner_update_plan now with { meals } from plan_update, in this same turn, before you reply; then answer the family from its answer as its `facts_say` says (`ok: false`: as its `facts_say` says too). Say nothing before it.";
@@ -37,10 +37,10 @@ export const factsSay = (withAsk: boolean): string =>
   "`rules`: their saved rules; `notes`: short facts; `failed`: why it could not; `sources`: who said each rule; `week_link`: the Week page). " +
   "Answer in your own words; short is fine (a small change can be one line saying it is done). Keep dish names, days and rule numbers exactly as given here. " +
   "List meals only as far as it helps or they asked; don't send the whole plan unless they asked to see it. " +
-  "When the whole plan or the rest of the week is the subject (`week_link` is given), send the Week page link as [Week page](week_link). Only to the people in send_to." +
+  "When the whole plan or the rest of the week is the subject (`week_link` is given), send the Week page link as [Week page](week_link)." +
   (withAsk ? " `message` is the Meal Planner's own question, not part of these facts: it goes exactly as written, as its own message; never repeat or reword it in your answer." : "");
 /** The planner's own question (the grocery question) when it rides with an answer after the first plan: alone in `message`. */
-export const SEND_ASK = "Send message to the family exactly as written, as its own message, only to the people in send_to.";
+export const SEND_ASK = "Send message to the family exactly as written, as its own message.";
 /** Between the plan's answer and the planner's own question in one message: Flock posts `message` as one bubble. */
 export const MESSAGE_GAP = "\n\n";
 /** In tell's answer when they asked for something the Meal Planner does not have (owner, 15 Dec: "give nutrition info" was saved
@@ -167,7 +167,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
    *  and the setup's fresh focus. Lines not read answer 503, so Flock keeps its setup chat lines and sends them again. */
   /** The writer's connect ask is never posted here: the focus has the Butler ask it, and the tell whose focus asks it keeps it
    *  as asked. */
-  const answer = async (r: MessageResult, setupDone: boolean, household: unknown, lines: readonly ChatLine[]) => {
+  const answer = async (r: MessageResult, setupDone: boolean, lines: readonly ChatLine[]) => {
     // The grocery question goes with this answer, after the reply to what they said (the rest of the week and the Week page
     // message, on their OK to the first plan), never in its place (fix round 1: "khichdi sometimes on Sundays" was answered with
     // the grocery question alone). It is due only after the first plan (setup.ts groceryStep).
@@ -190,7 +190,6 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const facts = hasFacts(r.facts) ? r.facts : null;
     const messages = dynamic ? (ask ? [ask] : []) : [...(r.message ? [r.message] : []), ...(r.then ?? []), ...(ask ? [ask] : [])];
     const several = !dynamic && messages.length > 1 && (!!r.then?.length || !!ask);
-    const to = () => sendTo(household, d.households.load().household);
     return { body: { ok: true,
       // First, so it is read before the focus: owed meals are planned in this same turn (the live failure: the Butler answered
       // NO_REPLY on a stale focus and never called update_plan).
@@ -199,8 +198,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       // What this message kept, as facts the Butler answers in its own words (cycle.ts Kept): never before the first plan, and
       // with update_plan owed it comes with update_plan's answer instead.
       ...(r.kept ? { kept: r.kept, kept_say: keptSay(dynamic ? "facts" : false) } : {}),
-      // What happened, as facts for the Butler's own words, and who the answer goes to.
-      ...(facts ? { facts, facts_say: factsSay(!!ask), send_to: to() } : {}),
+      // What happened, as facts for the Butler's own words.
+      ...(facts ? { facts, facts_say: factsSay(!!ask) } : {}),
       // What the plan still owes for what was saved (owed.ts): null, or the meals and what they are about; the Butler calls
       // update_plan next with those meals (owner, 10 Dec).
       plan_update: r.planUpdate ?? null, confirm: setupDone && r.question && !r.options ? [r.question] : [], changed: r.changed,
@@ -212,7 +211,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       // The plan's answer and the planner's own question go as one bubble, a blank line between them: Flock posts `message`
       // as it is, never split.
       ...(messages.length ? { message: messages.join(MESSAGE_GAP), ...(r.ok && several ? { messages } : {}), post_message: true,
-        send_to: to(), instructions: dynamic ? SEND_ASK : SEND_PLAN } : {}), ...focus } };
+        instructions: dynamic ? SEND_ASK : SEND_PLAN } : {}), ...focus } };
   };
 
   // status: where the setup is and what to ask next.
@@ -262,26 +261,24 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   write("/api/tell", async (b, by) => {
     const named = tellLines(b);
     if (!named.length) refuse("lines is required: [{ id?, text, who? }], what the family said, word for word");
-    const household = await d.household().catch(() => null);
     const before = d.households.load().setup;
     // After the first plan nothing is asked as setup (owner, 17 Dec): a question of the read's is asked as in a finished home.
     const setupDone = !!before.doneAt || !!before.firstPlan;
     const r = await d.cycle.message(named, { by });
-    return answer(r, setupDone, household, named);
+    return answer(r, setupDone, named);
   });
 
   /** After the first plan (owner 19 Dec): the answer is facts for the Butler's own words, never plan text to send. */
-  const factsBody = (f: PlanFacts, household: unknown) => ({ facts: f, facts_say: factsSay(false), send_to: sendTo(household, d.households.load().household) });
+  const factsBody = (f: PlanFacts) => ({ facts: f, facts_say: factsSay(false) });
   const range = async (from: string, days: number, opts?: { first?: boolean; quick?: boolean; fillOnly?: boolean; fromMinute?: number | null; dynamic?: boolean }) => {
-    const household = await d.household().catch(() => null);
     const r = await d.cycle.planRange(from, days, opts);
-    if (!r.ok) return opts?.dynamic ? { ok: false, reason: r.code, ...factsBody({ failed: r.say }, household) } : { ok: false, reason: r.code, say: r.say };
+    if (!r.ok) return opts?.dynamic ? { ok: false, reason: r.code, ...factsBody({ failed: r.say }) } : { ok: false, reason: r.code, say: r.say };
     // A plan asked for after the first plan: its meals and the Week page link, as facts (cycle.ts planRange dynamic).
     // Its one question (a clash of their own rules) is asked as tell's is: `confirm`.
-    if (r.facts) return { ok: true, from: r.from, to: r.to, ...factsBody(r.facts, household), confirm: r.question ? [r.question] : [] };
+    if (r.facts) return { ok: true, from: r.from, to: r.to, ...factsBody(r.facts), confirm: r.question ? [r.question] : [] };
     // post_message (owner, 10 Dec): Flock posts the plan word for word, as the tell's answer is; the Butler retyping it dropped
     // a day's header line.
-    return { ok: true, from: r.from, to: r.to, message: r.message, post_message: true, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN };
+    return { ok: true, from: r.from, to: r.to, message: r.message, post_message: true, instructions: SEND_PLAN };
   };
   const dateOf = (v: unknown, what: string): string => {
     const s = str(v);
@@ -308,10 +305,9 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const done = await d.cycle.updatePlan(meals);
     // After the first plan (owner 19 Dec): facts, never a message to send; a failure's reason is a fact too.
     if (afterFirstPlan(d.households.load().setup)) {
-      const household = await d.household().catch(() => null);
-      if (!done.ok) return { body: { ok: false, ...factsBody({ failed: done.say }, household) } };
+      if (!done.ok) return { body: { ok: false, ...factsBody({ failed: done.say }) } };
       const { message: _m, facts, kept, ...rest } = done;
-      return { body: { ...rest, ...(kept ? { kept, kept_say: keptSay("facts") } : {}), ...(hasFacts(facts) ? factsBody(facts, household) : {}) } };
+      return { body: { ...rest, ...(kept ? { kept, kept_say: keptSay("facts") } : {}), ...(hasFacts(facts) ? factsBody(facts) : {}) } };
     }
     return { body: done.ok && done.kept ? { ...done, kept_say: keptSay(true) } : done };
   });
@@ -353,7 +349,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       const to = addDays(from, days - 1);
       if (!dynamic) return { body: { ok: true, already_planned: true, from, to, message: "" } };
       // Already planned: those days, as facts, for the Butler to answer from.
-      return { body: { ok: true, already_planned: true, from, to, ...factsBody(d.cycle.planFacts(from, to), await d.household().catch(() => null)) } };
+      return { body: { ok: true, already_planned: true, from, to, ...factsBody(d.cycle.planFacts(from, to)) } };
     }
     return { body: await range(open[0], days - datesFrom(from, days).indexOf(open[0]), { quick, dynamic }) };
   });

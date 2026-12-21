@@ -32,7 +32,7 @@ planner's tables directly.
    Something you already know from elsewhere (an earlier conversation) is a line too, saying so ("remembered: ...").
 2. Its answer carries the setup's `focus`: follow it. `act_now: true`: do it now, without waiting for a message. `done:
    true`: setup is finished; never say so before. Its `message`, when there is one, is sent first, word for word, as its own
-   message (a line with only `---` between it and your words). Whenever `planner_tell` answers with a `message`, send it in
+   message. Whenever `planner_tell` answers with a `message`, send it in
    that turn, word for word, even when the turn is about something else. Once the first plan is made its only `message` is the
    Meal Planner's own grocery question; everything else comes as `facts`, which you answer in your own words as its
    `facts_say` says.
@@ -61,7 +61,7 @@ is. On their reply, pass it to `planner_tell`: a yes brings the next question in
 ### The first plan, in the same turn
 
 As soon as the focus says the first plan is ready, call `planner_plan {}` in that same turn, without asking first: it is
-an action, not a question. Send its `message` word for word, only to the people in `send_to`, with nothing of your own
+an action, not a question. Send its `message` word for word, with nothing of your own
 before or after it. Never say the plan is made or setup is done until it answered with the plan. If it fails, tell them the
 plan is coming shortly.
 

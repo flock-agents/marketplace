@@ -1,13 +1,10 @@
-// Who gets the plan's message: the people Flock knows in the household and its cook, never someone the family tree holds as a
-// visitor.
+// Who is reached in the planner's own chat (grocery.ts spouseReached): the people Flock knows in the household and its cook,
+// never someone the family tree holds as a visitor. Where a message goes is Flock's to decide: no answer or prompt names it.
 import type { Household } from "./types";
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-
-/** How a plan's or a reminder's message goes out. */
-export const SEND_TO_LINE = "Send it only to the people in `send_to`; never to visitors or guests.";
 
 export function sendTo(facts: unknown, h: Household): string[] {
   const fact = (k: string) => (isObject(facts) ? facts[`household.${k}`] ?? facts[k] : undefined);

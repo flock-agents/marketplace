@@ -59,7 +59,8 @@ describe("a change after the first plan: facts, never the plan sent", () => {
     expect(done.facts_say).toBe(factsSay(false));
     expect(done.facts_say).toContain("Answer in your own words");
     expect(done.facts_say).toContain("Keep dish names, days and rule numbers exactly as given here");
-    expect(done.send_to).toBeDefined();
+    // Who it reaches is Flock's to decide, never the answer's.
+    expect(JSON.stringify(done)).not.toContain("send_to");
     // The planner's own reply writer is not called: its sentence would never be sent.
     expect(model.purposes()).not.toContain("reply");
     // What it says about what was kept is one reply with the facts.
