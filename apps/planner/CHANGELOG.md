@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.7
+
+- The Butler now tells the planner what to do in its own plain words (who, which meals, what to change), keeping the family's words for what they named. Asked to change a meal with no dish named, it asks for a different dish there, so a change is never only a portion trim.
+
 ## 5.8.0-beta.6
 
 - update_plan offers at most 3 of the dishes it found and did not use: for someone's target the scorer failed, the 3 richest in that nutrient per serving (for a limit only, the 3 lightest in it); otherwise the first 3 found. Every found dish is still kept in the dish book.
