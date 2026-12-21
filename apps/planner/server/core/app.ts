@@ -2,16 +2,13 @@
 // handed in (database, model, clock, household facts), so a test builds the same app with fakes.
 import type { Hono } from "hono";
 import { householdClock, localStamp, todayStr } from "../dates";
-import { addOption, contentsBook, keepFoundDishes, libraryNames, numbersBook, dishNotes, dueOptions, listOptions, optionSaved, rateDishes, removeOption, setFamilyContents, setFamilyNumbers, takeUpFound } from "../dishBook";
+import { addOption, contentsBook, libraryNames, numbersBook, dishNotes, dueOptions, listOptions, optionSaved, rateDishes, removeOption, setFamilyContents, setFamilyNumbers } from "../dishBook";
 import { setting, type Db, type Emit } from "../family";
 import { SETTINGS } from "../db/constants";
 import type { WeekDeps } from "../meals";
 import { weekLink } from "../messages";
 import type { ModelCall, WebSearch } from "../model";
 import { askWith } from "./ask";
-import { planScorer } from "./decide";
-import { llmScorer } from "./score";
-import { scorerOf, type ScorerKind } from "./tiers";
 import { cycle, type Cycle } from "./cycle";
 import { householdStore } from "./householdStore";
 import { planStore } from "./planStore";
@@ -32,7 +29,6 @@ const NEW_DISHES_DEFAULT = Number(SETTINGS.find((x) => x.key === "new_dishes_per
 export type PlannerDeps = { db: Db; emit: Emit; model: ModelCall; basePath: string; household: () => Promise<unknown>; now: () => Date;
   /** Keep a setting the family said in chat (the kit's settings.learn). */ learn: (key: string, value: unknown) => void;
   /** Flock's web search (model.ts sdkSearch), for an ingredient's values (ingredients.ts); unavailable without it. */ search?: WebSearch;
-  /** Who scores (tiers.ts): the tier table or PLANNER_SCORER unless given. */ scorer?: ScorerKind;
   log?: (line: string) => void;
   /** The planner's paired agent as a caller (`agent:<id>`), null when unpaired (core/routes.ts RouteDeps.attached). */
   attached?: () => string | null };
@@ -45,14 +41,13 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
   const plans = planStore(d.db, d.emit);
   const log = d.log ?? ((l: string) => console.log(`[planner] ${l}`));
   const ask = askWith(d.model);
-  const score = (d.scorer ?? scorerOf()) === "decide" ? planScorer(ask, log) : llmScorer(ask);
   const numbers = numbersBook(d.db, d.emit, "app", d.search, log);
   let upgrading: Promise<void> | null = null;
   const upgrade = (): Promise<void> => (upgrading ??= runModelUpgrades(d.db, d.emit, ask, d.now(), log).then(() => undefined, (e) => log(`a model data upgrade did not run: ${e instanceof Error ? e.message : String(e)}`))
     .finally(() => { upgrading = null; }));
   const run = cycle({
     beforeTurn: upgrade,
-    households, plans, ask, score, today: () => todayStr(householdClock(d.now())), now: d.now, time: () => localStamp(householdClock(d.now())).slice(11), link: (w) => weekLink(d.basePath, w),
+    households, plans, ask, today: () => todayStr(householdClock(d.now())), now: d.now, time: () => localStamp(householdClock(d.now())).slice(11), link: (w) => weekLink(d.basePath, w),
     newDishesPerWeek: () => newDishesAllowance(setting(d.db, "new_dishes_per_week")), dishNotes: () => dishNotes(d.db),
     openQuestions: openSetupQuestions, log,
     facts: async () => householdFacts(await d.household().catch(() => null)),
@@ -73,9 +68,6 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     contents: contentsBook(d.db, d.emit),
     numbers,
     dishNames: () => libraryNames(d.db),
-    // Dishes found for what a failed plan is missing (find.ts): kept as suggestions, the family's own on a yes.
-    keepFound: (found, by) => { try { keepFoundDishes(d.db, found, by, d.emit); } catch (e) { log(`found dishes not kept: ${e instanceof Error ? e.message : String(e)}`); } },
-    takeUpFound: (dishes, by) => { try { return takeUpFound(d.db, dishes, by, d.emit); } catch (e) { log(`found dishes not taken up: ${e instanceof Error ? e.message : String(e)}`); return []; } },
     setNumbers: (x, by) => {
       try { return setFamilyNumbers(d.db, { dish: x.dish, numbers: x.numbers, ...(x.unit ? { unit: x.unit } : {}), ...(x.meal ? { meal: x.meal } : {}), ...(x.ingredients ? { ingredients: x.ingredients } : {}) }, by, d.emit); }
       catch (e) { log(`numbers of ${x.dish} not kept: ${e instanceof Error ? e.message : String(e)}`); return null; }

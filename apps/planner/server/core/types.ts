@@ -33,7 +33,7 @@ export type SlotFill = { from?: { meal: string; when?: Target[] }; own?: Target[
  *  to hold there ("roti", "chapati" for "ghee on her chapati"); none: it holds at every meal of its scope. */
 export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; when?: string[]; said: Said; /** The rule as a checkable shape, when the family's words fit one. */ shape?: Shape;
   /** A soft wish about a nutrient on a person (when tracking is on) ("more protein"): their mean per day of it on the plan as it was when the
-   *  need was saved, so the scorer can judge "more than before" (owner, 15 Dec; nutrition.ts needBaselines). Never a code verdict. */
+   *  need was saved, for the plan scorer (owner, 15 Dec). Saved before 5.8.0-beta.9 only, kept on old rows, never read now. */
   baseline?: Partial<Record<"kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g", number>>;
   /** The nutrients a soft wish with no number is about, as the read tagged them: what its baseline is kept for. */
   nutrients?: ("kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g")[];
@@ -130,16 +130,12 @@ export type PlannedMeal = {
   /** What a dish needs done the night before, by dish name, as the plan step marked it (plan.ts prep_ahead): kept on the dish's
    *  row for the evening reminder; the catalog's own word wins (planStore.ts). Never shown on a plate. */
   prep?: Record<string, PrepAhead[]>;
-  /** A person's portion of a dish changed at this meal by a revise round (owner, 16 Dec: a firm target may be met by one person's
-   *  portion, guided by the prompt only): carried while the loop holds the plan, then kept as that person's model row for the dish
+  /** A person's portion of a dish changed at this meal by the plan for a change the family asked (owner, 16 Dec: guided by the
+   *  prompt only, PORTION_RULE): carried while the loop holds the plan, then kept as that person's model row for the dish
    *  at this date and meal (nutrition.ts withMealPortions). Never stored on the meal. */
   portions?: PortionChange[];
-  /** Who a revise round left short of a target at this meal, and why in its plain words (live run 6, owner: a target that would
-   *  break what the family said, such as a light dinner, stays short and says why): carried while the loop holds the plan, then
-   *  given with that person's still_short for the day. Never stored on the meal. */
-  heldShort?: { who: string; why: string }[];
 };
-/** One person's portion of one dish at one meal, in the dish's own unit, as a revise round set it. */
+/** One person's portion of one dish at one meal, in the dish's own unit, as a plan set it. */
 export type PortionChange = { who: string; dish: string; count: number };
 /** The steps ahead a dish can need (the catalog's words, kinds.json `prep`): soak, batter (ferment_overnight), set curd, marinate,
  *  sprout (two nights), dough (core/prep.ts PREP_RULES). */

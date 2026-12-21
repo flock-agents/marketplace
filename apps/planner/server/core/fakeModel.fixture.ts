@@ -7,7 +7,6 @@
 import type { ModelCall, ModelRequest } from "../model";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { SCORER_SYSTEM } from "./decide";
 
 export type Answer = unknown | ((req: ModelRequest) => unknown);
 export type Fake = ModelCall & { calls: ModelRequest[]; purposes: () => string[]; unlisted: ModelRequest[] };
@@ -29,52 +28,12 @@ export function fakeModel(answers: Partial<Record<string, Answer[]>>): Fake {
     used[req.purpose!] = n + 1;
     const a = list[Math.min(n, list.length - 1)];
     const json = typeof a === "function" ? (a as (r: ModelRequest) => unknown)(req) : a;
-    return { ok: true, json: req.purpose === "score" ? asPlanScorer(req, json) : json, model: "fake" };
+    return { ok: true, json, model: "fake" };
   }) as Fake;
   call.calls = calls;
   call.unlisted = unlisted;
   call.purposes = () => calls.map((c) => c.purpose ?? "");
   return call;
-}
-
-/** The plan scorer's items in its prompt (decide.ts scorerPrompt): each id asked, with a meal item's meal key and every item's
- *  text (its lines up to the next item). */
-export function scorerItems(req: { user: string }): { id: string; key: string | null; text: string }[] {
-  const ids = (/(?:Answer each of these ids exactly once|gave no verdict for these ids): ([^.\n]+)/.exec(req.user)?.[1] ?? "").split(",").map((x) => x.trim()).filter(Boolean);
-  const body = req.user.slice(req.user.indexOf("Items to answer:"));
-  return ids.map((id) => {
-    const at = body.search(new RegExp(`^${id}: `, "m"));
-    const rest = at < 0 ? "" : body.slice(at);
-    const end = rest.search(/\n(?:M\d+|ASK|VARIETY|T\d+): /);
-    const text = end < 0 ? rest : rest.slice(0, end);
-    const key = /^M\d+: .*\((\d{4}-\d{2}-\d{2} [^)]+)\)$/m.exec(text)?.[1] ?? null;
-    return { id, key, text };
-  });
-}
-
-/** A score answer as the plan scorer reads it (testkit boots it, as in production; review 2 M8): an answer given in the 5.6 scorer's
- *  shape (meals with plates, variety, needs) is read into the plan scorer's items: a meal item fails when a plate of that meal fails
- *  (their reasons together), the variety item as the variety answer, the ask item when a need is not met (its meals the needs'),
- *  a target item passes. An answer with `items` is the plan scorer's own and goes as it is; any other prompt's too. */
-function asPlanScorer(req: ModelRequest, json: unknown): unknown {
-  if (req.system !== SCORER_SYSTEM || !json || typeof json !== "object" || "items" in json) return json;
-  const j = json as { meals?: { date?: string; meal?: string; plates?: { who?: string; score?: number; ok?: boolean; why?: string }[] }[];
-    variety?: { ok?: boolean; why?: string; meals?: string[] }; needs?: { id?: string; met?: boolean; why?: string; meals?: string[] }[] };
-  return { items: scorerItems(req).map(({ id, key }) => {
-    if (key) {
-      const m = (j.meals ?? []).find((x) => `${x.date} ${x.meal}` === key);
-      const plates = m?.plates ?? [], bad = plates.filter((p) => p.ok === false);
-      const quality = plates.length ? (plates.reduce((a, p) => a + (typeof p.score === "number" ? p.score : 0), 0) / plates.length) * 0.4 : 3;
-      // A failing meal sits below the bar (decide.ts QUALITY_BAR; fix round 6, ruling 6), as the rubric asks.
-      return bad.length ? { id, fail: true, why: bad.map((p) => `${p.who}: ${p.why ?? ""}`).join(" "), change: "", quality: Math.min(quality, 1.5) } : { id, fail: false, why: "fine", change: "", quality: Math.max(quality, 2) };
-    }
-    if (id === "VARIETY") return j.variety?.ok === false ? { id, fail: true, why: j.variety.why ?? "", change: "", meals: j.variety.meals ?? [] } : { id, fail: false, why: "varied", change: "" };
-    if (id === "ASK") {
-      const unmet = (j.needs ?? []).filter((x) => x.met === false);
-      return unmet.length ? { id, fail: true, why: unmet.map((x) => x.why ?? "").join(" "), change: "", meals: unmet.flatMap((x) => x.meals ?? []) } : { id, fail: false, why: "made", change: "" };
-    }
-    return { id, fail: false, why: "fine", change: "" };
-  }) };
 }
 
 /** A real conversation from an eval run (fixtures/*.json): the family's and the Butler's lines in order. */
@@ -83,41 +42,6 @@ export const conversation = (name: string): Line[] => JSON.parse(readFileSync(jo
 
 /** The family's lines of a conversation, numbered from 0. */
 export const familyLines = (c: Line[]): Line[] => c.filter((l) => l.who !== "Butler");
-
-/** A score answer where everything passes, for the meals given. */
-export const allPass = (meals: { date: string; meal: string; plates: { who: string }[] }[], needIds: string[] = []) => ({
-  meals: meals.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => ({ who: p.who, score: 9, ok: true, why: "fine" })) })),
-  sessions: [], variety: { score: 8, ok: true, why: "varied", meals: [] },
-  needs: needIds.map((id) => ({ id, met: true, why: "kept", meals: [] })),
-});
-
-/** A score answer read from the score prompt (score.ts platesText): a plate fails when code found something on it, with what code
- *  found as its reason; every other plate passes (owner, 20 Dec: code finds, the scorer decides; this scorer takes code's word). */
-export const scoreFound = (req: ModelRequest) => {
-  // The plan scorer's prompt (testkit's default): a meal item fails when code found something on it, with what code found.
-  if (req.system === SCORER_SYSTEM) return { items: scorerItems(req).map(({ id, key, text }) => {
-    const found = key ? /^ {2}Code found: (.*)$/m.exec(text)?.[1] : undefined;
-    return found ? { id, fail: true, why: found, change: "", quality: 0.8 } : { id, fail: false, why: "fine", change: "", quality: 3.6 };
-  }) };
-  const meals: { date: string; meal: string; plates: { who: string; score: number; ok: boolean; why: string }[] }[] = [];
-  const text = req.user.slice(req.user.indexOf("Plates to score:"));
-  for (const line of text.split("\n")) {
-    const head = line.match(/^(\d{4}-\d{2}-\d{2}) (.+):$/);
-    if (head) { meals.push({ date: head[1]!, meal: head[2]!, plates: [] }); continue; }
-    const plate = line.match(/^ {2}- (\S+) \(/);
-    if (plate && meals.length) {
-      const found = line.match(/\| code found: (.*)$/);
-      meals.at(-1)!.plates.push({ who: plate[1]!, score: found ? 2 : 9, ok: !found, why: found ? found[1]! : "fine" });
-    }
-  }
-  return { meals, sessions: [], variety: { score: 8, ok: true, why: "varied", meals: [] }, needs: [] };
-};
-
-/** A score answer where every plate of the meals given fails (owner, 20 Dec: only the scorer's failures send a meal to revise). */
-export const allFail = (meals: { date: string; meal: string; plates: { who: string }[] }[], why = "does not fit") => ({
-  meals: meals.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => ({ who: p.who, score: 3, ok: false, why })) })),
-  sessions: [], variety: { score: 8, ok: true, why: "varied", meals: [] }, needs: [],
-});
 
 /** An answer's facts as one text (round 4: the planner answers facts, the Butler writes the reply), for the tests that check
  *  what the family is told: the view, then what was saved, the notes, what is still short and the asks, each on its own. */

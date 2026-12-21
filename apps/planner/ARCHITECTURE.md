@@ -85,39 +85,18 @@ A household's week of meals, what the family needs to buy gathered into one cart
 out for each item, and saved recipes. The agent reasons (plans, answers the questions, copies carts to the apps, checks out);
 the app stores, estimates, builds the carts and runs the clock.
 
-**The plan scorer (`core/decide.ts`, 5.7.0-beta.8; fix round 3, 5.7.0-beta.10).** One question behind every item: would this
-family object? Code builds the items with its own ids (`M1..` one per meal in the run's scope, by its place among them; verdicts are kept
-by the meal's key, so an id is only that call's; `ASK` for a change; `VARIETY` always; `T1..` one per person's target) and one call on
-the score tier (balanced-reasoning since fix round 2) answers them all: pass or fail, the reason and what to change, by id. An id
-left out is asked once more, then passes with a logged warning; an answer under an unknown id is dropped. The rubric is principles
-only (`SCORER_SYSTEM`); the family's own data carries the rest, said once: the people, hard rules, words per meal and targets,
-their recent 14 days, each meal's dishes once with who has each and their portion, the wishes that hold there in their own words,
-code's findings (facts to weigh, not verdicts) and "what changed" against the plan before the request. A target item gives each
-day in code's numbers against the target or limit (`targetDayText`), with before → now on a change (a new plan is judged against the
-target itself); it fails for a day over a stated limit by more
-than a little, a day this request took about a tenth of the target further away, or a target told out of reach chased with odd
-plates; being short of a told minimum never fails. Variety is the scorer's own judgement (5.7.0-beta.14): the plan is printed once,
-day by day, with the family's recent days, and code adds only a plain count of each dish at the same meal more than once in the plan (`decide.ts repeatLines`, 5.7.0-beta.15); in a change run only a repeat a changed meal brought or
-made worse may fail, and a variety, target or ask item may name only meal items (anything else it names is ignored). Something the
-planner left out passes the ask when its reason (a rule or target, `left_out`) holds for this family's meals. A hard rule code
-finds broken on a plate is a strong note, weighed heavily, never an automatic fail (owner, 21 Dec 2026); what the family asks now
-beats a wish they saved before. A scoring call that fails is asked once more; a plan still unscored is kept with a logged warning
-(the run never fails for its scoring). Pass = no item fails. `score.ts` keeps the 5.6 LLM scorer for the tests' fakes
-(`PLANNER_SCORER=llm`), its answer read into the same items.
-
-**The plan loop (`core/loop.ts planLoop`; owner, 21 Dec 2026).** Plan the meals given (a fresh plan's every meal; a change's
-named meals only: a meal the model returns that it was not given is dropped), then code's numbers and findings, then the scorer
-once. When meals it was given fail, they are revised once, with the scorer's reasons and what each was before the request; that
-revise goes out as it is, never scored again (`LoopResult.revised` names the meals it moved; its `left_out` replaces the plan's,
-none when it gives none). A change's plan and the revise both get each meal's portions now (`nutrition.ts portionLines`). No keep-the-better-round rule, no second round, and code never adds a meal to a change. A failing variety or
-target item on meals the run was not given is only reported (`still_short`, `left_out`). `revise: false` scores only (the
-scorer calibration eval). **Find dishes (`core/find.ts`, 5.8.0-beta.5):** when the scorer fails the plan because the options ran
-out it says what is missing (`Scores.missing`, `decide.ts`); then, once and only before a revise, one `find` call (balanced)
-names about 8 to 12 dishes from the model's own knowledge, code reads their numbers (`numbers.ts readNumbers`, catalog first),
-drops any a hard rule keeps off now (`check.ts checkPlan`, by name or the dish's `contains`), keeps the rest as suggestions
-(`LoopInput.keepFound`, `dishBook.ts keepFoundDishes`) and gives them to the revise with one serving's numbers (`plan.ts`
-`found`). update_plan's facts list the unused ones (`found`); `planner_tell { keep_dishes }` takes them up (`takeUpFound`).
-`still_short` counts each target over every planned day ahead (`cycle.ts gapFacts`), whatever days the turn touched.
+**The plan loop (`core/loop.ts planLoop`; owner, 21 Dec 2026; 22 Dec: no scorer, 5.8.0-beta.9).** Plan the meals given (a
+fresh plan's every meal; a change's named meals only: a meal the model returns that it was not given is dropped), with code's
+findings on the meals as they are (a hard rule or slot list broken, a dish taken off still there, new dishes past the week's
+allowance, each tracked person's day off a target). The plan call is on the best tier (GPT-6.2 Sol, medium thinking: the Y' prompt
+eval's "version D", 16/18 as the judge is, 18/18 for the owner). A change's plan gets each meal's portions now
+(`nutrition.ts portionLines`). Nothing scores, revises or finds dishes for the plan: it goes out as planned, and code's findings
+still on it go to the log only (`LoopResult.unfixed`). The one retry left is the plan step's own (`plan.ts planStep`): meals the
+answer left out, or answered under ids that are none of them, are asked once more. The plan scorer (`decide.ts`), the 5.6 LLM
+scorer (`score.ts`), the revise and find dishes (`find.ts`, 5.8.0-beta.5 to beta.8) are gone; rows they wrote stay readable
+(`slot_days.scores` is never read; `library` rows of origin `planner_suggested` stay out of `libraryNames` by `suggested`, and
+`suggestion_kept` ones are the family's like any row). `still_short` counts each target over every planned day ahead
+(`cycle.ts gapFacts`), whatever days the turn touched.
 
 **Meal Planner 5 (`server/core/`, design in `docs/v5-core.md`).** The meals run on one cycle (`core/cycle.ts`): read (one
 model call, saved as read: no second check call, owner 11 Dec), plan, score, revise, then the answer's facts (no reply call

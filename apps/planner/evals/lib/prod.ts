@@ -1,9 +1,9 @@
-// Prod's models and scorer for every planner eval (owner, 10 Dec; core/tiers.ts): one place, so no eval drifts to another map.
+// Prod's models for every planner eval (owner, 10 Dec; core/tiers.ts): one place, so no eval drifts to another map.
 //   fast (read, verify, numbers, contents, reasons): DeepSeek V4.1 Flash, reasoning off (appModel prodTiers)
 //   balanced (suggest, in the way):                 DeepSeek V4.1 Flash, reasoning low
-//   balanced-reasoning (plan, revise, score):       GPT-6.1 Terra, reasoning low
-//   best:                                           GPT-6.2 Sol
-//   scorer: the plan scorer (tiers.ts SCORER "decide", core/decide.ts), one call on the score tier (balanced-reasoning).
+//   balanced-reasoning:                             GPT-6.1 Terra, reasoning low
+//   best (plan):                                    GPT-6.2 Sol, reasoning medium
+//   no scorer (owner, 22 Dec: the plan goes out as planned).
 import { execSync } from "child_process";
 import type { WebSearch, WebSearchRequest, WebSearchResult } from "../../server/model";
 

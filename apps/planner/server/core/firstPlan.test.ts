@@ -3,7 +3,7 @@
 // better is not kept; the reply never carries the scorer's internal reasons.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, asIngredients, fakeModel, fixtureFood, numbersAnswer, numbersAsked, scoreFound, tellAndUpdate, said } from "./fakeModel.fixture";
+import { asIngredients, fakeModel, fixtureFood, numbersAnswer, numbersAsked, tellAndUpdate, said } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { dishContents, dishNumbers, keepReadNumbers, libraryNames } from "../dishBook";
 import { library } from "../db/schema";
@@ -46,21 +46,14 @@ const day = (date: string, box: string[], dinner: string[]): PlannedMeal[] => [
 
 const FIRST = { meals: [...day("2026-12-02", LUNCH, ["Phulka", "Dal", "Bhindi sabzi"]),
   ...day("2026-12-03", ["Lemon rice"], ["Phulka", "Palak dal", "Aloo gobi"]), ...day("2026-12-04", ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"])], new_to_family: [] };
-const FAILS = {
-  ...allPass(FIRST.meals, NEEDS),
-  meals: FIRST.meals.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => {
-    if (m.date === "2026-12-02" && m.meal === "Dinner" && p.who === "manish") return { who: p.who, score: 3, ok: false, why: "Dal is a category, not a dish: which dal? Use Toor dal tadka." };
-    if (m.date === "2026-12-02" && m.meal === "Lunch" && p.who === "yash") return { who: p.who, score: 2, ok: false, why: "four dishes and sambar that leaks: one simple dish travels" };
-    return { who: p.who, score: 9, ok: true, why: "fine" };
-  }) })),
-  needs: [...NEEDS.filter((id) => id !== "box").map((id) => ({ id, met: true, why: "", meals: [] })), { id: "box", met: false, why: "Wednesday's box is four things", meals: ["2026-12-02 Lunch"] }],
-};
 const TOOR = ["Phulka", "Toor dal tadka", "Bhindi sabzi"];
 const REVISED = { meals: [
   { date: "2026-12-02", meal: "Lunch", status: "cook", dishes: [...LUNCH, "Curd rice"],
     plates: plates(LUNCH, { manish: { dishes: LUNCH, packed: true }, lata: { dishes: LUNCH, packed: true }, yash: { dishes: ["Curd rice"], packed: true } }) },
   { date: "2026-12-02", meal: "Dinner", status: "cook", dishes: TOOR, plates: plates(TOOR, { appa: { dishes: TOOR, note: "two phulkas, no rice" } }) },
 ], new_to_family: ["Drumstick sambar"] };
+/** The first plan as a good answer gives it: a named dal, one simple dish in Yash's box (5.8.0-beta.9: no scorer or revise). */
+const GOOD = { meals: FIRST.meals.map((m) => REVISED.meals.find((r) => r.date === m.date && r.meal === m.meal) ?? m), new_to_family: REVISED.new_to_family };
 const REPLY = { message: "Here's a start for the next three days. Tell me what to swap.", question: "" };
 
 async function setup(model: ReturnType<typeof fakeModel>) {
@@ -72,9 +65,9 @@ async function setup(model: ReturnType<typeof fakeModel>) {
 }
 
 describe("M2: the first plan", () => {
-  // Owner, 21 Dec 2026: one score, one revise of the failing meals, and the revise goes out unscored.
-  it("plan, score, revise the failing meals, reply: categories and a leaky box never reach the saved plan", async () => {
-    const model = fakeModel({ plan: [FIRST], score: [FAILS, allPass([...FIRST.meals, ...REVISED.meals], NEEDS)], revise: [REVISED], reply: [REPLY] });
+  // 5.8.0-beta.9: one plan call, nothing scores or revises; the plan is saved and posted as the model gave it.
+  it("one plan call, saved and posted as planned: the plain list, nothing internal", async () => {
+    const model = fakeModel({ plan: [GOOD], reply: [REPLY] });
     const k = await setup(model);
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(r.ok).toBe(true);
@@ -83,18 +76,7 @@ describe("M2: the first plan", () => {
     expect(r.message).toMatch(/is planned\.\n\n\*[A-Z][a-z]+day\*\n• /);
     // A plan asked for during the setup questions: the ask to go on with them closes the message.
     expect(r.message).toEndWith("Shall I continue with them?");
-    expect(model.purposes()).toEqual(["plan", "score", "revise"]);
-    // The revise call is asked only the failing meals, with the scorer's own reasons.
-    const revise = model.calls[2].user;
-    expect(revise).toContain("- 2026-12-02|Dinner\n  now: Phulka, Dal, Bhindi sabzi");
-    expect(revise).toContain("  eating: manish (Manish), lata (Lata), appa (Appa), yash (Yash)\n  needs here: no-eggs, diabetic, no-rice-night\n  failed because: manish: Dal is a category");
-    // Small and focused: each need that holds there once, the other meals by their dishes only; no household dump, no ideas.
-    expect(revise).toContain("Needs (by id):\n- no-eggs (Household): vegetarian, no eggs at home [hard]");
-    expect(revise).toContain("The rest of the plan (dishes only, for variety):\n2026-12-02 Breakfast: Idli (manish, lata, yash only), Coconut chutney, Ragi dosa (appa only)");
-    for (const bloat of ['"tree"', "Dish ideas", "| plates: manish: Idli"]) expect(revise).not.toContain(bloat);
-    expect(model.calls[2].system).toContain("Return only those meals");
-    expect(revise).toContain("- 2026-12-02|Lunch");
-    expect(revise).not.toContain("- 2026-12-03|Lunch");
+    expect(model.purposes()).toEqual(["plan"]);
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-04");
     expect(saved).toHaveLength(9);
     expect(saved.flatMap((m) => m.dishes)).not.toContain("Dal");
@@ -117,7 +99,7 @@ describe("M2: the first plan", () => {
 
   // Live run 11 Dec: "OK" right after the first plan was read with no plan before it (planOk false, the week never planned).
   it("the first plan is kept as the assistant's last line, so the family's \"OK\" is read as the reply to it", async () => {
-    const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY], read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
+    const model = fakeModel({ plan: [FIRST], reply: [REPLY], read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
     const k = await setup(model);
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     const last = k.planner.week.households.load().setup.chat.at(-1)!;
@@ -130,32 +112,24 @@ describe("M2: the first plan", () => {
     expect(read.system).toContain('"ok plan the rest": plan_ok true');
   });
 
-  it("nothing fails: plan, score, reply; three calls", async () => {
-    const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
+  it("a plan code would find faults in is still one call: saved as planned, the faults to the log only", async () => {
+    const model = fakeModel({ plan: [FIRST], reply: [REPLY] });
     const k = await setup(model);
     await k.op("plan", { from: "2026-12-02", days: 3 });
-    expect(model.purposes()).toEqual(["plan", "score"]);
+    expect(model.purposes()).toEqual(["plan"]);
+    expect(k.planner.week.plans.list("2026-12-02", "2026-12-04").flatMap((m) => m.dishes)).toContain("Dal");
   });
 
-  it("the plan prompt carries the household, the meals to plan and the category rule; the scorer is asked every meal of a fresh plan, once", async () => {
-    const model = fakeModel({ plan: [FIRST], score: [FAILS, allPass([...FIRST.meals, ...REVISED.meals])], revise: [REVISED], reply: [REPLY] });
+  it("the plan prompt carries the household, the meals to plan and the category rule", async () => {
+    const model = fakeModel({ plan: [FIRST], reply: [REPLY] });
     const k = await setup(model);
     await k.op("plan", { from: "2026-12-02", days: 3 });
     const plan = model.calls[0];
-    expect(plan.system).toContain("never a category of food");
+    expect(plan.system).toContain("never a category");
     expect(plan.user).toContain("nothing with nuts");
     expect(plan.user).toContain("- 2026-12-04|Dinner\n  eating: manish (Manish), lata (Lata), appa (Appa), yash (Yash)");
     expect(plan.user).toContain("- 2026-12-04|Lunch\n  eating: manish (Manish, packed), lata (Lata, packed), appa (Appa), yash (Yash, packed)");
-    // The plan scorer (decide.ts, testkit's default as in production; review 2 M8): a fresh plan's every meal is in scope, scored
-    // once (owner, 21 Dec 2026: the revise goes out unscored).
-    expect(model.purposes()).toEqual(["plan", "score", "revise"]);
-    const first = model.calls[1].user;
-    expect([...first.matchAll(/^M\d+: .* \((\d{4}-\d{2}-\d{2} \w+)\)$/gm)].map((x) => x[1])).toEqual(["02", "03", "04"].flatMap((d) => ["Breakfast", "Lunch", "Dinner"].map((m) => `2026-12-${d} ${m}`)));
-    // The hard rules go with the family; who has each dish, and Appa's dinner note, with each meal.
-    expect(first).toContain("Hard rules:\n- Household: vegetarian, no eggs at home\n- Appa: diabetic\n- Appa: two phulkas, no rice at night\n- Yash: one simple dish in his school box, nothing with nuts\n");
-    expect(first).toContain("M2: Wed 2 Dec Lunch (2026-12-02 Lunch)\n  Dishes (who has each, with their portion):\n  - Steamed rice: Manish, Lata, Appa, Yash\n");
-    expect(first).toContain("  Manish: packed\n");
-    expect(first).toContain("M3: Wed 2 Dec Dinner (2026-12-02 Dinner)\n  Dishes (who has each, with their portion):\n  - Phulka: Manish, Lata, Appa, Yash\n  - Dal: Manish, Lata, Appa, Yash\n  - Bhindi sabzi: Manish, Lata, Appa, Yash\n  Appa: [note: two phulkas, no rice]");
+    expect(model.purposes()).toEqual(["plan"]);
   });
 
   it("a model that cannot plan: the plain line, nothing saved", async () => {
@@ -172,8 +146,8 @@ describe("M2: the first plan", () => {
   });
 });
 
-// Spec 5.3: code checks the plan that creates a meal against the family's firm rules (shapes) and slot lists, and the model fixes
-// what code names; what is still wrong after the last round is said once, in plain words, and code never adds a dish.
+// Spec 5.3: code checks the plan that creates a meal against the family's firm rules (shapes) and slot lists; the plan prompt
+// carries them (5.8.0-beta.9: no revise); what code still finds goes to the log only, and code never adds a dish.
 describe("shapes and slot lists in the first plan", () => {
   const kid = (needs: object[] = []) => person("child", "the child", needs);
   const PARATHAS = { tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [] },
@@ -181,7 +155,6 @@ describe("shapes and slot lists in the first plan", () => {
     routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } };
   const lunch = (child: string[]) => ({ meals: [{ id: "2026-12-02|Lunch", date: "2026-12-02", meal: "Lunch", status: "cook", dishes: [...new Set([...child, "Rice", "Dal"])],
     plates: [{ who: "child", dishes: child }, { who: "parent", dishes: ["Rice", "Dal"] }] }], new_to_family: [] });
-  const pass = allPass([{ date: "2026-12-02", meal: "Lunch", plates: [{ who: "child" }, { who: "parent" }] }]);
   const REPLY1 = { message: "Wednesday's lunch is planned.", question: "" };
   const withHousehold = async (model: ReturnType<typeof fakeModel>, h: object, log?: (line: string) => void) => {
     const k = await boot({ model, now: NOW, ...(log ? { log } : {}) });
@@ -190,44 +163,38 @@ describe("shapes and slot lists in the first plan", () => {
     return k;
   };
 
-  it("two parathas: the plan that creates lunch is revised with the exact problem", async () => {
-    const model = fakeModel({ plan: [lunch(["Plain paratha", "Dal"])], score: [scoreFound], revise: [lunch(["2 plain parathas", "Dal"])], reply: [REPLY1] });
+  it("two parathas: the plan that creates lunch carries the rule in its stored words, and the count rule", async () => {
+    const model = fakeModel({ plan: [lunch(["2 plain parathas", "Dal"])], reply: [REPLY1] });
     const k = await withHousehold(model, PARATHAS);
     const r = await k.op("plan", { from: "2026-12-02", days: 1 });
     expect(r.ok).toBe(true);
-    // The plan prompt carries the rule in its stored words, and the count rule.
     expect(model.calls[0].user).toContain("the child, Lunch: 2 plain parathas");
-    expect(model.calls[0].system).toContain("exception is a dish a hard rule names with a count, written with that count");
-    const revise = model.calls.find((c) => c.purpose === "revise")!;
-    expect(revise.user).toContain("the rule says 2 plain parathas; the plate has 1 plain paratha");
+    expect(model.calls[0].system.replace(/\s+/g, " ")).toContain("a dish a firm rule names with a count keeps that count");
+    expect(model.purposes()).toEqual(["plan"]);
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Lunch")!;
     expect(saved.plates.find((p) => p.who === "child")?.dishes).toEqual(["2 plain parathas", "Dal"]);
     expect(said(r)).not.toContain("not two");
-    // The scorer reads what code found on the plate (owner, 20 Dec: code finds, the scorer decides).
-    expect(model.calls.find((c) => c.purpose === "score")!.user).toContain("Code found: ");
   });
 
-  it("a box missing its fruit goes to revise with the problem", async () => {
+  it("a box missing its fruit: the plan carries the slot list; code's problem goes to the log, the box as planned", async () => {
     const tiffin = { name: "Tiffin", for: ["child"], fill: { from: { meal: "Breakfast" }, always: [{ kind: "Fruit" }] } };
     const h = { ...PARATHAS, tree: [PARATHAS.tree[0], kid(), person("parent", "Parent A")], routine: { ...PARATHAS.routine, meals: [{ name: "Breakfast" }, tiffin] } };
     const day = (box: string[]) => ({ meals: [
       { id: "2026-12-02|Breakfast", status: "cook", dishes: ["Idli", "Coconut chutney"], plates: [{ who: "child", dishes: ["Idli", "Coconut chutney"] }, { who: "parent", dishes: ["Idli", "Coconut chutney"] }] },
       { id: "2026-12-02|Tiffin", status: "cook", dishes: box, plates: [{ who: "child", dishes: box }] }], new_to_family: [] });
-    const fixed = { meals: [day(["Idli", "Banana"]).meals[1]], new_to_family: [] };
-    const model = fakeModel({ plan: [day(["Idli"])], score: [scoreFound], revise: [fixed], reply: [REPLY1] });
-    const k = await withHousehold(model, h);
+    const model = fakeModel({ plan: [day(["Idli"])], reply: [REPLY1] });
+    const logs: string[] = [];
+    const k = await withHousehold(model, h, (l) => logs.push(l));
     await k.op("plan", { from: "2026-12-02", days: 1 });
     expect(model.calls[0].user).toContain("Tiffin, the breakfast, always fruit");
-    const revise = model.calls.find((c) => c.purpose === "revise")!;
-    expect(revise.user).toContain("- 2026-12-02|Tiffin");
-    expect(revise.user).not.toContain("- 2026-12-02|Breakfast");
-    expect(revise.user).toContain("Wed 2 Dec Tiffin: should be the breakfast's dish, plus fruit; it has no fruit.");
+    expect(model.purposes()).toEqual(["plan"]);
+    expect(logs.some((l) => l.includes("code still finds after the last round") && l.includes("Wed 2 Dec Tiffin: should be the breakfast's dish, plus fruit; it has no fruit."))).toBe(true);
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Tiffin")!;
-    expect(saved.dishes).toEqual(["Idli", "Banana"]);
+    expect(saved.dishes).toEqual(["Idli"]);
   });
 
   it("a problem left after the last round goes to the log only, never the chat (owner, 10 Dec)", async () => {
-    const model = fakeModel({ plan: [lunch(["Plain paratha", "Dal"])], score: [scoreFound], revise: [lunch(["Plain paratha", "Dal"])], reply: [REPLY1] });
+    const model = fakeModel({ plan: [lunch(["Plain paratha", "Dal"])], reply: [REPLY1] });
     const logs: string[] = [];
     const k = await withHousehold(model, PARATHAS, (l) => logs.push(l));
     const r = await k.op("plan", { from: "2026-12-02", days: 1 });
@@ -246,7 +213,7 @@ describe("shapes and slot lists in the first plan", () => {
 describe("new dishes a week", () => {
   const allowance = (m: ReturnType<typeof fakeModel>) => m.calls.find((c) => c.purpose === "plan")!.user.match(/New dishes allowed this week: about (\d+)\./)?.[1];
   it("unset: the plan is told about 2", async () => {
-    const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
+    const model = fakeModel({ plan: [FIRST], reply: [REPLY] });
     const k = await setup(model);
     await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(allowance(model)).toBe("2");
@@ -258,7 +225,7 @@ describe("new dishes a week", () => {
   });
   it("a saved 0 stays 0, a saved 4 is 4", async () => {
     for (const n of [0, 4]) {
-      const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
+      const model = fakeModel({ plan: [FIRST], reply: [REPLY] });
       const k = await setup(model);
       k.kit.settings.learn("new_dishes_per_week", n);
       await k.op("plan", { from: "2026-12-02", days: 3 });
@@ -301,10 +268,10 @@ describe("the nutrition offer and the read-back", () => {
     k.planner.week.households.save({ ...stored, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-04" } } }, "test");
     return k;
   };
-  const answers = () => ({ plan: [{ meals: rest }], score: [allPass([...FIRST.meals, ...rest], NEEDS)], reply: [REPLY], numbers: [numbersFor] });
+  const answers = () => ({ plan: [{ meals: rest }], reply: [REPLY], numbers: [numbersFor] });
 
   it("first plan message unchanged: no offer before the OK", async () => {
-    const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
+    const model = fakeModel({ plan: [FIRST], reply: [REPLY] });
     const k = await setup(model);
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(said(r)).not.toContain("track protein");
@@ -418,14 +385,11 @@ describe("the nutrition offer and the read-back", () => {
     expect((said(r) as string).split("\n").filter((l) => l.startsWith("I have assumed adult portion sizes for you"))).toHaveLength(1);
     const after = model.purposes().slice(calls);
     expect(after.filter((p) => p === "numbers")).toHaveLength(0);
-    expect(after.filter((p) => p === "revise" || p === "plan")).toHaveLength(0);
+    expect(after.filter((p) => p === "plan")).toHaveLength(0);
     expect(r.plan_update ?? null).toBeNull();
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"))).toBe(before);
   });
 
-  /** A scorer that fails every plate of Appa's: a recheck that ran would send his meals to revise. */
-  const failAppa = (meals: PlannedMeal[]) => ({ ...allPass(meals, NEEDS), meals: meals.map((m) => ({ date: m.date, meal: m.meal,
-    plates: m.plates.map((p) => (p.who === "appa" ? { who: p.who, score: 2, ok: false, why: "too many carbs for his aim" } : { who: p.who, score: 9, ok: true, why: "fine" })) })) });
   const tracked = async (model: ReturnType<typeof fakeModel>, targets: object[] = []) => {
     const k = await withPlan(model);
     const stored = k.planner.week.households.load();
@@ -437,29 +401,30 @@ describe("the nutrition offer and the read-back", () => {
     return k;
   };
 
-  it("tracking on with no targets checks no meal again and changes no dish, even when a scorer would fail them (final review I1)", async () => {
-    const model = fakeModel({ read: [TRACK], score: [failAppa(FIRST.meals)], revise: [REVISED], numbers: [numbersFor] });
+  it("tracking on with no targets plans no meal again and changes no dish (final review I1)", async () => {
+    const model = fakeModel({ read: [TRACK], numbers: [numbersFor] });
     const k = await withPlan(model);
     const before = JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"));
     await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(model.purposes()).not.toContain("revise");
+    expect(model.purposes()).not.toContain("plan");
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"))).toBe(before);
   });
 
-  it("a target, however it is worded (a read's old level is ignored), re-checks a tracked person's meals (owner, 15 Dec)", async () => {
+  it("a target, however it is worded (a read's old level is ignored), re-plans a tracked person's meals with it (owner, 15 Dec)", async () => {
     const aim = (level: string) => ({ touches: [], answered: [], saved: [], nutrition: { targets: { upsert: [{ node: "appa", nutrient: "carbs_g", max: 150, level, said: { quote: "Appa: at most 150 g carbs" } }] } },
       replan: true, change: "Appa: at most 150 g carbs" });
-    const soft = fakeModel({ read: [aim("guidance")], plan: [{ meals: FIRST.meals }], score: [failAppa(FIRST.meals)], revise: [REVISED], numbers: [numbersFor] });
+    const soft = fakeModel({ read: [aim("guidance")], plan: [{ meals: FIRST.meals }], numbers: [numbersFor] });
     const k1 = await tracked(soft);
     await tellAndUpdate(k1, { lines: [{ id: "g", text: "Appa should aim for at most 150 g carbs", who: "Manish" }] });
-    // His meals are checked again on the change, whatever its level: the scorer judges his target over the whole plan (the plan
-    // scorer, testkit's default as in production; review 2 M8). A meal the plan call left alone is no meal to revise (review 2 I2).
-    const target = (m: ReturnType<typeof fakeModel>) => m.calls.find((c) => c.purpose === "score")!.user;
-    expect(target(soft)).toContain("T1: Appa: at most 150 g carbs a day (their words: \"Appa: at most 150 g carbs\").\n  carbs a day, code's numbers, before this request → now: Wed 2 Dec 163 → 163 (13 over the limit, 8%);");
-    const hard = fakeModel({ read: [aim("firm")], plan: [{ meals: FIRST.meals }], score: [failAppa(FIRST.meals)], revise: [REVISED], numbers: [numbersFor] });
+    // His meals are planned again on the change, whatever its level, with his target among the family's firm numbers.
+    const target = (m: ReturnType<typeof fakeModel>) => m.calls.find((c) => c.purpose === "plan")!.user;
+    expect(target(soft)).toContain("Their nutrition targets (firm):\n- Appa: at most 150 g carbs\n");
+    // Code's numbers for his days reach the plan as findings, before this change and now.
+    expect(target(soft)).toContain("- 2026-12-02 Dinner: Appa, Wed 2 Dec: 163 g carbs, over their 150 g a day (Breakfast 14, Lunch 108, Dinner 40); 163 before this change.");
+    const hard = fakeModel({ read: [aim("firm")], plan: [{ meals: FIRST.meals }], numbers: [numbersFor] });
     const k2 = await tracked(hard);
     await tellAndUpdate(k2, { lines: [{ id: "f", text: "Doctor says Appa must keep carbs under 150 g", who: "Manish" }] });
-    expect(target(hard)).toContain("T1: Appa: at most 150 g carbs a day (their words: \"Appa: at most 150 g carbs\").\n  carbs a day, code's numbers, before this request → now: Wed 2 Dec 163 → 163 (13 over the limit, 8%);");
+    expect(target(hard)).toContain("Their nutrition targets (firm):\n- Appa: at most 150 g carbs\n");
   });
 
   describe("the family's numbers for a dish (final review I3)", () => {
@@ -498,7 +463,7 @@ describe("the nutrition offer and the read-back", () => {
     const dinner = { meals: day("2026-12-03", ["Lemon rice"], ["Phulka", "Paneer bhurji", "Aloo gobi"]).filter((m) => m.meal === "Dinner") };
     const paneer = { change: "make Thursday dinner something with paneer", meals: [{ date: "2026-12-03", meal: "Dinner" }] };
     it("the gap said plainly, once a person and target, never that the plan fits; no dish search or offer", async () => {
-      const model = fakeModel({ plan: [dinner], score: [allPass(FIRST.meals, NEEDS)], numbers: [numbersFor] });
+      const model = fakeModel({ plan: [dinner], numbers: [numbersFor] });
       const k = await tracked(model, TARGET);
       const r = await k.op("update_plan", paneer);
       expect(model.purposes()).not.toContain("suggest");
@@ -514,7 +479,7 @@ describe("the nutrition offer and the read-back", () => {
     });
 
     it("a planned range answers the gap beside the plan", async () => {
-      const model = fakeModel({ ...answers(), revise: [{ meals: rest }] });
+      const model = fakeModel({ ...answers() });
       const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }]);
       const r = await k.op("plan", { from: "2026-12-05", days: 2 });
       // Fix b5: the planned days before the range count too.
@@ -525,7 +490,7 @@ describe("the nutrition offer and the read-back", () => {
     });
 
     it("the gap in a plan message names the person who spoke last, never \"you\" (5.7.0-beta.8: as the day totals do)", async () => {
-      const model = fakeModel({ ...answers(), read: [{ touches: [], answered: [], saved: [] }], revise: [{ meals: rest }] });
+      const model = fakeModel({ ...answers(), read: [{ touches: [], answered: [], saved: [] }] });
       const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "I need 200 g protein" } }]);
       await tellAndUpdate(k, { lines: [{ id: "a", text: "hello", who: "Appa" }] });
       const r = await k.op("plan", { from: "2026-12-05", days: 2 });
@@ -533,7 +498,7 @@ describe("the nutrition offer and the read-back", () => {
     });
 
     it("a plan message long after anyone spoke names the person, never \"you\" (review M2)", async () => {
-      const model = fakeModel({ ...answers(), read: [{ touches: [], answered: [], saved: [] }], revise: [{ meals: rest }] });
+      const model = fakeModel({ ...answers(), read: [{ touches: [], answered: [], saved: [] }] });
       const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "I need 200 g protein" } }]);
       await tellAndUpdate(k, { lines: [{ id: "a", text: "hello", who: "Appa" }] });
       const w = k.planner.week.households, cur = w.load();
@@ -547,7 +512,7 @@ describe("the nutrition offer and the read-back", () => {
     // while its numbers stay; one never said is, over every planned day ahead (fix b5).
     it("a standing gap on a later change: not said again once said; else over every planned day ahead (review I2a, round 4; fix b5)", async () => {
       const lunch = { meals: day("2026-12-04", ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"]).filter((m) => m.meal === "Lunch").map((m) => ({ ...m, dishes: [...m.dishes, "Papad"], plates: m.plates.map((p) => ({ ...p, dishes: [...p.dishes, "Papad"] })) })) };
-      const model = fakeModel({ plan: [dinner, lunch], score: [allPass(FIRST.meals, NEEDS), allPass(FIRST.meals, NEEDS)], numbers: [numbersFor] });
+      const model = fakeModel({ plan: [dinner, lunch], numbers: [numbersFor] });
       const k = await tracked(model, TARGET);
       const first = await k.op("update_plan", paneer);
       expect(short(first).length).toBe(1);
@@ -562,7 +527,7 @@ describe("the nutrition offer and the read-back", () => {
 
     it("update_plan for an unrelated change that already fits says no standing gap (review I2b)", async () => {
       const asIs = { meals: FIRST.meals.filter((m) => m.date === "2026-12-03" && m.meal === "Dinner") };
-      const model = fakeModel({ plan: [dinner, asIs], score: [allPass(FIRST.meals, NEEDS), allPass(FIRST.meals, NEEDS)], numbers: [numbersFor] });
+      const model = fakeModel({ plan: [dinner, asIs], numbers: [numbersFor] });
       const k = await tracked(model, TARGET);
       expect(short(await k.op("update_plan", paneer)).length).toBeGreaterThan(0);
       // A later change that changes nothing.
@@ -713,7 +678,7 @@ describe("the nutrition offer and the read-back", () => {
   });
 
   it("when no dish on the person's plates has numbers (the numbers call failed), each says not counted yet", async () => {
-    const model = fakeModel({ read: [TRACK], plan: [{ meals: rest }], score: [allPass([...FIRST.meals, ...rest], NEEDS)], reply: [REPLY] });
+    const model = fakeModel({ read: [TRACK], plan: [{ meals: rest }], reply: [REPLY] });
     const k = await withPlan(model);
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
     // The plates (each dish not counted yet) stay on the Week page; no totals are given for them.

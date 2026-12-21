@@ -34,8 +34,6 @@ export type PlanStore = {
   list(from: string, to: string): StoredMeal[];
   /** Save planned meals, each in place of what that date and meal held. `fresh`: the dish names new to the family. */
   save(meals: PlannedMeal[], by: string, fresh?: ReadonlySet<string>): void;
-  /** The scorer's last verdict on each meal (5.7.0-beta.8: one item a meal), kept on the meal (internal, never shown to the family). */
-  saveScores(meals: { date: string; meal: string; ok: boolean; why: string; quality: number | null }[]): void;
   /** What the family asked for these meals in chat, added to what they asked there before (the newest MAX_ASKS kept; a meal
    *  not stored is passed by). */
   saveAsked(asks: { date: string; meal: string; want: string }[], by: string): void;
@@ -168,10 +166,6 @@ export function planStore(db: Db, emit: Emit): PlanStore {
           writeDishes(dayId, m.status === "cook" ? m.dishes.map((dish) => ({ dish, isNew: fresh.has(dish) })) : [], by, m.prep, m.meal);
         }
       });
-    },
-    saveScores(meals) {
-      const at = new Date().toISOString();
-      for (const m of meals) db.update(slot_days).set({ scores: JSON.stringify({ at, ok: m.ok, why: m.why, quality: m.quality }) }).where(and(eq(slot_days.date, m.date), eq(slot_days.slot, m.meal))).run();
     },
     saveAsked(asks, by) {
       for (const a of asks) {

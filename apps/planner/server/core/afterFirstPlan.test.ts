@@ -4,7 +4,7 @@
 // made before it, stay as written.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { fakeModel } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import type { Stored } from "./householdStore";
 import { factsSay, SEND_ASK, SEND_PLAN } from "./routes";
@@ -42,12 +42,12 @@ const noText = (r: any) => { expect(r.message ?? null).toBeNull(); expect(r.post
 describe("a change after the first plan: update_plan, facts, never the plan sent", () => {
   it("changes only the meals named, with no read and no reply call; answers the changed meal as facts", async () => {
     const curd = meal("2026-12-03", "Dinner", ["Curd rice"]);
-    const model = fakeModel({ plan: [{ meals: [curd] }], score: [allPass([...WEEK, curd])] });
+    const model = fakeModel({ plan: [{ meals: [curd] }] });
     const k = await home(model);
     const done = await k.op("update_plan", { change: "Curd rice at Thursday's dinner", meals: [{ date: "2026-12-03", meal: "Dinner" }] });
     expect(done.ok).toBe(true);
     noText(done);
-    expect(model.purposes()).toEqual(["plan", "score"]);
+    expect(model.purposes()).toEqual(["plan"]);
     // The plan call is given only the meal named, with the family's words.
     expect(model.calls[0]!.user).toContain(`What the family asked now, about the meals listed to plan: "Curd rice at Thursday's dinner"`);
     expect([...model.calls[0]!.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1])).toEqual(["2026-12-03|Dinner"]);
@@ -59,7 +59,7 @@ describe("a change after the first plan: update_plan, facts, never the plan sent
   });
 
   it("a request the plan already fits: no message, the fit as a fact", async () => {
-    const model = fakeModel({ plan: [{ meals: [meal("2026-12-03", "Dinner", ["Chapati", "Lauki sabzi"])] }], score: [allPass(WEEK)] });
+    const model = fakeModel({ plan: [{ meals: [meal("2026-12-03", "Dinner", ["Chapati", "Lauki sabzi"])] }] });
     const k = await home(model);
     const done = await k.op("update_plan", { change: "something light on Thursday night", meals: [{ date: "2026-12-03", meal: "Dinner" }] });
     noText(done);
@@ -120,7 +120,7 @@ describe("a question about the plan after the first plan: the meals as data, the
 describe("their OK to the first days: the rest of the week as a fact and the Week page link", () => {
   it("no day-by-day list; the grocery question alone in message, posted as written, the facts beside it", async () => {
     const rest = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"].flatMap((d) => [meal(d, "Breakfast", ["Upma"]), meal(d, "Lunch", ["Chapati", "Bhindi"]), meal(d, "Dinner", ["Chapati", "Dal"])]);
-    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }], plan: [{ meals: rest }], score: [allPass(rest)],
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }], plan: [{ meals: rest }],
       reply: [{ message: "Here is the rest of the week.", question: "" }] });
     const k = await home(model, { firstPlan: THIS_WEEK });
     const r = await k.op("tell", { lines: [{ text: "ok looks good", who: "Riya" }] });
@@ -147,7 +147,7 @@ describe("a change carrying the grocery question", () => {
   it("a change to the open first plan: message is only the grocery question, the change and the first plan's close as facts", async () => {
     const lighter = meal("2026-12-04", "Dinner", ["Moong dal khichdi"]);
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter" }], answered: [], saved: [] }],
-      plan: [{ meals: [lighter] }], score: [allPass([...WEEK, lighter])], reply: [{ message: "Friday is lighter.", question: "" }] });
+      plan: [{ meals: [lighter] }], reply: [{ message: "Friday is lighter.", question: "" }] });
     const k = await home(model, { firstPlan: THIS_WEEK });
     const r = await k.op("tell", { lines: [{ text: "make friday dinner lighter", who: "Riya" }] });
     expect(r.message).toBe(GROCERY_ASK);
@@ -163,7 +163,7 @@ describe("a change carrying the grocery question", () => {
 describe("a plan asked for after the first plan: facts", () => {
   it("plan { from, days } for days not planned: the meals and the Week page link, no message, no post", async () => {
     const more = ["2026-12-05", "2026-12-06"].flatMap((d) => [meal(d, "Breakfast", ["Upma"]), meal(d, "Lunch", ["Chapati", "Bhindi"]), meal(d, "Dinner", ["Chapati", "Dal"])]);
-    const model = fakeModel({ plan: [{ meals: more }], score: [allPass(more)], reply: [{ message: "Here you go.", question: "" }] });
+    const model = fakeModel({ plan: [{ meals: more }], reply: [{ message: "Here you go.", question: "" }] });
     const k = await home(model);
     const r = await k.op("plan", { from: "2026-12-05", days: 2 });
     expect(r.ok).toBe(true);
@@ -182,7 +182,7 @@ describe("a plan asked for after the first plan: facts", () => {
   it.skip("a clash question from the reply goes as `confirm`, never inside a message", async () => {
     const more = ["2026-12-05"].flatMap((d) => [meal(d, "Breakfast", ["Upma"]), meal(d, "Lunch", ["Chapati", "Bhindi"]), meal(d, "Dinner", ["Chapati", "Dal"])]);
     const q = "When the cook has one hour, should the light dish come first?";
-    const k = await home(fakeModel({ plan: [{ meals: more }], score: [allPass(more)], reply: [{ message: "Here you go.", question: q }] }));
+    const k = await home(fakeModel({ plan: [{ meals: more }], reply: [{ message: "Here you go.", question: q }] }));
     const r = await k.op("plan", { from: "2026-12-05", days: 1 });
     expect(r.confirm).toEqual([q]);
     expect(r.message).toBeUndefined();
@@ -202,7 +202,7 @@ describe("before the first plan: as before", () => {
   it("the first plan itself: posted as written with its close", async () => {
     const at = new Date("2026-12-03T05:00:00");
     const asked = (req: any) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m: any) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
-    const k = await boot({ model: fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "", question: "" }] }), now: () => at });
+    const k = await boot({ model: fakeModel({ plan: [asked], reply: [{ message: "", question: "" }] }), now: () => at });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
       setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner", "special"] } }, "test");

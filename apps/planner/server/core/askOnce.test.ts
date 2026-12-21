@@ -2,7 +2,7 @@
 // writes no reply (no reply call); its open questions are the answer's `ask`, and only the read's own question is stored.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
+import { fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-02T10:00:00");
@@ -25,7 +25,7 @@ describe("ask once", () => {
 
   it("the read's question is asked first (confirm, ask) and stored as asked", async () => {
     const model = fakeModel({ read: [{ ...touch("something lighter"), question: Q }],
-      plan: [{ meals: [light("Moong dal khichdi")] }], score: [allPass(DATES.map(dinner))] });
+      plan: [{ meals: [light("Moong dal khichdi")] }] });
     const k = await settled(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "make Saturday dinner lighter", who: "Shiva" }] });
     // After the first plan setup is done (stage 5.6.2, owner 17 Dec): the read's question is the answer's `confirm`, and its first ask.
@@ -35,7 +35,7 @@ describe("ask once", () => {
   });
 
   it("questions are capped at 20", async () => {
-    const model = fakeModel({ read: [{ ...touch("lighter"), question: Q }], plan: [{ meals: [light("Moong dal khichdi")] }], score: [allPass(DATES.map(dinner))] });
+    const model = fakeModel({ read: [{ ...touch("lighter"), question: Q }], plan: [{ meals: [light("Moong dal khichdi")] }] });
     const k = await settled(model);
     const st = k.planner.week.households.load();
     const old = Array.from({ length: 25 }, (_, n) => ({ text: `Old question ${n}?`, at: "2026-11-01T00:00:00.000Z" }));

@@ -4,7 +4,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
-import { allFail, allPass, fakeModel } from "./fakeModel.fixture";
+import { fakeModel } from "./fakeModel.fixture";
 import { changedMeals, nutritionSaved, shortOf } from "./facts";
 import { factsSay, shortLine, withShortLines } from "./routes";
 import { shortFacts } from "./facts";
@@ -41,19 +41,18 @@ describe("facts in code's words", () => {
 
   // Owner, 19 Dec ("share the paneer bhurji and cook once"; live run 13: five dishes for three at one dinner, the dense dish on
   // one plate only). This replaces live run 8's "a change for one person goes on their plate only" for targets; an amount wish
-  // still changes only that person. The model judges, with this rule, in the one place both prompts share.
-  it("the plan and revise prompts cook a meal once, put a dish for one person's target on every plate it breaks no rule on, and keep an amount wish to that person", async () => {
-    const { PLAN_SYSTEM, REVISE_SYSTEM } = await import("./plan");
+  // still changes only that person. The model judges, with this rule, in the plan prompt (Y', 22 Dec: said as states).
+  it("the plan prompt cooks a meal once, puts a dish for one person's target or nutrient wish on every plate it breaks nothing on, and keeps an amount wish to that person", async () => {
+    const { PLAN_SYSTEM } = await import("./plan");
     const flat = (x: string) => x.replace(/\s+/g, " ");
-    for (const s of [PLAN_SYSTEM, REVISE_SYSTEM]) {
-      expect(flat(s)).toContain("A meal is cooked once: the people at it share the same dishes, and a plate differs from the others only where that person's own needs or what the family said about that meal for them ask for it");
-      expect(flat(s)).toContain("Plan the fewest dishes for the meal that meet everyone's needs and targets");
-      expect(flat(s)).toContain("A dish added or swapped in for one person's nutrition target goes on every plate at that meal, except a plate where it breaks that person's needs or what the family said about that meal for them");
-      // A wish about a nutrient with no number is the same (owner, 19 Dec; round 13): only a wish about their amount stays theirs.
-      expect(flat(s)).toContain("The same holds for a dish brought in for a wish about a nutrient (more or less of it), with or without a number.");
-      expect(flat(s)).toContain("A wish about one person's amount (eating lighter, less or more) changes only that person's portions or their own dish");
-      expect(flat(s)).not.toContain("goes on their plate only");
-    }
+    const s = flat(PLAN_SYSTEM);
+    expect(s).toContain("Cooked once. The people at a meal share one set of dishes");
+    expect(s).toContain("A plate differs from the others only where that person's own needs, their own usual dish, or what the family said about that meal for them asks for it.");
+    expect(s).toContain("The meal has the fewest dishes that serve everyone");
+    // A wish about a nutrient with no number is the same (owner, 19 Dec; round 13): only a wish about their amount stays theirs.
+    expect(s).toContain("A dish brought in for one person's target or nutrient wish goes on every plate at that meal where it breaks nothing and fits how that plate is eaten.");
+    expect(s).toContain("A wish about one person's amount changes only their portions or their own dish.");
+    expect(s).not.toContain("goes on their plate only");
     // And the Butler says only what the facts list (it said "Made Viru's portions a touch lighter" with no such fact).
     const { readFileSync } = await import("fs");
     const skill = readFileSync(new URL("../../skills/planner/instructions.md", import.meta.url), "utf8");
@@ -80,26 +79,16 @@ describe("facts in code's words", () => {
       { person: "Asha", what: "protein", day: "Thursday", date: "2026-12-17", have: "58 g", aim: "at least 75 g" }]);
   });
 
-  // Owner, 17 Dec (item 5): a short day's reason is that day's own: the same words given for two days are said once, on the first.
-  it("shortOf: a reason repeated word for word on a later day is said only on the first day", () => {
-    const target = { id: "p", nutrient: "protein_g", min: 75 } as never;
-    const gaps = ["2026-12-17", "2026-12-18", "2026-12-19"].map((date) => ({ who: "asha", date, target, have: 60, meals: [] }));
-    const why = [{ who: "asha", date: "2026-12-17", why: "Her dinner stays light." }, { who: "asha", date: "2026-12-18", why: "Her dinner stays light." },
-      { who: "asha", date: "2026-12-19", why: "Paneer at lunch would close it, but she has no paneer on fast days." }];
-    expect(shortOf(gaps, TREE, null, why).map((x) => x.why ?? null)).toEqual(["Her dinner stays light.", null, "Paneer at lunch would close it, but she has no paneer on fast days."]);
-  });
-
   // Live run 8 bug 4: with no revise round kept, still_short had no reason at all and the Butler said one generic line. Each short
-  // day's reason starts with code's own numbers for that day, by meal, and how far it is from the aim; the revise's change follows.
-  it("shortOf: each short day carries code's numbers for it, by meal, with or without the revise's reason", () => {
+  // day's reason is code's own numbers for that day, by meal, and how far it is from the aim (5.8.0-beta.9: no revise, no reason of its).
+  it("shortOf: each short day carries code's numbers for it, by meal", () => {
     const target = { id: "p", nutrient: "protein_g", min: 80 } as never;
     const gaps = [{ who: "asha", date: "2026-12-17", target, have: 35.4, meals: [], byMeal: { Breakfast: 8.2, Lunch: 8.4, Dinner: 12.3, Snack: 6.5 } },
       { who: "asha", date: "2026-12-18", target, have: 43, meals: [], byMeal: { Breakfast: 13, Lunch: 14, Dinner: 15, Snack: 1 } },
       { who: "ravi", date: "2026-12-18", target: { id: "k", nutrient: "kcal", max: 1800 } as never, have: 1934, meals: [], byMeal: { Lunch: 900, Dinner: 1034 } }];
-    const why = [{ who: "asha", date: "2026-12-18", why: "A small bowl of curd beside lunch would close most of it." }];
-    expect(shortOf(gaps, TREE, null, why).map((x) => x.why ?? null)).toEqual([
+    expect(shortOf(gaps, TREE, null).map((x) => x.why ?? null)).toEqual([
       "Protein by meal: Breakfast 8 g, Lunch 8 g, Dinner 12 g, Snack 7 g; 45 g to go.",
-      "Protein by meal: Breakfast 13 g, Lunch 14 g, Dinner 15 g, Snack 1 g; 37 g to go. A small bowl of curd beside lunch would close most of it.",
+      "Protein by meal: Breakfast 13 g, Lunch 14 g, Dinner 15 g, Snack 1 g; 37 g to go.",
       "Calories by meal: Lunch 900 kcal, Dinner 1030 kcal; 130 kcal over."]);
   });
   // Live run 11 bug 7: a meal the family set on the Week page is never planned over, and that left Ekta short on Monday with nothing
@@ -108,7 +97,7 @@ describe("facts in code's words", () => {
     const target = { id: "p", nutrient: "protein_g", min: 80 } as never;
     const gaps = [{ who: "asha", date: "2026-12-21", target, have: 67, meals: ["2026-12-21 Breakfast", "2026-12-21 Lunch"], byMeal: { Breakfast: 32, Lunch: 8 } },
       { who: "asha", date: "2026-12-22", target, have: 70, meals: ["2026-12-22 Lunch"], byMeal: { Lunch: 70 } }];
-    const out = shortOf(gaps, TREE, null, [], new Set(["2026-12-21 Lunch"]));
+    const out = shortOf(gaps, TREE, null, new Set(["2026-12-21 Lunch"]));
     expect(out[0]!.why).toBe("Protein by meal: Breakfast 32 g, Lunch 8 g; 13 g to go. Lunch was set by the family, so I left it as it is.");
     expect(out[1]!.why).toBe("Protein by meal: Lunch 70 g; 10 g to go.");
   });
@@ -134,7 +123,7 @@ describe("update_plan's answer is facts, never a message (round 4; owner, 21 Dec
     const DATES = ["2026-12-04", "2026-12-05", "2026-12-06"];
     const dinner = (date: string, dishes = ["Phulka", "Aloo methi"]) => meal(date, "Dinner", dishes);
     const HOUSE = { tree: [TREE[0]], routine: { meals: [{ name: "Dinner", usual: "roti sabzi" }], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } };
-    const model = fakeModel({ plan: [{ meals: [dinner("2026-12-05", ["Moong dal khichdi"])] }], score: [allPass(DATES.map((d) => dinner(d)))] });
+    const model = fakeModel({ plan: [{ meals: [dinner("2026-12-05", ["Moong dal khichdi"])] }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
@@ -149,7 +138,7 @@ describe("update_plan's answer is facts, never a message (round 4; owner, 21 Dec
   });
 });
 
-describe("a portion a revise changed (owner, 16 Dec)", () => {
+describe("a portion a change moved (owner, 16 Dec)", () => {
   // Owner, 19 Dec (round 14 fix 3): a target never raises a portion; an "at most" target may lower one a small step. The change
   // is about Appa (round 15: a re-plan revises only for the people it is about).
   it("a lowered portion is kept as the person's row for that meal, said in changed, still short when it is, shown and edited like any portion", async () => {
@@ -162,7 +151,8 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     const HOUSE = { tree: [{ ...TREE[0], nutrition: { on: true } }, appa], routine: { meals: [{ name: "Dinner", usual: "roti" }], where: [], cooks: [], words: [] },
       weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } };
     const dinner = (extra: object = {}) => ({ ...meal("2026-12-04", "Dinner", dishes, [{ who: "appa", dishes }]), id: "2026-12-04|Dinner", ...extra });
-    const model = fakeModel({ plan: [{ meals: [dinner()] }], revise: [{ meals: [dinner({ portions: [{ who: "appa", dish: "Boiled eggs", count: 2 }] })] }], score: [allFail([dinner()], "over his calories"), allPass([dinner()])] });
+    // The one plan call moves the portion (5.8.0-beta.9: no revise).
+    const model = fakeModel({ plan: [{ meals: [dinner({ portions: [{ who: "appa", dish: "Boiled eggs", count: 2 }] })] }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
@@ -170,15 +160,12 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     setFamilyNumbers(k.kit.db, { dish: "Boiled eggs", meal: "Dinner", numbers: per(70, 6), unit: "piece" }, "test");
     k.planner.week.plans.save([meal("2026-12-04", "Dinner", dishes)], "app");
     const done = await k.op("update_plan", { change: "make Friday dinner lighter for Appa", meals: [{ date: "2026-12-04", meal: "Dinner" }] });
-    expect(model.purposes()).toContain("revise");
-    // Eval 8: the first plan of the change is given Appa's portions now too, as the revise is.
+    expect(model.purposes()).toEqual(["plan"]);
+    // Eval 8: the plan of the change is given Appa's portions now, and the portion rule: a small step, never past a bigger eater.
     const plan = model.calls.find((c) => c.purpose === "plan")!;
     expect(plan.user).toContain("  portions now (each in its dish's unit):\n    - appa (Appa): Phulka 2 piece (set by the family; ≈ 140 kcal), Boiled eggs 3 piece (≈ 210 kcal)");
-    // The revise prompt said the sanity rule and Appa's portions now.
-    const revise = model.calls.find((c) => c.purpose === "revise")!;
-    expect(revise.system.replace(/\s+/g, " ")).toContain("never more than a bigger eater at that meal has of it");
-    expect(revise.user).toContain("- appa (Appa): Phulka 2 piece (set by the family; ≈ 140 kcal), Boiled eggs 3 piece (≈ 210 kcal)");
-    expect(revise.system.replace(/\s+/g, " ")).toContain("A target they are short of is never met by a bigger portion");
+    expect(plan.user.replace(/\s+/g, " ")).toContain("never past a bigger eater's at that meal");
+    expect(plan.user.replace(/\s+/g, " ")).toContain("A target they are short of is met by the dishes or stays short, never by a bigger portion.");
     // Said in plain words on its meal, the dishes the same; the target still missed is said (140 + 140 kcal over 200).
     expect(done.facts.changed).toEqual([{ day: "Friday", date: "2026-12-04", meal: "Dinner", dishes: dishes.join(", "), portions: ["Appa: 2 boiled eggs (usually 3 boiled eggs)"] }]);
     expect(done.facts.still_short).toMatchObject([{ person: "Appa", what: "calories", dates: ["2026-12-04"], have: "280 kcal", aim: "at most 200 kcal" }]);
@@ -199,21 +186,20 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
 // Live run 6 (owner, 16 Dec: "the light dinner v/s protein intake are conflicting choices. we need to suggest high protein but light
 // dishes. Or say I couldnt do it."): prompt instruction only; the revise says why a target stays short, and still_short carries it.
 describe("a target that pulls against what the family said", () => {
-  it("the plan and revise prompts say to serve both, swap before adding, never make a light meal heavy; the revise's reason reaches still_short", async () => {
+  it("the plan prompt says to serve both, swap before adding, keep a light meal light; still_short carries the target", async () => {
     const { setFamilyNumbers } = await import("../dishBook");
-    const { targetsSection, REVISE_SYSTEM } = await import("./plan");
+    const { targetsSection } = await import("./plan");
     const NOW = () => new Date("2026-12-02T10:00:00");
     const per = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 10, fat_g: 2, fibre_g: 1 });
     const dishes = ["Phulka", "Boiled eggs"];
-    const WHY = "his dinner stays light, as the family said";
     const appa = person("appa", "Appa", { targets: [{ id: "t1", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } }],
       portions: [{ dish: "Phulka", count: 2, by: "family" }, { dish: "Boiled eggs", count: 2, by: "model" }, { dish: "Paneer bhurji", count: 1, by: "model" }] });
     const HOUSE = { tree: [{ ...TREE[0], nutrition: { on: true } }, appa], routine: { meals: [{ name: "Dinner", usual: "roti" }], where: [], cooks: [], words: [] },
       weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } };
     const dinner = (extra: object = {}, ds = dishes) => ({ ...meal("2026-12-04", "Dinner", ds, [{ who: "appa", dishes: ds }]), id: "2026-12-04|Dinner", ...extra });
-    // The revise swaps in a denser dish (a target never raises a portion: owner, 19 Dec) and says why the day stays short.
+    // The plan swaps in a denser dish (a target never raises a portion: owner, 19 Dec); the day stays short.
     const denser = ["Phulka", "Paneer bhurji"];
-    const model = fakeModel({ plan: [{ meals: [dinner()] }], revise: [{ meals: [dinner({ held_short: [{ who: "appa", why: WHY }] }, denser)] }], score: [allFail([dinner()], "short of his protein"), allPass([dinner(), dinner({}, denser)])] });
+    const model = fakeModel({ plan: [{ meals: [dinner({}, denser)] }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
@@ -222,55 +208,24 @@ describe("a target that pulls against what the family said", () => {
     setFamilyNumbers(k.kit.db, { dish: "Paneer bhurji", meal: "Dinner", numbers: per(150, 18), unit: "katori" }, "test");
     k.planner.week.plans.save([meal("2026-12-04", "Dinner", dishes)], "app");
     const done = await k.op("update_plan", { change: "make Friday dinner lighter for Appa", meals: [{ date: "2026-12-04", meal: "Dinner" }] });
-    const revise = model.calls.find((c) => c.purpose === "revise")!;
+    const plan = model.calls.find((c) => c.purpose === "plan")!;
     const flat = (t: string) => t.replace(/\s+/g, " ");
-    for (const text of [flat(revise.system), flat(targetsSection(HOUSE as never).join(" "))]) {
-      // Owner, 17 Dec: a daily target is spread over the day; light is fewer calories, not less protein.
-      expect(text).toContain("A daily nutrition target is met over that person's whole day");
-      expect(text).toContain("breakfast and lunch carry most of it");
-      expect(text).toContain("a smaller share");
-      expect(text).toContain("Light means fewer calories and less on the plate, not less of the nutrient");
-      expect(text).toContain("never trade a dense dish there for a less dense one");
-      // Live run 8 bugs 7 and 2: 3 chapatis and 1-1¼ katoris of soya curry on her light dinner; a "light snack" of a bowl of nuts.
-      expect(text).toContain("keeps its size (no extra staple, no raised portion there)");
-      expect(text).toContain("(a drink, a side or a snack is a small portion, never a meal's)");
-      expect(text).toContain("Never make a meal they said is light heavy to close a gap");
-      // Protein tune (owner, 17 Dec, the nutritionist's way): several small steps over the day, in order: a denser dish of theirs,
-      // a drink or small side beside a meal they have, a small raise; a dish changed for variety stays as dense; only the rest is short.
-      expect(text).toContain("several small steps over the day's meals, not one big change at one meal");
-      expect(text).toContain("breakfast and lunch carry most of it (each about a third of the day or more), each with a dish dense in it");
-      expect(text).toContain("starting at the meal furthest under its share");
-      expect(text).toContain("first replace a dish low in the nutrient with a denser one this family already eats");
-      // Owner, 19 Dec: the denser dish is for everyone at that meal (cook once), never steered to her plate alone.
-      expect(text).toContain("for everyone at that meal (the meal is cooked once)");
-      expect(text).not.toContain("on that person's plate");
-      expect(text).toContain("then put a drink or a small side dense in it that they already have beside a meal they already eat");
-      // Protein tune eval: rounds that cut the shortfall by a quarter were dropped for a side or a dense dish new to the family
-      // over the week's allowance: the steps use their own dishes first.
-      expect(text).toContain("A dish new to them counts against the week's new dishes, so these steps use their own dishes first.");
-      expect(text).toContain("A portion is never raised for a target.");
-      expect(text).not.toContain("raise their portion");
-      expect(text).toContain("No main dish is added to a meal they want light");
-      expect(text).toContain("it changes to one as dense in the nutrient");
-      expect(text).toContain("what still cannot be met after these steps stays short");
-    }
-    expect(flat(REVISE_SYSTEM)).toContain("held_short");
-    // Item 5: every person still short that day, with that day's own reason: what is left after the small steps, the one more change
-    // that would close it and what it would break; never the same words for two days.
-    expect(flat(REVISE_SYSTEM)).toContain("Every person with a target still short on that day after your fix");
-    // Protein tune T6: the model's sums were off ("about 57 g" when code counts 50): it writes only the change; code adds the numbers.
-    expect(flat(REVISE_SYSTEM)).toContain("only the one more change that would close it");
-    expect(flat(REVISE_SYSTEM)).toContain("no numbers, sums or totals of the day: code adds them");
-    expect(flat(REVISE_SYSTEM)).not.toContain("the day's own numbers");
-    expect(flat(REVISE_SYSTEM)).toContain("never the same words for two days");
-    expect((revise.schema as any).properties.meals.items.properties.held_short.description).toContain("still short of a target on this day");
-    expect((revise.schema as any).properties.meals.items.properties.held_short.description).toContain("no numbers or sums");
-    // The revise's schema offers held_short only for the people with a target.
-    const items = (revise.schema as any).properties.meals.items.properties;
-    expect(items.held_short.items.properties.who.enum).toEqual(["appa"]);
-    // Code's numbers for the day first (live run 8 bug 4), then the revise's reason.
-    // 5.7.0-beta.7: no view after the first plan, so no per-day Still short line; the target is one fact. (The revise's reason
-    // went in the view's line; open question in the report whether the fact should carry it.)
+    // The plan call carries the targets section as code builds it (Y', 22 Dec: the target habit said as states).
+    expect(flat(plan.user)).toContain(flat(targetsSection(HOUSE as never).join(" ")).replace(/ $/, ""));
+    const text = flat(targetsSection(HOUSE as never).join(" "));
+    // Owner, 17 Dec: a daily target is spread over the day; light is fewer calories, not less protein.
+    expect(text).toContain("A daily target is met over the person's whole day, the way a nutritionist would: the main meals carry most of it, each with a dish dense in it");
+    expect(text).toContain("a meal the family wants light stays light (fewer calories and less on the plate, not less of the nutrient)");
+    // Protein tune (owner, 17 Dec, the nutritionist's way): small steps over the day, their own dishes first: a denser dish, then a
+    // side or drink they already have; only the rest is short.
+    expect(text).toContain("The gap closes by small changes over the day rather than one big one");
+    expect(text).toContain("a denser dish the family already eats in place of a less dense one, then a small side or drink they already have beside a meal");
+    expect(text).toContain("What still cannot be met stays short.");
+    expect(text).not.toContain("raise their portion");
+    expect(text).not.toContain("on that person's plate");
+    // A target is never met by a bigger portion (PORTION_RULE, in a change's request).
+    expect(flat(plan.user)).toContain("A target they are short of is met by the dishes or stays short, never by a bigger portion.");
+    // 5.7.0-beta.7: no view after the first plan, so no per-day Still short line; the target is one fact.
     expect(done.facts.still_short).toMatchObject([{ person: "Appa", what: "protein", dates: ["2026-12-04"], aim: "at least 60 g" }]);
     // Owner, 20 Dec: no snack offer; what is in the way is said with the still-short fact instead.
     expect(done.confirm ?? []).toEqual([]);

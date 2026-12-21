@@ -176,7 +176,7 @@ async function runScenario(f: FamilyFixture, s: Scenario, people: Person[], targ
   const calls: CallRow[] = [], answers: { purpose: string; json: unknown }[] = [], logs: string[] = [];
   try {
     const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), now: () => new Date(w.now), log: (l) => logs.push(l),
-      scorer: "decide", search: searches, household: async () => (f as { facts?: unknown }).facts ?? null,
+      search: searches, household: async () => (f as { facts?: unknown }).facts ?? null,
       model: model(calls, (req, json) => { if (req.purpose === "plan" || req.purpose === "revise") answers.push({ purpose: req.purpose, json }); }) });
     seedFamily(k, { ...f, tree: scenarioTree(f.tree, s, people, targetWho, w.now.slice(0, 10)) });
     const to = addDays(w.from, 6);
@@ -332,5 +332,5 @@ for (const r of results) {
       `Gaps on the saved plan: ${s.gapsAfter.map((g) => `${g.id} ${g.have} (off by ${g.distance})`).join("; ") || "none"}`, `Firm: ${s.firmClosed} closed, ${s.firmShrunk} shrunk`, "");
   }
 }
-lines.splice(3, 0, `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; scorer: the plan scorer on the score tier; web search STUBBED (${searches.asked.length} searches answered with no results)`, "");
-done(lines, { kind: "eval3-families", commit: SHA, runs: RUNS, models: UPSTREAM, scorer: { kind: "decide" }, searchStubbed: searches.asked.length, spend, bars, errors, results }, pass);
+lines.splice(3, 0, `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; no scorer; web search STUBBED (${searches.asked.length} searches answered with no results)`, "");
+done(lines, { kind: "eval3-families", commit: SHA, runs: RUNS, models: UPSTREAM, searchStubbed: searches.asked.length, spend, bars, errors, results }, pass);

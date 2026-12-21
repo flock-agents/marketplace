@@ -2,7 +2,7 @@
 // the family's order and names; a meal eaten out or ordered in on set days is saved as that, not planned.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, said } from "./fakeModel.fixture";
+import { fakeModel, said } from "./fakeModel.fixture";
 import { inSlotOrder, slotDays, slotsOf, slotsToRead } from "./slots";
 import { mondayOf } from "../dates";
 import type { RoutineMeal } from "./types";
@@ -151,7 +151,7 @@ describe("a plan over the family's slots", () => {
     const routine = { meals: [{ name: "breakfast", weekdays: MON_TO_SAT }, { name: "Sunday Brunch", weekdays: ["Sun"], time: "11:00" }, { name: "lunch", weekdays: MON_TO_SAT },
       { name: "Dinner", off: [{ weekdays: ["Sat"], how: "order_in" as const }] }], where: [], cooks: [], words: [] };
     const asked = (req: ModelRequest) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
-    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "", question: "" }] });
+    const model = fakeModel({ plan: [asked], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: () => new Date("2026-12-01T10:00:00") });
     const s = k.planner.week.households.load();
     k.planner.week.households.save({ ...s, household: { ...s.household, routine } }, "test");
@@ -170,7 +170,7 @@ describe("a day nobody cooks counts as planned", () => {
     return orderedIn(id) ? { id, status: "order_in", dishes: [], plates: [] } : { id, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] };
   }) });
   async function run(meals: RoutineMeal[], orderedIn: (id: string) => boolean = () => false) {
-    const model = fakeModel({ plan: [answer(orderedIn)], score: [allPass([])], reply: [{ message: "", question: "" }] });
+    const model = fakeModel({ plan: [answer(orderedIn)], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: () => new Date("2026-12-03T05:00:00") });
     const s = k.planner.week.households.load();
     const routine = { meals, where: [], cooks: [], words: [] };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { convert, dayNumbers, gapText, plateNumbers, portionChangeNote, portionLines, servingsOf, withMealPortions, targetGaps, tracked, type DishNumbers, type NutritionTarget, type Portion } from "./nutrition";
+import { convert, dayNumbers, gapText, plateNumbers, portionLines, servingsOf, withMealPortions, targetGaps, tracked, type DishNumbers, type NutritionTarget, type Portion } from "./nutrition";
 import type { Household, Need, PlannedMeal, TreeNode } from "./types";
 
 const n = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibre_g: number) => ({ kcal, protein_g, carbs_g, fat_g, fibre_g });
@@ -76,9 +76,9 @@ describe("nutrition math", () => {
     const r = plateNumbers([meal("2026-12-16", "Lunch", { dad: ["100 g roasted soybeans"] })], h, () => soy);
     expect(r[0].numbers.kcal).toBe(450);
   });
-  test("the plan and revise prompts keep amounts out of dish names", async () => {
-    const { PLAN_SYSTEM, REVISE_SYSTEM } = await import("./plan");
-    for (const s of [PLAN_SYSTEM, REVISE_SYSTEM]) expect(s).toContain("Never a weight or volume in a dish name");
+  test("the plan prompt keeps amounts out of dish names", async () => {
+    const { PLAN_SYSTEM } = await import("./plan");
+    expect(PLAN_SYSTEM.replace(/\s+/g, " ")).toContain("no count, amount or cooking adjustment in the name");
   });
   test("servings (round 6): the dish at this meal, then at no meal, then at another meal, then a need's count, else none", () => {
     const h = house();
@@ -211,45 +211,6 @@ describe("a need beside a number target", () => {
   });
 });
 
-describe("a soft nutrient wish keeps the numbers from before it (owner, 15 Dec)", () => {
-  test("saved with the person's mean a day on the plan as it was; the scorer is shown before and now, and judges", async () => {
-    const { needBaselines, baselineNote, WISH_MET } = await import("./nutrition");
-    const before = house();
-    const plan = [meal("2026-12-16", "Lunch", { dad: ["Phulka", "Toor dal"] }), meal("2026-12-17", "Lunch", { dad: ["Poha"] })];
-    // Its nutrients are the read's tags (round 7 S7: no word list in code; "less sugar" is the read's carbs_g).
-    const wish = { id: "more-protein", text: "should have more protein", meals: [], hard: false, scope: "range", said: { quote: "more protein" }, nutrients: ["protein_g"] } as Need;
-    const after = { ...before, tree: before.tree.map((x) => (x.id === "dad" ? { ...x, needs: [wish] } : x)) };
-    const saved = needBaselines(before, after, plan, numbersOf);
-    // Wed: 3 phulka 7.5 + 1 katori toor dal 9 = 16.5; Thu: 1 katori poha 5 -> mean 10.75, kept whole
-    expect(dad(saved).needs[0].baseline).toEqual({ protein_g: 11 });
-    // Saved again later (the read upserts it): the baseline stays as it was.
-    const again = needBaselines(saved, after, [meal("2026-12-18", "Lunch", { dad: ["Toor dal"] })], numbersOf);
-    expect(dad(again).needs[0].baseline).toEqual({ protein_g: 11 });
-    // A need the read tagged with no nutrients, a hard one, one with no plate of theirs on the plan, or any with tracking off gets none.
-    const other = { ...before, tree: before.tree.map((x) => (x.id === "dad" ? { ...x, needs: [{ ...wish, id: "p70", text: "70 g protein", nutrients: [] }, { ...wish, id: "h", hard: true }] }
-      : x.id === "mom" ? { ...x, needs: [{ ...wish, id: "m" }] } : x)) };
-    const none = needBaselines(before, other, plan, numbersOf);
-    expect([...dad(none).needs, ...none.tree.find((x) => x.id === "mom")!.needs].map((x) => x.baseline)).toEqual([undefined, undefined, undefined]);
-    const off = house({ nutrition: { on: false } });
-    expect(dad(needBaselines(off, { ...off, tree: off.tree.map((x) => (x.id === "dad" ? { ...x, needs: [wish] } : x)) }, plan, numbersOf)).needs[0].baseline).toBeUndefined();
-    const note = baselineNote(saved, { ...dad(saved).needs[0], node: "dad" }, [meal("2026-12-18", "Lunch", { dad: ["Phulka", "Toor dal"] })], numbersOf);
-    expect(note).toBe(` Their numbers a day before this wish: about 11 g protein; on the plan now: about 17 g protein. ${WISH_MET}`);
-  });
-});
-
-test("the scorer's ask item carries a soft nutrient wish's numbers before and now (range or plate scope)", async () => {
-  const { scoreItems } = await import("./decide");
-  const { WISH_MET } = await import("./nutrition");
-  for (const scope of ["range", "plate"]) {
-    const wish = { id: "more-protein", text: "should have more protein", meals: [], hard: false, scope, said: { quote: "more protein" }, baseline: { protein_g: 11 } } as Need;
-    const h = house({ needs: [wish] });
-    const plan = [meal("2026-12-18", "Lunch", { dad: ["Phulka", "Toor dal"] })];
-    const { items } = scoreItems({ household: h, plan, history: [], toScore: plan, changeable: [], findings: [], numbersOf, change: "more protein for dad" } as never);
-    expect(items.find((x) => x.id === "ASK")!.text).toContain(`before this wish: about 11 g protein; on the plan now: about 17 g protein.${scope === "range" ? ` ${WISH_MET}` : ""}`);
-  }
-});
-
-
 describe("portions per dish (round 6, owner 16 Dec)", () => {
   test("portionsMissing: each person's dishes with no portion, once each, with the dish's unit when known; tracking off, none", async () => {
     const { portionsMissing } = await import("./nutrition");
@@ -314,8 +275,8 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     expect(dad(plain).portions!.find((r) => r.date)).toEqual({ dish: "Mystery", meal: "Lunch", date: "2026-12-15", count: 3, unit: "piece", by: "model", stage: "man" });
   });
 
-  test("the revise reads each person with a target and their portions at the meal; a scorer reads the change with the usual one", async () => {
-    const { portionLines, portionChangeNote } = await import("./nutrition");
+  test("a change's plan reads each person with a target and their portions at the meal", async () => {
+    const { portionLines } = await import("./nutrition");
     const target: NutritionTarget = { id: "p", nutrient: "protein_g", min: 60, said: { quote: "" } };
     const h = house({ targets: [target], portions: [{ dish: "Boiled eggs", count: 2, by: "model", stage: "adult" }, { dish: "Phulka", count: 3, by: "family" }] });
     const m = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs", "Phulka", "Mystery"], appa: ["Phulka"] });
@@ -323,11 +284,9 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     // gives the density).
     expect(portionLines(m, h, numbersOf)).toEqual(["- dad (dad, adult): Boiled eggs 2 piece (≈ 140 kcal, 12 g protein; 8.6 g protein per 100 kcal), "
       + "Phulka 3 piece (set by the family; ≈ 210 kcal, 7.5 g protein; 3.6 g protein per 100 kcal)"]);
-    expect(portionChangeNote({ ...m, portions: [{ who: "dad", dish: "Boiled eggs", count: 4 }] }, h, "dad", numbersOf)).toBe(" (portion changed at this meal: Boiled eggs 4 piece, usually 2)");
-    expect(portionChangeNote(m, h, "dad", numbersOf)).toBe("");
   });
 
-  test("the revise also reads what bigger eaters at the meal have of each dish, so a raise never passes theirs (targets2 open item 1)", async () => {
+  test("a change's plan also reads what bigger eaters at the meal have of each dish, so a raise never passes theirs (targets2 open item 1)", async () => {
     const { portionLines } = await import("./nutrition");
     const target: NutritionTarget = { id: "p", nutrient: "protein_g", min: 60, said: { quote: "" } };
     const h0 = house({ targets: [target], portions: [{ dish: "Boiled eggs", count: 2, by: "model", stage: "woman" }, { dish: "Toor dal", count: 0.75, by: "model", stage: "woman" }] });
@@ -370,14 +329,6 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     expect(withMealPortions(kept, [raised], { before: [raised], today: "2026-12-14" })).toBe(kept);
   });
 
-  test("a scorer reads an earlier revise's portion still counted at the meal, beside the usual one (review I2)", async () => {
-    const { withMealPortions, portionChangeNote } = await import("./nutrition");
-    const m = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs"] });
-    const h = withMealPortions(house({ portions: [{ dish: "Boiled eggs", count: 2, by: "model" }] }), [{ ...m, portions: [{ who: "dad", dish: "Boiled eggs", count: 4 }] }]);
-    expect(portionChangeNote(m, h, "dad", numbersOf)).toBe(" (portion changed at this meal: Boiled eggs 4 piece, usually 2)");
-    // Another day: nothing changed there.
-    expect(portionChangeNote(meal("2026-12-16", "Breakfast", { dad: ["Boiled eggs"] }), h, "dad", numbersOf)).toBe("");
-  });
 });
 
 describe("an old kind row (live run 5: it crashed every plan)", () => {
@@ -391,7 +342,6 @@ describe("an old kind row (live run 5: it crashed every plan)", () => {
     expect(() => servingsOf("Phulka", nums("phulka"), "Dinner", dad(h), [], "2026-12-16")).not.toThrow();
     expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(h), [])).toBeNull();
     expect(() => portionLines(dinner, h, numbersOf)).not.toThrow();
-    expect(() => portionChangeNote(dinner, h, "dad", numbersOf)).not.toThrow();
     expect(() => withMealPortions(h, [{ ...dinner, portions: [{ who: "dad", dish: "Phulka", count: 2 }] }])).not.toThrow();
     expect(() => plateNumbers([dinner], h, numbersOf)).not.toThrow();
   });
@@ -444,13 +394,11 @@ describe("a count said for a bare kind word (live run 8 bug 1: Ekta's \"maybe on
 // R6-3 (owner, 18 Dec, verbatim): "Generally, if a dish is liked by one person it is made for everyone, unless there is a strong
 // dislike for one person. In that case, there is a separate dish made for that one person."
 describe("a dish one person likes is made for everyone (owner, R6-3)", () => {
-  test("the plan and revise prompts say so, in generic words", async () => {
-    const { PLAN_SYSTEM, REVISE_SYSTEM } = await import("./plan");
-    for (const sys of [PLAN_SYSTEM, REVISE_SYSTEM]) {
-      const flat = sys.replace(/\s+/g, " ");
-      expect(flat).toContain("A dish one person likes or asks for is made for everyone at that meal");
-      expect(flat).toContain("only someone who strongly dislikes it, or whose needs it breaks, gets a separate dish of their own");
-    }
+  test("the plan prompt says so, in generic words", async () => {
+    const { PLAN_SYSTEM } = await import("./plan");
+    const flat = PLAN_SYSTEM.replace(/\s+/g, " ");
+    expect(flat).toContain("A dish one person likes or asks for is made for everyone at a meal where this family eats that kind of dish");
+    expect(flat).toContain("only someone it breaks or who strongly dislikes it gets a dish of their own instead");
   });
 });
 
@@ -460,9 +408,9 @@ describe("the target habit rule varies the sources and keeps a light meal light"
   test("its words", async () => {
     const { TARGET_HABIT_RULE } = await import("./plan");
     const flat = TARGET_HABIT_RULE.replace(/\s+/g, " ");
-    expect(flat).toContain("Vary where the nutrient comes from across the day");
-    expect(flat).toContain("never the same side, drink or snack twice in one day for that person");
-    expect(flat).toContain("at a meal the family wants light, swap a dish for a denser one rather than add a dish or a side");
+    expect(flat).toContain("What is added for a target varies across the day");
+    expect(flat).toContain("a meal the family wants light stays light (fewer calories and less on the plate, not less of the nutrient)");
+    expect(flat).toContain("a denser dish the family already eats in place of a less dense one, then a small side or drink they already have beside a meal");
     expect(flat).not.toContain("at each meal where the day is still short");
   });
   // Review R9-2: "a different source at each meal" read as "no dal at both lunch and dinner", so a revise could swap out a family
@@ -472,6 +420,6 @@ describe("the target habit rule varies the sources and keeps a light meal light"
     const flat = TARGET_HABIT_RULE.replace(/\s+/g, " ");
     expect(flat).not.toContain("a different source at each meal");
     expect(flat).not.toMatch(/\((curd|milk|buttermilk)/i);
-    expect(flat).toContain("vary what is added for the nutrient (the sides, drinks and snacks put on for it), never the family's usual dishes");
+    expect(flat).toContain("What is added for a target varies across the day; the family's usual dishes stay as they eat them.");
   });
 });

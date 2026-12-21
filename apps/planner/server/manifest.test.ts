@@ -6,7 +6,6 @@ import { join } from "path";
 import { FIELDS, OPERATION_NAMES, ROUTES } from "./agentOps";
 import { PLAN_SYSTEM } from "./core/plan";
 import { READ_SYSTEM } from "./core/read";
-import { SCORE_SYSTEM } from "./core/score";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT } from "./routines/weekly-plan";
 import { REMINDER_PROMPT } from "./routines/reminders";
 import { PREP_EARLIEST, PREP_LATEST } from "./reminderAsks";
@@ -39,7 +38,7 @@ describe("the routines start when the planner is ready", () => {
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.35.0");
-    expect(manifest.version).toBe("5.8.0-beta.8");
+    expect(manifest.version).toBe("5.8.0-beta.9");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -177,7 +176,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.8.0-beta.8");
+    expect(manifest.version).toBe("5.8.0-beta.9");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -478,7 +477,7 @@ describe("the agent's interface", () => {
   // Owner, 23 Nov: the test family's names and lines (the simulated runs' family) are in no text a model reads, so a model
   // copying an example cannot pass as having read the family. Tests may keep them; every model-facing string may not.
   it("no model-facing text names the test family or its lines", () => {
-    const texts = [JSON.stringify(manifest), guide, PLAN_SYSTEM, READ_SYSTEM, SCORE_SYSTEM, NEWS_PROMPT, DELIVER_PROMPT, FESTIVAL_PROMPT("2026-11-30"),
+    const texts = [JSON.stringify(manifest), guide, PLAN_SYSTEM, READ_SYSTEM, NEWS_PROMPT, DELIVER_PROMPT, FESTIVAL_PROMPT("2026-11-30"),
       REMINDER_PROMPT("morning"), REMINDER_PROMPT("prep")];
     for (const t of texts) for (const word of [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /nut-free/i, /fasts thursday/i])
       expect(t, String(word)).not.toMatch(word);

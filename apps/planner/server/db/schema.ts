@@ -64,7 +64,7 @@ export const slot_days = sqliteTable("slot_days", {
   edited: integer("edited").default(0),                        // 1: the family changed it; a re-plan never overwrites it
   note: text("note"),
   plates: text("plates"),                                      // JSON Plate[] (core/types.ts): who gets which of the meal's dishes, packed or not
-  scores: text("scores"),                                      // JSON: the scorer's last verdict on this meal (internal, never shown)
+  scores: text("scores"),                                      // JSON: the plan scorer's last verdict on this meal, written before 5.8.0-beta.9 only (internal, never shown, never read)
   cook: text("cook"),                                          // who cooks this meal, as the plan said
   asked: text("asked"),                                        // JSON string[]: what the family asked for this meal in chat, oldest first, in their words; every later plan of it keeps them (core/loop.ts)
 }, (t) => [uniqueIndex("slot_days_date_slot").on(t.date, t.slot)]);
@@ -210,7 +210,7 @@ export const library = sqliteTable("library", {
   contains: text("contains"),                                  // JSON string[]: the tags it has (egg, meat, onion_garlic, white_rice, ...)
   nutrition: text("nutrition"),                                // JSON DishNumbers (core/nutrition.ts): its unit and numbers per unit; null = none
   contains_read: text("contains_read"),                        // JSON string[]: the tags read for it; a rule's tag not here is unknown
-  origin: text("origin").notNull(),                            // family_added (the dish book makes it); planner_made (a read on a planned dish, not theirs yet); planner_suggested / suggestion_kept (found dishes); setup_named on rows from before 5.0
+  origin: text("origin").notNull(),                            // family_added (the dish book makes it); planner_made (a read on a planned dish, not theirs yet); planner_suggested / suggestion_kept (found dishes, written 5.8.0-beta.5 to beta.8 only); setup_named on rows from before 5.0
   suggested: integer("suggested").default(0),                  // 1: a planner suggestion not yet kept: offered only as a new dish
   untried: integer("untried").default(0),                      // 1: the family hasn't eaten it yet
   offers: integer("offers").default(0),                        // times an untried dish was put on a plan; 2 with no "made it" drops it

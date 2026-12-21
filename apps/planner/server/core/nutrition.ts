@@ -283,33 +283,6 @@ export function addedLine(h: Household, date: string, meal: string): string | nu
   return parts.length ? `  ${parts.join("; ")} (on their plate besides the plan, counted in their numbers)` : null;
 }
 
-/** A person's portions changed at a meal, for their plate as a scorer reads it: " (portion changed at this meal: Boiled eggs 4
- *  piece, usually 2)". Those the meal changes now (PlannedMeal.portions), and those an earlier revise set for this date and meal
- *  that still count for a dish on their plate (review I2: the numbers shown count them, so the scorer sees them). "Usually" is
- *  their portion at other meals (servingsOf with no date). */
-export function portionChangeNote(m: PlannedMeal, h: Household, who: string, numbersOf?: (dish: string) => DishNumbers | null): string {
-  const person = h.tree.find((n) => n.id === who);
-  if (!person) return "";
-  const mine = (m.portions ?? []).filter((p) => p.who === who).map((p) => ({ dish: p.dish, count: p.count as number | null }));
-  const plate = m.status === "cook" ? platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).find((p) => p.who === who)?.dishes ?? [] : [];
-  const kept = plate.filter((dish) => !mine.some((p) => dishKey(p.dish) === dishKey(dish))
-    && (person.portions ?? []).some((r) => r.date === m.date && !r.extra && exactMeal(r.meal, m.meal) && forDish(r, dish)))
-    .map((dish) => ({ dish, count: servingsOf(dish, numbersOf?.(dish) ?? null, m.meal, person, person.needs ?? [], m.date) }));
-  const parts = [...mine, ...kept].flatMap((p) => {
-    const n = numbersOf?.(p.dish) ?? null, usual = servingsOf(p.dish, n, m.meal, person, person.needs ?? []);
-    if (p.count === null || (!mine.includes(p) && p.count === usual)) return [];
-    return [`${p.dish} ${p.count}${n ? ` ${n.unit}` : ""}${usual !== null ? `, usually ${usual}` : ""}`];
-  });
-  return parts.length ? ` (portion changed at this meal: ${parts.join("; ")})` : "";
-}
-
-/** Said to a scorer about a portion changed at one meal (owner, 16 Dec: sanity is the prompt's, never a code cap). */
-export const PORTION_SANE = "A portion changed at one meal (said with the plate) is one a real person of that age would eat at one meal; a bigger one is not a meal for them.";
-/** A meal the family described (live run 6: a stated light dinner failed as "too light" with no target set). */
-export const DESCRIBED_MEAL = `A meal the family described for someone is judged against that description (light, small, simple,
-  only one or two dishes): kept that way, it is complete and never too light or too small for them. Only a number the family stated
-  makes a meal short of something, and code checks that number on the day.`;
-
 /** The tree with only the family's own portion rows (round 6 fix C1): what a change is judged on, so a model default filled
  *  quietly is never a change that owes meals or puts someone's gaps in a reply. */
 export const familyPortionsOnly = (tree: readonly TreeNode[]): TreeNode[] =>
@@ -416,46 +389,6 @@ export function targetGaps(days: DayNumbers[], h: Household, plan: PlannedMeal[]
   return out;
 }
 
-/** A person's mean per day of each nutrient over the full days of a plan (a partial day is left out); null when none. */
-export function meanPerDay(h: Household, who: string, plan: PlannedMeal[], numbersOf: (dish: string) => DishNumbers | null, nutrients: readonly Nutrient[]): Partial<Record<Nutrient, number>> | null {
-  const days = dayNumbers(plateNumbers(plan, h, numbersOf)).filter((d) => d.who === who && !d.partial);
-  if (!days.length || !nutrients.length) return null;
-  return Object.fromEntries(nutrients.map((k) => [k, Math.round(days.reduce((a, d) => a + d.numbers[k], 0) / days.length)]));
-}
-/** Each soft nutrient wish newly saved on a tracked person (not in `before`) gets their numbers on the plan as it was (`plan`, read
- *  before this message changes it) as its baseline; a wish saved again keeps the baseline it had. */
-export function needBaselines(before: Household, after: Household, plan: PlannedMeal[], numbersOf: ((dish: string) => DishNumbers | null) | null): Household {
-  const people = new Set(tracked(after).map((p) => p.id));
-  let changed = false;
-  const tree = after.tree.map((n) => {
-    if (!n.needs?.length) return n;
-    const was = before.tree.find((x) => x.id === n.id)?.needs ?? [];
-    const needs = n.needs.map((x) => {
-      if (x.baseline) return x;
-      const had = was.find((y) => y.id === x.id)?.baseline;
-      if (had) { changed = true; return { ...x, baseline: had }; }
-      const ks = x.hard || !people.has(n.id) || !numbersOf || was.some((y) => y.id === x.id) ? [] : x.nutrients ?? [];
-      const base = ks.length ? meanPerDay(before, n.id, plan, numbersOf!, ks) ?? meanPerDay(after, n.id, plan, numbersOf!, ks) : null;
-      if (!base) return x;
-      changed = true;
-      return { ...x, baseline: base };
-    });
-    return { ...n, needs };
-  });
-  return changed ? { ...after, tree } : after;
-}
-/** How a soft nutrient wish is judged (owner, 15 Dec; 20 Dec: the scorer's judgement, never code's, on the numbers before and
- *  after, baselineNote). */
-export const WISH_MET = "A wish about a nutrient with no number is kept when this person's numbers moved the asked way from before the wish.";
-/** For a scorer's need question: the person's numbers before the wish and on the plan now. "" without a baseline or numbers. */
-export function baselineNote(h: Household, need: Need & { node: string }, plan: PlannedMeal[], numbersOf?: (dish: string) => DishNumbers | null): string {
-  if (!need.baseline || !numbersOf || !tracked(h).some((p) => p.id === need.node)) return "";
-  const ks = NUTRIENTS.filter((k) => typeof need.baseline![k] === "number");
-  const now = meanPerDay(h, need.node, plan, numbersOf, ks);
-  const say = (v: Partial<Record<Nutrient, number>>) => ks.filter((k) => typeof v[k] === "number").map((k) => amount(v[k]!, k, true)).join(", ");
-  return now ? ` Their numbers a day before this wish: about ${say(need.baseline)}; on the plan now: about ${say(now)}. ${WISH_MET}` : "";
-}
-
 export const LABEL: Record<Nutrient, string> = { kcal: "kcal", protein_g: "g protein", carbs_g: "g carbs", fat_g: "g fat", fibre_g: "g fibre" };
 const amount = (n: number, k: Nutrient, named: boolean) => `${Math.round(n)} ${named ? LABEL[k] : k === "kcal" ? "kcal" : "g"}`;
 
@@ -475,25 +408,6 @@ const grams = (v: number) => String(Math.round(v * 10) / 10);
 /** A plate's numbers in one short run: "≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre". */
 export const plateNumbersText = (n: Numbers): string =>
   `≈ ${Math.round(n.kcal)} kcal · ${grams(n.protein_g)} g protein · ${grams(n.carbs_g)} g carbs · ${grams(n.fat_g)} g fat · ${grams(n.fibre_g)} g fibre`;
-
-/** " (≈ ...)" for one tracked person's plate at a meal, else "": never for an untracked person, and never a partial sum (a dish
- *  with no numbers, or a plate with no dishes, shows none). */
-export function plateNumbersNote(m: PlannedMeal, h: Household, who: string, numbersOf?: (dish: string) => DishNumbers | null): string {
-  if (!numbersOf) return "";
-  // Only for someone with a number or a wish about a nutrient to judge them against (owner, 17 Dec; live run 7: numbers shown with
-  // no target failed dinners as "low-protein").
-  const person = h.tree.find((n) => n.id === who);
-  if (!(person?.targets ?? []).length && !(person?.needs ?? []).some((x) => !x.hard && x.nutrients?.length)) return "";
-  const p = plateNumbers([m], h, numbersOf).find((x) => x.who === who);
-  const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
-  const dishes = platesFor(m, present, h.tree).find((x) => x.who === who)?.dishes ?? [];
-  return p && !p.unknown.length && dishes.length ? ` (${plateNumbersText(p.numbers)})` : "";
-}
-
-/** The family's own words about a person's meal (owner, 17 Dec: what they said reaches the scorer for that meal): the quotes of
- *  their needs, of any scope, that name this meal. [] when none. `needs`: the needs that hold for them there (presence.ts needsFor). */
-export const familyWordsAt = (needs: readonly Need[], meal: string): string[] =>
-  [...new Set(needs.filter((x) => x.meals.some((m) => m.trim().toLowerCase() === meal.trim().toLowerCase())).map((x) => (x.said?.quote || x.text).trim()).filter(Boolean))];
 
 /** A tracked person's targets in plain words: "at least 60 g protein; at most 150 g carbs". "" when none. */
 export function targetsText(h: Household, who: string): string {

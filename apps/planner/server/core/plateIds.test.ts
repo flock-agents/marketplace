@@ -1,9 +1,9 @@
-// A plate is stored under a tree id (live run 2026-12-03): a revise that wrote plates under names ("Augustu" for id "son") lost
+// A plate is stored under a tree id (live run 2026-12-03): a revise (since 5.8.0-beta.9, the plan) that wrote plates under names ("Augustu" for id "son") lost
 // them on save, and the chat read "Paratha rolls for , Banana for ". Every prompt that lists who eats gives their ids, the schema
 // holds a plate's who to the tree's ids, and a meal with a plate under an unknown id is asked again, never saved under nobody.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, said } from "./fakeModel.fixture";
+import { fakeModel, said } from "./fakeModel.fixture";
 import { mealText } from "./render";
 import type { PlannedMeal, TreeNode } from "./types";
 
@@ -26,8 +26,6 @@ const lunch = (plates: PlannedMeal["plates"]) => ({ id: "2026-12-03|Lunch", date
 const FIRST = lunch([{ who: "dad", dishes: ["Steamed rice", "Tomato sambar"] }, { who: "son", dishes: ["Steamed rice", "Tomato sambar"], packed: true }]);
 const BY_NAME = lunch([{ who: "dad", dishes: ["Steamed rice", "Tomato sambar"] }, { who: "Augustu", dishes: ["Two bhindi sabzi and cheese paratha rolls", "Banana"], packed: true }]);
 const BY_ID = lunch([{ who: "dad", dishes: ["Steamed rice", "Tomato sambar"] }, { who: "son", dishes: ["Two bhindi sabzi and cheese paratha rolls", "Banana"], packed: true }]);
-const SON_FAILS = { ...allPass([FIRST], ["rolls"]), meals: [{ date: "2026-12-03", meal: "Lunch", plates: [
-  { who: "dad", score: 9, ok: true, why: "fine" }, { who: "son", score: 2, ok: false, why: "he does not eat the South Indian lunch; he has his rolls and a fruit" }] }] };
 const REPLY = { message: "", question: "" };
 
 async function home(model: ReturnType<typeof fakeModel>) {
@@ -38,16 +36,16 @@ async function home(model: ReturnType<typeof fakeModel>) {
 }
 
 describe("plates are stored under tree ids", () => {
-  it("a revise that writes a plate under a name is asked again with the ids, and the plate is saved under the son's id", async () => {
-    const model = fakeModel({ plan: [{ meals: [FIRST] }], score: [SON_FAILS, allPass([BY_ID], ["rolls"])], revise: [{ meals: [BY_NAME] }, { meals: [BY_ID] }], reply: [REPLY] });
+  it("a plan that writes a plate under a name is asked again with the ids, and the plate is saved under the son's id", async () => {
+    const model = fakeModel({ plan: [{ meals: [BY_NAME] }, { meals: [BY_ID] }], reply: [REPLY] });
     const k = await home(model);
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
-    // One score; the revise (asked again for the ids) goes out unscored (owner, 21 Dec 2026).
-    expect(model.purposes()).toEqual(["plan", "score", "revise", "revise"]);
-    const [revise, again] = model.calls.filter((c) => c.purpose === "revise");
-    // The revise prompt names who eats by id, and the schema allows only the tree's ids.
-    expect(revise.user).toContain("  eating: dad (dad), son (Augustu, packed); not at this meal: Ankita");
-    const who = (revise.schema as any).properties.meals.items.properties.plates.items.properties.who;
+    // The plan step's own second ask (5.8.0-beta.9: nothing scores or revises).
+    expect(model.purposes()).toEqual(["plan", "plan"]);
+    const [first, again] = model.calls.filter((c) => c.purpose === "plan");
+    // The plan prompt names who eats by id, and the schema allows only the tree's ids.
+    expect(first.user).toContain("  eating: dad (dad), son (Augustu, packed); not at this meal: Ankita");
+    const who = (first.schema as any).properties.meals.items.properties.plates.items.properties.who;
     expect(who.enum).toEqual(["household", "wife", "dad", "son"]);
     expect(again.user).toContain("It gave plates for Augustu, which are not ids in this household: a plate's who is the id listed under eating (household, wife, dad, son).");
     const saved = k.planner.week.plans.list("2026-12-03", "2026-12-03")[0];
@@ -57,22 +55,24 @@ describe("plates are stored under tree ids", () => {
     expect(said(r)).not.toMatch(/for (,|\n|$)/m);
   });
 
-  it("a meal still under unknown ids after the second ask is not taken: the plan before it stays, nothing reads 'for ' with no one", async () => {
-    const model = fakeModel({ plan: [{ meals: [FIRST] }], score: [SON_FAILS, allPass([BY_ID], ["rolls"])], revise: [{ meals: [BY_NAME] }], reply: [REPLY] });
+  it("a meal still under unknown ids after the second ask is not taken: nothing is saved under nobody, nothing reads 'for ' with no one", async () => {
+    const model = fakeModel({ plan: [{ meals: [BY_NAME] }, { meals: [BY_NAME] }], reply: [REPLY] });
     const k = await home(model);
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
-    const saved = k.planner.week.plans.list("2026-12-03", "2026-12-03")[0];
-    expect(saved.plates.map((p) => p.who)).toEqual(["dad", "son"]);
-    expect(saved.dishes).toEqual(["Steamed rice", "Tomato sambar"]);
+    expect(model.purposes()).toEqual(["plan", "plan"]);
+    const saved = k.planner.week.plans.list("2026-12-03", "2026-12-03");
+    expect(saved.flatMap((m) => m.plates.map((p) => p.who)).filter((w) => !["dad", "son"].includes(w))).toEqual([]);
     expect(said(r)).not.toMatch(/for (,|\n|$)/m);
   });
 
-  it("the revise sees the family's routine words (the cook's day off), not only each meal's usual", async () => {
-    const model = fakeModel({ plan: [{ meals: [FIRST] }], score: [SON_FAILS, allPass([BY_ID], ["rolls"])], revise: [{ meals: [BY_ID] }], reply: [REPLY] });
+  it("the plan sees the family's routine words (the cook's day off), not only each meal's usual", async () => {
+    const model = fakeModel({ plan: [{ meals: [FIRST] }], reply: [REPLY] });
     const k = await home(model);
     await k.op("plan", { from: "2026-12-03", days: 1 });
-    const revise = model.calls.find((c) => c.purpose === "revise")!;
-    expect(revise.user).toContain("How they usually eat these meals:\n- Lunch: rice and one sabzi; cooked by the cook (Mon to Sat, 07:00, time: about an hour)\n- On Sundays, when the cook is off, we order dinner out and keep the rest simple at home.");
+    const plan = model.calls.find((c) => c.purpose === "plan")!;
+    // The plan reads the household whole, its routine words included.
+    expect(plan.user).toContain('"words":["On Sundays, when the cook is off, we order dinner out and keep the rest simple at home."]');
+    expect(plan.user).toContain('"meals":[{"name":"Lunch","usual":"rice and one sabzi"}]');
   });
 });
 

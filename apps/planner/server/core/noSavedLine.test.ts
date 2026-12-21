@@ -6,7 +6,7 @@
 // the first plan nothing is noted (the setup's next step follows). (Owner, 21 Dec 2026: no update is owed by tell any more.)
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { fakeModel } from "./fakeModel.fixture";
 import { ASSISTANT } from "./householdStore";
 import { PREP_LINE_START } from "./prep";
 import { prepHabits } from "./prepBook";
@@ -21,7 +21,7 @@ const seen = (r: any): any => { answers.push(r); return r; };
 
 /** A home whose setup is over: the first plan went out last week and was OK'd. `ahead`: a meal planned tomorrow. */
 async function settled(read: object, ahead = false, more: Record<string, unknown[]> = {}) {
-  const k = await boot({ model: fakeModel({ read: [read], score: [allPass([LUNCH])], reply: [{ message: "", question: "" }], ...more }), now: NOW });
+  const k = await boot({ model: fakeModel({ read: [read], reply: [{ message: "", question: "" }], ...more }), now: NOW });
   const s = k.planner.week.households.load();
   k.planner.week.households.save({ ...s, setup: { ...s.setup, firstPlan: { from: "2026-12-01", to: "2026-12-03" }, settledAt: "2026-12-01T10:00:00.000Z",
     doneAt: "2026-12-02T10:00:00.000Z" } }, "test");

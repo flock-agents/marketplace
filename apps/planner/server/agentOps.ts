@@ -72,7 +72,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   get_plan: { fields: ["from", "days"] },
   set_tracking: { fields: ["on", "who"], need: ["on"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
-  tell: { fields: ["lines", "butler", "who", "meals", "what", "kind", "target", "remove", "keep_dishes"], flock: ["chat"] },
+  tell: { fields: ["lines", "butler", "who", "meals", "what", "kind", "target", "remove"], flock: ["chat"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
   read_until: { fields: ["app", "account"], need: ["app"] },
   record_bought_outside: { fields: ["item", "date"], need: ["item"] },

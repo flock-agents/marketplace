@@ -21,7 +21,7 @@ export type PortionChanged = { date: string; meal: string; text: string };
 /** A tracked person's target still missed on a day: `person` is "you" for whoever sent the message, else their name; `what` the
  *  nutrient in plain words; `have` and `aim` with their unit ("58 g", "at least 75 g"). */
 export type Short = { person: string; what: string; day: string; date: string; have: string; aim: string;
-  /** Why it stays short, as the revise said (live run 6: meeting it would break what the family said, such as a light dinner). */
+  /** Why it stays short: code's numbers by meal, and the meals the family set themselves. */
   why?: string;
   /** How many whole days of this person's the answer checked against the target, when known (owner, 19 Dec: "let it say it's not
    *  possible": short on every one of them is said as not reachable with the current meals). */
@@ -51,8 +51,6 @@ export type Facts = { saved: string[]; changed: ChangedMeal[]; still_short: Shor
   meals?: MealFact[]; week_link?: string; rules?: string[]; failed?: string; nutrition?: DayTotal[]; kept?: Kept;
   /** What the plan left out, as the planner wrote it, with code's day totals (inTheWay.ts). */
   left_out?: LeftOutFact[];
-  /** Dishes found for what the plan was missing that it did not use (find.ts), with the numbers of one serving: information. */
-  found?: FoundFact[];
   /** What the read understood, in its own words, when code worded nothing it kept: for the Butler only, never read back. */
   said?: string[] };
 
@@ -88,10 +86,7 @@ export type ChangedFact = MealFact & { portions?: string[]; people?: string[] };
  *  page, when the whole plan or the rest of the week is the subject; `nutrition`, each tracked person's day totals for `meals`;
  *  `still_short`, a target still missed, only when new or asked about; `left_out`, what the plan left out, as the planner wrote it. */
 export type PlanFacts = { changed?: ChangedFact[]; meals?: MealFact[]; rules?: string[]; notes?: string[]; failed?: string; sources?: string; week_link?: string;
-  nutrition?: DayTotal[]; still_short?: ShortFact[]; left_out?: LeftOutFact[]; found?: FoundFact[] };
-/** A dish found for what a plan was missing and not used (update_plan's `found`): its name, the meal it was found for and the
- *  numbers of one serving ("one katori: 180 kcal, 9 g protein, ..."). */
-export type FoundFact = { dish: string; meal: string; numbers: string };
+  nutrition?: DayTotal[]; still_short?: ShortFact[]; left_out?: LeftOutFact[] };
 export const hasFacts = (f: PlanFacts | undefined): f is PlanFacts => !!f && Object.values(f).some((v) => (Array.isArray(v) ? v.length > 0 : !!v));
 /** A changed meal as a fact: its dishes after the change (a meal with none now: "nothing planned"). */
 export const changedFact = (c: ChangedMeal): ChangedFact => ({ date: c.date, day: c.day, meal: c.meal, dishes: c.to.length ? c.to.join(", ") : "nothing planned",
@@ -168,16 +163,11 @@ const amount = (n: number, kcal: boolean) => (kcal ? `${Math.round(n / 10) * 10}
 /** The gaps as still_short facts, one a person, nutrient and day, in date order: each person by name as the chat names them (`tree`:
  *  render.ts namedTree, so the owner is never "self"), the sender too (5.7.0-beta.8; `_speaker` is no longer read). */
 export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], _speaker: string | null,
-  /** The revise's reasons a person was left short, by person id and date (PlannedMeal.heldShort). */
-  why: readonly { who: string; date: string; why: string }[] = [],
   /** The meals the family set themselves (Week page edits, by meal key): never planned over, so a short day says so (live run 11). */
   held: ReadonlySet<string> = new Set(),
   /** How many whole days each person (by id) was checked on (Short.of). */
   checked: ReadonlyMap<string, number> = new Map()): Short[] {
   const seen = new Set<string>();
-  // A reason given word for word for an earlier day of the same person is said once, on its first day (owner, 17 Dec: a short
-  // day's reason is that day's own, never the same line repeated).
-  const told = new Set<string>();
   const out: Short[] = [];
   for (const g of [...gaps].sort((a, b) => a.date.localeCompare(b.date))) {
     const k = `${g.who}|${g.date}|${g.target.nutrient}`;
@@ -185,14 +175,11 @@ export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], _speake
     seen.add(k);
     const kcal = g.target.nutrient === "kcal";
     const low = typeof g.target.min === "number" && g.have < g.target.min;
-    const own = [...new Set(why.filter((x) => x.who === g.who && x.date === g.date).map((x) => x.why.trim()))].filter((w) => !told.has(`${g.who}|${g.target.nutrient}|${w.toLowerCase()}`));
-    own.forEach((w) => told.add(`${g.who}|${g.target.nutrient}|${w.toLowerCase()}`));
-    // Code's own numbers for the day first (live run 8: no round kept left no reason at all; protein tune T6: the model's sums were
-    // off), then the revise's suggested change.
+    // Code's own numbers for the day (live run 8: no round kept left no reason at all; protein tune T6: the model's sums were off).
     const by = g.byMeal && Object.keys(g.byMeal).length ? `${cap(NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient)} by meal: ${Object.entries(g.byMeal).map(([m, v]) => `${m} ${amount(v, kcal)}`).join(", ")}; ${low ? `${amount(g.target.min! - g.have, kcal)} to go` : `${amount(g.have - (g.target.max ?? g.have), kcal)} over`}.` : "";
     const theirs = g.meals.filter((k) => held.has(k)).map((k) => k.slice(g.date.length + 1));
     const left = theirs.length ? `${cap(andList(theirs))} ${theirs.length === 1 ? "was" : "were"} set by the family, so I left ${theirs.length === 1 ? "it" : "them"} as ${theirs.length === 1 ? "it is" : "they are"}.` : "";
-    const because = [by, own.map((w) => cap(/[.!?]$/.test(w) ? w : `${w}.`)).join(" "), left].filter(Boolean).join(" ");
+    const because = [by, left].filter(Boolean).join(" ");
     // Named, never "you" (5.7.0-beta.8: `nutrition` names people, so both say the same person the same way).
     out.push({ person: tree.find((n) => n.id === g.who)?.name?.trim() || g.who, what: NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient,
       day: weekdayLong(g.date), date: g.date, have: amount(g.have, kcal), aim: low ? `at least ${amount(g.target.min!, kcal)}` : `at most ${amount(g.target.max ?? g.have, kcal)}`,

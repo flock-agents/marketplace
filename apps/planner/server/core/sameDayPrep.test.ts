@@ -49,22 +49,22 @@ const LOVE_HORN = { firstPlan: { from: "2026-12-04", to: "2026-12-10" }, settled
 
 describe("the same-day rule is guidance only (owner, 11 Dec: chole suggested at 5:30 pm for that night; no code check)", () => {
   it("a plan for today carries the same-day line, a plan for tomorrow the sprouts line; code never revises for it", async () => {
-    const model = fakeModel({ plan: [answer((date, meal) => (meal === "Dinner" ? ["Phulka", "Chole"] : ["Steamed rice", "Sprouts curry"]))], score: [PASS] });
+    const model = fakeModel({ plan: [answer((date, meal) => (meal === "Dinner" ? ["Phulka", "Chole"] : ["Steamed rice", "Sprouts curry"]))] });
     const k = await home(model, LOVE_HORN, days("2026-12-04", 7));
     await k.planner.cycle.topUp(TODAY, 2, { fromMinute: 19 * 60 });
     expect(String(model.calls[0].user)).toContain(SAME_DAY_LINE);
     expect(String(model.calls[0].user)).toContain(NEXT_DAY_LINE);
-    expect(model.purposes()).toEqual(["plan", "score"]);
+    expect(model.purposes()).toEqual(["plan"]);
     const dishesOn = (date: string, meal: string) => {
       const day = k.rows("slot_days").find((r: any) => r.date === date && r.slot === meal);
       return k.rows("slot_dishes").filter((d: any) => d.slot_day_id === day.id).map((d: any) => d.dish);
     };
     expect(dishesOn(TODAY, "Dinner")).toEqual(["Phulka", "Chole"]);
-    expect(SAME_DAY_LINE).toContain("say it is soaked already, canned or bought ready, plan it as asked");
+    expect(SAME_DAY_LINE).toContain("unless the family says it is ready");
   });
 
   it("a plan for days after tomorrow carries neither line", async () => {
-    const model = fakeModel({ plan: [answer(() => ["Phulka", "Chole"])], score: [PASS] });
+    const model = fakeModel({ plan: [answer(() => ["Phulka", "Chole"])] });
     const k = await home(model, LOVE_HORN, days("2026-12-04", 9));
     await k.planner.cycle.topUp("2026-12-13", 1);
     expect(String(model.calls[0].user)).not.toContain(SAME_DAY_LINE);
@@ -72,6 +72,7 @@ describe("the same-day rule is guidance only (owner, 11 Dec: chole suggested at 
   });
 
   it("the variety rule covers lunch then dinner", () => {
-    expect(PLAN_SYSTEM).toContain("rajma at Saturday lunch and again at Sunday dinner is two days\n  running");
+    // Y' (22 Dec): any two days running, whatever the meals, said without an example dish.
+    expect(PLAN_SYSTEM.replace(/\s+/g, " ")).toContain("No dish on two days running or twice in a day");
   });
 });

@@ -29,7 +29,7 @@ const PLAN: PlannedMeal[] = ["2026-12-03", "2026-12-04"].flatMap((date) => ["Lun
 const per = { kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 };
 /** Numbers read from ingredients (owner, 16 Dec): kept with their grams, so never read again as an older whole-dish guess. */
 const GRAMS = [{ name: "wheat flour", grams: 40 }];
-const NO_CALLS = ["read", "plan", "revise", "score", "search", "suggest"];
+const NO_CALLS = ["read", "plan", "search", "suggest"];
 const PLATES = (meera = "Phulka 2 · Dal 1 katori") => `Ravi: Phulka 2 · Dal 1 katori\nKabir: Phulka 2 · Dal 1 katori\nMeera: ${meera}`;
 
 /** `first`: after the first plan (facts, no read-back text: 5.7.0-beta.7, stage's answers); else before it, where the read-back is

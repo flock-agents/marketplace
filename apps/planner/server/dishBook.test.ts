@@ -3,7 +3,7 @@
 // evening's one question about today's food. Today is Monday 23 Nov 2026, 19:00.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { addOption, bookFor, bookView, dishNumbers, dueOptions, ingredientStore, keepFoundDishes, keepReadNumbers, libraryNames, listOptions, numbersBook, OPTION_GAP_DAYS, rateDishes, removeOption, setFamilyNumbers, takeUpFound } from "./dishBook";
+import { addOption, bookFor, bookView, dishNotes, dishNumbers, dueOptions, ingredientStore, keepReadNumbers, libraryNames, listOptions, numbersBook, OPTION_GAP_DAYS, rateDishes, removeOption, setFamilyNumbers } from "./dishBook";
 import { catalogNumbers } from "./core/catalog";
 import { staleNumbers } from "./core/nutrition";
 import { REMINDER_PROMPT } from "./routines/reminders";
@@ -321,21 +321,16 @@ describe("dish numbers on the dish book", () => {
   });
 });
 
-// Fix b5 (owner, 21 Dec): dishes found for what a plan was missing are kept as suggestions with their numbers and ingredients (never
-// stale, so never read again), never the family's own until they say yes; a yes makes them theirs.
-describe("dishes found for a plan", () => {
-  it("kept as suggestions with their ingredients; theirs only after a yes; a dish the book has keeps its row", async () => {
+// 5.8.0-beta.9 (owner, 22 Dec): nothing finds dishes any more. Rows found dishes left in an older home (5.8.0-beta.5 to beta.8) still
+// read: one never taken up stays out of the family's dishes, one they said yes to is theirs like any row, and neither breaks a read.
+describe("found dishes left by an older version", () => {
+  it("a suggestion never taken up is not the family's; one taken up is theirs; the dish notes read both", async () => {
     const k = await start();
-    addOption(k.kit.db, { dish: "Dal rice", meal: "Lunch", weekdays: [], everyDays: null, said: "dal rice sometimes" }, "test");
-    const per = { kcal: 120, protein_g: 8, carbs_g: 15, fat_g: 3, fibre_g: 2 };
-    keepFoundDishes(k.kit.db, [{ dish: "Moong dal chilla", meal: "Breakfast", unit: "piece", per, contains: ["moong dal"], ingredients: [{ name: "moong dal", grams: 30 }] },
-      { dish: "Dal rice", meal: "Lunch", unit: "big bowl", per, contains: [] }], "app", k.kit.emitChange);
-    const n = dishNumbers(k.kit.db, "Moong dal chilla")!;
-    expect(n).toMatchObject({ unit: "piece", per, from: "model", ingredients: [{ name: "moong dal", grams: 30 }] });
-    expect(staleNumbers(n)).toBe(false);
+    const { library } = await import("./db/schema");
+    k.kit.db.insert(library).values({ key: "moong dal chilla", slot: "Breakfast", name: "Moong dal chilla", origin: "planner_suggested", suggested: 1, untried: 1, contains: "[]", contains_read: "[]", updated_by: "app" }).run();
+    k.kit.db.insert(library).values({ key: "ragi dosa", slot: "Breakfast", name: "Ragi dosa", origin: "suggestion_kept", suggested: 0, contains: "[]", contains_read: "[]", updated_by: "app" }).run();
     expect(libraryNames(k.kit.db)).not.toContain("Moong dal chilla");
-    expect(libraryNames(k.kit.db)).toContain("Dal rice");
-    expect(takeUpFound(k.kit.db, ["Moong dal chilla", "Not in the book"], "test", k.kit.emitChange)).toEqual(["Moong dal chilla"]);
-    expect(libraryNames(k.kit.db)).toContain("Moong dal chilla");
+    expect(libraryNames(k.kit.db)).toContain("Ragi dosa");
+    expect(dishNotes(k.kit.db)).toEqual([]);
   });
 });

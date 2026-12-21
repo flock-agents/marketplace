@@ -1,10 +1,9 @@
-// Plates per person (owner, v5-5): every meal is a set of dishes, and each person eating it gets their own plate from it, scored
-// against their own needs and their groups'. Someone out at a meal gets no plate there. A shared base with a small variation for
-// one person (missi roti for a child from the adults' roti dough) is cheap for the cook. Scores are logged and kept per meal.
+// Plates per person (owner, v5-5): every meal is a set of dishes, and each person eating it gets their own plate from it, planned
+// for their own needs and their groups'. Someone out at a meal gets no plate there. A shared base with a small variation for
+// one person (missi roti for a child from the adults' roti dough) is cheap for the cook.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, numbersAnswer, said } from "./fakeModel.fixture";
-import { SCORE_SCHEMA } from "./score";
+import { fakeModel, numbersAnswer, said } from "./fakeModel.fixture";
 import { planPrompt, RESTING_TARGET_RULE, TARGET_HABIT_RULE } from "./plan";
 import type { PlannedMeal } from "./types";
 
@@ -24,7 +23,6 @@ const HOME = {
   weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 },
 };
 const ADULTS = ["yogesh", "kritika"];
-const NEEDS = ["veg", "y-protein", "k-protein", "ghee"];
 const meal = (m: string, dishes: string[], plates: PlannedMeal["plates"]): PlannedMeal & { id: string } => ({ id: `2026-12-03|${m}`, date: "2026-12-03", meal: m, status: "cook", dishes, plates });
 const REPLY = { message: "", question: "" };
 
@@ -36,41 +34,28 @@ async function home(model: ReturnType<typeof fakeModel>) {
 }
 
 describe("plates per person", () => {
-  it("a weekday lunch with only the two adults: missi roti fails both their plates and the revise replaces it", async () => {
-    const missi = meal("Lunch", ["Missi roti", "Bhindi sabzi"], ADULTS.map((who) => ({ who, dishes: ["Missi roti", "Bhindi sabzi"] })));
+  it("a weekday lunch with only the two adults: the plan sees who eats it, and its plates are saved for them only", async () => {
     const phulka = meal("Lunch", ["Phulka", "Bhindi sabzi"], ADULTS.map((who) => ({ who, dishes: ["Phulka", "Bhindi sabzi"] })));
     const dinner = meal("Dinner", ["Phulka", "Moong dal"], [...ADULTS, "evani"].map((who) => ({ who, dishes: ["Phulka", "Moong dal"] })));
-    const failing = { ...allPass([missi, dinner], NEEDS), meals: [
-      { date: "2026-12-03", meal: "Lunch", plates: ADULTS.map((who) => ({ who, score: 3, ok: false, why: "missi roti is heavier and oilier than their low oil, high protein need" })) },
-      allPass([dinner]).meals[0]] };
-    const model = fakeModel({ plan: [{ meals: [missi, dinner] }], score: [failing, allPass([phulka, dinner], NEEDS)], revise: [{ meals: [phulka] }], reply: [REPLY] });
+    const model = fakeModel({ plan: [{ meals: [phulka, dinner] }], reply: [REPLY] });
     const k = await home(model);
     await k.op("plan", { from: "2026-12-03", days: 1 });
-    // The plan and the scorer see who eats lunch: the adults only.
     expect(model.calls[0].user).toContain("- 2026-12-03|Lunch\n  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani");
-    // The plan scorer (testkit's default as in production; review 2 M8): who has each dish, and who is away.
-    const score = model.calls[1].user;
-    expect(score).toContain("M1: Thu 3 Dec Lunch (2026-12-03 Lunch)\n  Dishes (who has each, with their portion):\n  - Missi roti: Yogesh, Kritika\n  - Bhindi sabzi: Yogesh, Kritika\n  Their wishes here: vegetarian, eggs are fine (everyone here); low oil, high protein (everyone here)\n  Not at this meal (eating away, by the family's own routine): Evani\n");
-    expect(model.calls[2].purpose).toBe("revise");
-    expect(model.calls[2].user).toContain("failed because: yogesh: missi roti is heavier");
+    expect(model.purposes()).toEqual(["plan"]);
     const lunch = k.planner.week.plans.list("2026-12-03", "2026-12-03").find((m) => m.meal === "Lunch")!;
     expect(lunch.dishes).toEqual(["Phulka", "Bhindi sabzi"]);
     expect(lunch.plates.map((p) => p.who)).toEqual(ADULTS);
   });
 
-  it("a dinner with phulka for the adults and missi roti for the child: three plates scored apart, all pass, the prompts say a shared dough is cheap", async () => {
+  it("a dinner with phulka for the adults and missi roti for the child: three plates, the prompt says a shared dough is cheap", async () => {
     const dinner = meal("Dinner", ["Phulka", "Missi roti", "Moong dal"], [
       ...ADULTS.map((who) => ({ who, dishes: ["Phulka", "Moong dal"] })), { who: "evani", dishes: ["Missi roti", "Moong dal"] }]);
     const lunch = meal("Lunch", ["Phulka", "Bhindi sabzi"], ADULTS.map((who) => ({ who, dishes: ["Phulka", "Bhindi sabzi"] })));
-    const model = fakeModel({ plan: [{ meals: [lunch, dinner] }], score: [allPass([lunch, dinner], NEEDS)], reply: [REPLY] });
+    const model = fakeModel({ plan: [{ meals: [lunch, dinner] }], reply: [REPLY] });
     const k = await home(model);
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
-    expect(model.purposes()).toEqual(["plan", "score"]);
-    expect(model.calls[0].system).toContain("missi roti or paratha for the child from the same dough");
-    // The scorer judges no cooking session (owner, 20 Dec: the cook question was dropped; review 2 M6); it reads who has each dish.
-    const score = model.calls[1].user;
-    expect(score).toContain("M2: Thu 3 Dec Dinner (2026-12-03 Dinner)\n  Dishes (who has each, with their portion):\n  - Phulka: Yogesh, Kritika\n  - Moong dal: Yogesh, Kritika, Evani\n  - Missi roti: Evani\n");
-    expect(score).toContain("a little extra ghee on her chapati (Evani)");
+    expect(model.purposes()).toEqual(["plan"]);
+    expect(model.calls[0].system.replace(/\s+/g, " ")).toContain("a variation from a dough, batter or pot the family dish already uses costs the cook little, a separate preparation costs more");
     expect(said(r)).toContain("Dinner: Phulka, Missi roti for Evani, Moong dal");
     expect(said(r)).not.toMatch(/plate|not for/i);
   });
@@ -78,7 +63,7 @@ describe("plates per person", () => {
   it("a household plate is never saved when people's plates differ: each person gets their own", async () => {
     const dinner = meal("Dinner", ["Phulka", "Missi roti", "Moong dal"], [{ who: "household", dishes: ["Phulka", "Moong dal"] }, { who: "evani", dishes: ["Missi roti", "Moong dal"] }]);
     const lunch = meal("Lunch", ["Phulka", "Bhindi sabzi"], [{ who: "household", dishes: ["Phulka", "Bhindi sabzi"] }]);
-    const model = fakeModel({ plan: [{ meals: [lunch, dinner] }], score: [allPass([])], reply: [REPLY] });
+    const model = fakeModel({ plan: [{ meals: [lunch, dinner] }], reply: [REPLY] });
     const k = await home(model);
     await k.op("plan", { from: "2026-12-03", days: 1 });
     const saved = k.planner.week.plans.list("2026-12-03", "2026-12-03");
@@ -87,23 +72,6 @@ describe("plates per person", () => {
     expect(saved.find((m) => m.meal === "Lunch")!.plates.map((p) => p.who)).toEqual(ADULTS);
   });
 
-  it("the scorer's verdict is kept on the meal, logged, never in a message", async () => {
-    const schema = SCORE_SCHEMA as { properties: { meals: { items: { properties: Record<string, unknown> } } } };
-    expect(Object.keys(schema.properties.meals.items.properties)).toEqual(["date", "meal", "plates"]);
-    const lunch = meal("Lunch", ["Phulka", "Bhindi sabzi"], ADULTS.map((who) => ({ who, dishes: ["Phulka", "Bhindi sabzi"] })));
-    const dinner = meal("Dinner", ["Phulka", "Moong dal"], [...ADULTS, "evani"].map((who) => ({ who, dishes: ["Phulka", "Moong dal"] })));
-    const model = fakeModel({ plan: [{ meals: [lunch, dinner] }], score: [allPass([lunch, dinner], NEEDS)], reply: [REPLY] });
-    const lines: string[] = [];
-    const k = await boot({ model, now: NOW });
-    const s = k.planner.week.households.load();
-    k.planner.week.households.save({ ...s, household: HOME as never }, "test");
-    const r = await k.op("plan", { from: "2026-12-03", days: 1 });
-    const kept = k.rows("slot_days").map((x) => JSON.parse(x.scores));
-    // One verdict a meal (5.7.0-beta.8: the scorer's item is the meal), with its quality.
-    expect(kept.map((x: { ok: boolean; quality: number }) => [x.ok, x.quality])).toEqual([[true, 3.6], [true, 3.6]]);
-    expect(said(r)).not.toMatch(/\b9\b|score/i);
-    void lines;
-  });
 });
 
 describe("plan input lists family counts", () => {
@@ -142,7 +110,7 @@ describe("plan input lists the targets people stated, with tracking on (owner, 1
     expect(user).not.toContain('"targets"');
     expect(user).not.toContain('"nutrition"');
     expect(user).not.toContain("aim");
-    expect(user).toContain("Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions):\n- Yogesh: at least 60 g protein; at most 150 g carbs\n"
+    expect(user).toContain("Their nutrition targets (firm):\n- Yogesh: at least 60 g protein; at most 150 g carbs\n"
       + `${TARGET_HABIT_RULE}\n${RESTING_TARGET_RULE}\n\nMeals to plan:`);
   });
   it("the plan input is byte-identical when tracking is off or nobody has a target", () => {
@@ -160,40 +128,39 @@ describe("plan input lists the targets people stated, with tracking on (owner, 1
   });
 });
 
-describe("a revise may change one person's portion (owner, 16 Dec: prompt guidance only)", () => {
-  // Tracking on, Yogesh alone with a target: only he may have a portion changed.
+describe("a change may move one person's portion (owner, 16 Dec: prompt guidance only)", () => {
+  // Tracking on, Yogesh alone with a target. Since 5.8.0-beta.9 the plan of a change does what the revise did.
   const AIMED = { ...HOME, tree: HOME.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } } : n.id === "yogesh" ? { ...n, targets: [{ id: "p", nutrient: "protein_g", min: 90, said: { quote: "" } }] } : n)) };
-  const input = (purpose: "plan" | "revise", household: object = AIMED) => planPrompt({ household, today: "2026-12-03", targets: [{ date: "2026-12-03", meal: "Dinner", why: ["short of protein"], portions: ["- yogesh (Yogesh, adult): Phulka 3 piece"] }],
-    fixed: [], history: [], newDishesPerWeek: 2, dishNotes: [] } as unknown as Parameters<typeof planPrompt>[0], purpose);
-  it("only the revise is told how, sees the portions now and may answer portions, for the people with a target (review M1)", () => {
-    const revise = input("revise"), plan = input("plan");
-    const flat = revise.system.replace(/\s+/g, " ");
-    // Live run 6 fixes eval: a woman's breakfast went to 4 besan chilla and her lunch to 2 katoris of rajma: a raise stays near her usual.
+  const input = (change: string | undefined, household: object = AIMED) => planPrompt({ household, today: "2026-12-03", targets: [{ date: "2026-12-03", meal: "Dinner", portions: ["- yogesh (Yogesh, adult): Phulka 3 piece"] }],
+    fixed: [], history: [], newDishesPerWeek: 2, dishNotes: [], ...(change ? { change } : {}) } as unknown as Parameters<typeof planPrompt>[0]);
+  it("only a change is told how, sees the portions now and may answer portions, for the tracked people (review M1)", () => {
+    const change = input("a little lighter for Yogesh"), fresh = input(undefined);
+    const flat = change.user.replace(/\s+/g, " ");
+    // Live run 6 fixes eval: a woman's breakfast went to 4 besan chilla and her lunch to 2 katoris of rajma: a move stays near her usual.
     // Targets2 open item 1: never past a bigger eater's count, which "portions now" shows beside each dish.
-    // Round 14 (owner, 19 Dec: "Keep it as it is"): a target they are short of never raises a portion, in the revise as in the plan.
-    expect(flat).toContain('A changed portion stays near that person\'s usual count of the dish under "portions now" (already sized for who they are), never more than a bigger eater at that meal has of it (shown there). A portion set by the family stays as it is.');
-    expect(flat).toContain("A target they are short of is never met by a bigger portion: it is met by the dishes, or stays short.");
-    expect(flat).toContain("A portion is never raised for a target.");
-    expect(flat).not.toContain("a raised portion stays a small step above their usual");
-    expect(flat).toContain("a dish name still never carries a count");
-    expect(revise.user).toContain("  portions now (each in its dish's unit):\n    - yogesh (Yogesh, adult): Phulka 3 piece");
+    // Round 14 (owner, 19 Dec: "Keep it as it is"): a target they are short of never raises a portion.
+    expect(flat).toContain('a small step, near their usual count of the dish and never past a bigger eater\'s at that meal (both under "portions now")');
+    expect(flat).toContain("A target they are short of is met by the dishes or stays short, never by a bigger portion.");
+    expect(flat).toContain("A portion the family set stays.");
+    expect(change.system.replace(/\s+/g, " ")).toContain("no count, amount or cooking adjustment in the name");
+    expect(change.user).toContain("  portions now (each in its dish's unit):\n    - yogesh (Yogesh, adult): Phulka 3 piece");
     const meal = (s: object) => (s as any).properties.meals.items.properties;
     // Fix round 4 (ruling 2): every tracked person may get a portion row.
-    expect(meal(revise.schema).portions.items.properties.who.enum).toEqual(["yogesh", "kritika", "evani"]);
-    // Nobody with a target (or tracking off): a revise has no portions to answer.
-    expect(meal(input("revise", HOME).schema).portions).toBeUndefined();
-    expect(meal(plan.schema).portions).toBeUndefined();
-    expect(plan.system).not.toContain("A changed portion stays near");
-    expect(plan.user).not.toContain("portions now");
+    expect(meal(change.schema).portions.items.properties.who.enum).toEqual(["yogesh", "kritika", "evani"]);
+    // Nobody tracked: a change has no portions to answer; a fresh plan never has.
+    expect(meal(input("a little lighter", HOME).schema).portions).toBeUndefined();
+    expect(meal(fresh.schema).portions).toBeUndefined();
+    expect(fresh.user).not.toContain("Portions: a person's portions now");
+    expect(fresh.user).not.toContain("portions now (each in its dish's unit)");
     // Counts never go back into dish names, also in the plate note's words.
-    expect(JSON.stringify(revise.schema)).not.toContain("Four boiled eggs");
+    expect(JSON.stringify(change.schema)).not.toContain("Four boiled eggs");
   });
 });
 
-// Owner, 17 Dec (swap before adding); 20 Dec (the dish offer removed, the figures kept): the plan step, like the revise, sees the
+// Owner, 17 Dec (swap before adding); 20 Dec (the dish offer removed, the figures kept): the plan step sees the
 // family's own dishes by protein per 100 kcal, densest first, as text; code computes the figures, the model judges.
 describe("the family's own dishes dense in a target's nutrient", () => {
-  it("are shown to the plan as well as the revise, densest first; none without a target", async () => {
+  it("are shown to the plan, densest first; none without a target", async () => {
     const { planPrompt } = await import("./plan");
     const per = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 10, fat_g: 2, fibre_g: 1 });
     const book: Record<string, ReturnType<typeof per>> = { "paneer bhurji": per(200, 16), "aloo paratha": per(300, 6) };
@@ -202,12 +169,10 @@ describe("the family's own dishes dense in a target's nutrient", () => {
       : n.kind === "household" ? { ...n, nutrition: { on: true } } : n)) };
     const base = { household: withTarget, today: "2026-12-17", targets: [{ date: "2026-12-18", meal: "Lunch" }], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2,
       numbersOf, theirs: ["Aloo paratha", "Paneer bhurji", "Dal"] };
-    for (const purpose of ["plan", "revise"] as const) {
-      const user = planPrompt(base as never, purpose).user;
-      expect(user).toContain("The family's own dishes by protein per 100 kcal, densest first:\n- Paneer bhurji: ");
-      expect(user.indexOf("- Paneer bhurji")).toBeLessThan(user.indexOf("- Aloo paratha"));
-    }
-    expect(planPrompt({ ...base, household: HOME } as never, "plan").user).not.toContain("per 100 kcal, densest first");
+    const user = planPrompt(base as never).user;
+    expect(user).toContain("The family's own dishes by protein per 100 kcal, densest first:\n- Paneer bhurji: ");
+    expect(user.indexOf("- Paneer bhurji")).toBeLessThan(user.indexOf("- Aloo paratha"));
+    expect(planPrompt({ ...base, household: HOME } as never).user).not.toContain("per 100 kcal, densest first");
   });
 });
 

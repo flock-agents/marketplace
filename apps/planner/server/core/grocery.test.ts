@@ -8,7 +8,7 @@ import { routineEnv } from "../routines/ctx";
 import { reminder } from "../routines/reminders";
 import { getHouse, houseView } from "../family";
 import { house } from "../db/schema";
-import { allPass, fakeModel, said as factsOf } from "./fakeModel.fixture";
+import { fakeModel, said as factsOf } from "./fakeModel.fixture";
 import { adultsToConnect, appName, askedApp, carriesGroceryAsk, connectNamedAsk, connectionsOf, namesShopApp, ownAsk, GROCERY_ASK, GROCERY_NUDGE, groceryNudge, personOf, planningAdults } from "./grocery";
 import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { HOW_IT_WORKS_NEXT, HOW_IT_WORKS_NO_SHOP, setupStatus, type StatusInput } from "./setup";
@@ -111,7 +111,7 @@ describe("the grocery question never replaces the reply (Task 9 fix round 1, fam
     // gives every meal back as it was.
     const plan = PLAN.map((m) => ({ ...m, plates: ["self", "husband", "son"].map((who) => ({ who, dishes: m.dishes })) }));
     const asIs = { meals: plan.map((m) => ({ id: `${m.date}|${m.meal}`, status: m.status, dishes: m.dishes, plates: m.plates })) };
-    const k = await boot({ model: fakeModel({ read: [comment], plan: [asIs], score: [allPass(plan)] }), now: () => NOW });
+    const k = await boot({ model: fakeModel({ read: [comment], plan: [asIs] }), now: () => NOW });
     k.planner.week.households.save({ ...home(), setup: emptySetup() }, "test");
     k.planner.week.plans.save(plan, "app");
     const r = await k.op("tell", { lines: [{ text: "the kadhi was too sour, make it less sour", who: "Jaya", relation: "self" }] });

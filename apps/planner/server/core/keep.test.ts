@@ -7,7 +7,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
-import { allPass, fakeModel, tellAndUpdate, told, said as factsOf } from "./fakeModel.fixture";
+import { fakeModel, tellAndUpdate, told, said as factsOf } from "./fakeModel.fixture";
 import { changedSlotLines, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, keepLine, recapText, savedLine, pairingLine, savedRules, savedRulesText, settleChoice, speakerId } from "./keep";
 import { READ_SCHEMA } from "./read";
 import { library } from "../db/schema";
@@ -40,7 +40,7 @@ const readOf = (keep: string, needs: object[] = [], touch: object = RICE_TOUCH) 
   ({ touches: [{ ...touch, keep }], answered: [], saved: [], needs: { upsert: needs } });
 const nothing = { touches: [], answered: [], saved: [] };
 const needsOf = (k: Awaited<ReturnType<typeof familyB>>, id: string) => k.planner.week.households.load().household.tree.find((n) => n.id === id)?.needs ?? [];
-const model = (reads: object[]) => fakeModel({ read: reads, plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
+const model = (reads: object[]) => fakeModel({ read: reads, plan: [planned], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
 
 describe("keep.ts", () => {
   it("the touch's keep is in the read's schema, with the four kinds", () => {
@@ -96,12 +96,12 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     const k = await familyB(m, clock);
     await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     const saturday = JSON.stringify(k.planner.week.plans.list(SAT, SAT));
-    const plansBefore = m.purposes().filter((p) => p === "plan" || p === "revise").length;
+    const plansBefore = m.purposes().filter((p) => p === "plan").length;
     clock.now = new Date("2026-12-13T10:00:00+05:30");
     await tellAndUpdate(k, { lines: [{ text: "Every Saturday", who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "father-in-law").some((n) => /steamed rice/i.test(n.text))).toBe(true);
     expect(JSON.stringify(k.planner.week.plans.list(SAT, SAT))).toBe(saturday);
-    const after = m.calls.filter((c) => c.purpose === "plan" || c.purpose === "revise").slice(plansBefore);
+    const after = m.calls.filter((c) => c.purpose === "plan").slice(plansBefore);
     expect(after.some((c) => c.user.includes(`${SAT}|`))).toBe(false);
   });
 });
@@ -165,7 +165,7 @@ describe("an option goes on the dish list", () => {
 
   it("the read also writes the option as a need (the live failure): code drops it, the read's check cannot add it back", async () => {
     const m = fakeModel({ read: [optionRead({ needs: { upsert: [SATTI_NEED] } })],
-      plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: "ok", question: "" }] });
+      plan: [planned], reply: [{ message: "ok", question: "" }] });
     const k = await familyB(m, tuesday());
     withoutOption(k);
     const before = allNeedTexts(k);
@@ -211,7 +211,7 @@ describe("an option goes on the dish list", () => {
 
   it("a due option is shown on its meal in the week's plan, and only there", async () => {
     const plain = (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: ["Phulka", "Moong dal"], plates: [{ who: "household", dishes: ["Phulka", "Moong dal"] }] })) });
-    const m = fakeModel({ read: [optionRead()], plan: [plain], revise: [plain], score: [allPass([])], reply: [{ message: "Here is the week.", question: "" }] });
+    const m = fakeModel({ read: [optionRead()], plan: [plain], reply: [{ message: "Here is the week.", question: "" }] });
     const k = await familyB(m, tuesday());
     withoutOption(k);
     await tellAndUpdate(k, { lines: [{ text: ADD, who: "Manish", relation: "husband" }] });
@@ -346,7 +346,7 @@ describe("saved rules can be seen and undone", () => {
   }
   const RULES_READ = { ...nothing, rules_asked: { weekday: "Saturday", meal: null }, plan_question: "what is saved for Saturdays" };
   const REPLY = "Here is what I remember for Saturdays: lots of eggs.";
-  const rulesModel = (more: object[] = []) => fakeModel({ read: [RULES_READ, ...more], plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: REPLY, question: "" }] });
+  const rulesModel = (more: object[] = []) => fakeModel({ read: [RULES_READ, ...more], plan: [planned], reply: [{ message: REPLY, question: "" }] });
 
   it("savedRulesText lists the day's options and rules, each with the family's words, numbered (the ask to remove one is beside it)", async () => {
     const k = await afterPart6(rulesModel());
@@ -438,7 +438,7 @@ describe("fix round 1", () => {
   }
   const RULES_READ = { ...nothing, rules_asked: { weekday: "Saturday", meal: null } };
   const listed = async (more: object[] = []) => {
-    const m = fakeModel({ read: [RULES_READ, ...more], plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: "ok", question: "" }] });
+    const m = fakeModel({ read: [RULES_READ, ...more], plan: [planned], reply: [{ message: "ok", question: "" }] });
     const k = await afterPart6(m);
     await tellAndUpdate(k, { lines: [{ text: "what have you saved for Saturdays?", who: "Manish", relation: "husband" }] });
     return { m, k, items: k.planner.week.households.load().setup.rules!.items };
@@ -502,7 +502,7 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
   const FRIDAY_TOUCH = { date: FRI, meal: "Dinner", want: "paneer for dinner", remove: [] };
   const voiceRead = (keep: string, needs: object[]) => ({ touches: [{ ...FRIDAY_TOUCH, keep }], answered: [], saved: [], needs: { upsert: needs } });
   const fridayNeeds = (k: Awaited<ReturnType<typeof familyB>>) => needsOf(k, "household").filter((n) => /^paneer for dinner on fridays/i.test(n.text));
-  const withReads = (reads: object[]) => fakeModel({ read: reads, plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
+  const withReads = (reads: object[]) => fakeModel({ read: reads, plan: [planned], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
 
   it("the read's pairing rule never takes a dish wanted now and then on a day (khichdi sometimes on Sundays): that is an option", async () => {
     const { NEED_RULES } = await import("./read");
@@ -571,7 +571,7 @@ describe("Task 9 fix round 2", () => {
   const VOICE = "uh hi, it's Manish, so uh, Yash doesn't like the bottle gourd, and can we do paneer on Friday dinner, ok thanks";
   const PANEER = { node: "household", text: "Paneer for dinner on Fridays", meals: ["Dinner"], days: "Fridays", hard: false, scope: "range", said: { quote: "can we do paneer on Friday dinner", by: "Manish" } };
   const FRIDAY_TOUCH = { date: FRI, meal: "Dinner", want: "paneer for dinner", remove: [] };
-  const withReads = (reads: object[]) => fakeModel({ read: reads, plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
+  const withReads = (reads: object[]) => fakeModel({ read: reads, plan: [planned], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
   const fridayNeeds = (k: Awaited<ReturnType<typeof familyB>>) => needsOf(k, "household").filter((n) => /^paneer for dinner on fridays/i.test(n.text));
 
   it("an option the read wrongly lists for the voice note's dish never takes the family's need with it", async () => {

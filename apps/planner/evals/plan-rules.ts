@@ -59,9 +59,7 @@ async function runFamily(family: Rule["family"], upstream: { balanced: string; f
   const dir = mkdtempSync(join(tmpdir(), "flock-test-plan-rules-"));
   const rules = RULES.filter((r) => r.family === family && (!process.env.PR_ONLY || process.env.PR_ONLY === family));
   try {
-    const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), model: appModel({ upstream: { ...upstream, "balanced-reasoning": upstream.reasoning ?? upstream.balanced, best: upstream.best ?? upstream.balanced }, prodTiers: true, onFail: (req, r) => console.log(`  [call failed] ${family} ${req.purpose}: ${r.code} ${String((r as any).message ?? "").slice(0, 400)}`) }), now: () => new Date(NOW),
-      // Scored as prod scores (tiers.ts SCORER "decide"): the plan scorer, one text call (5.7.0-beta.8).
-      scorer: "decide" });
+    const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), model: appModel({ upstream: { ...upstream, "balanced-reasoning": upstream.reasoning ?? upstream.balanced, best: upstream.best ?? upstream.balanced }, prodTiers: true, onFail: (req, r) => console.log(`  [call failed] ${family} ${req.purpose}: ${r.code} ${String((r as any).message ?? "").slice(0, 400)}`) }), now: () => new Date(NOW) });
     seedFamily(k, withRules(loadFamily(family), rules));
     const ans: any = await k.op("plan", { week_start: WEEK.from });
     if (process.env.PR_DEBUG) console.log(family, JSON.stringify(ans).slice(0, 600));

@@ -14,7 +14,7 @@ import { connectLineDue } from "../reminderAsks";
 import { boot } from "../testkit";
 import { routines } from "../routines";
 import { routineEnv } from "../routines/ctx";
-import { allPass, fakeModel, said } from "./fakeModel.fixture";
+import { fakeModel, said } from "./fakeModel.fixture";
 
 const NOW = new Date("2026-12-01T10:00:00");
 const PLAN = { from: "2026-12-02", to: "2026-12-04" };
@@ -83,7 +83,7 @@ describe("the grocery question with the reply to the first plan's OK", () => {
     const at = new Date("2026-12-03T05:00:00");
     const asked = (req: any) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m: any) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
     const ok = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: true, question: null };
-    const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
+    const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
       setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner", "special"] } }, "test");
@@ -139,7 +139,7 @@ describe("the grocery question with the reply to a change to the first plan", ()
     const at = new Date("2026-12-03T05:00:00");
     const planOf = (dish: string) => (req: any) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m: any) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: [dish], plates: [{ who: "household", dishes: [dish] }] })) });
     const change = { touches: [{ date: "2026-12-03", meal: "Dinner", want: "khichdi", keep: "this_time" }], answered: [], skipped: [], saved: ["Dinner today: khichdi"], partly: [], plan_ok: false, question: null };
-    const k = await boot({ model: fakeModel({ read: [change], plan: [planOf("Poha"), planOf("Khichdi")], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
+    const k = await boot({ model: fakeModel({ read: [change], plan: [planOf("Poha"), planOf("Khichdi")], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
       setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner", "special"] } }, "test");
@@ -324,7 +324,7 @@ describe("setup is done the moment the first plan went (owner, 17 and 18 Dec)", 
     const at2 = new Date("2026-12-03T05:00:00");
     const asked = (req: any) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m: any) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
     const ok = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: true, question: null };
-    const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at2 });
+    const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at2 });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
       setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner", "special"] } }, "test");

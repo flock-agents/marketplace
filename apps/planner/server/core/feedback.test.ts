@@ -3,7 +3,7 @@
 // family's own edits are never planned over, a touch's date is the model's own, and the reply never carries internal text.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, conversation, fakeModel, tellAndUpdate, familyLines, said } from "./fakeModel.fixture";
+import { conversation, fakeModel, tellAndUpdate, familyLines, said } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { NOT_READ_SAY } from "./routes";
 import { GROCERY_ASK } from "./grocery";
@@ -60,12 +60,12 @@ describe("M3: feedback", () => {
   // its days listed; the grocery question, alone, is the only message posted as written.
   it("'ok looks good' on the 3-day first plan: the same tell plans the rest of the setup week, told as a fact with the Week page link", async () => {
     const rest = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"].flatMap((d) => [meal(d, "Breakfast", ["Egg bhurji"]), meal(d, "Lunch", ["Chapati", "Bhindi sabzi"]), meal(d, "Dinner", ["Chapati", "Lauki sabzi"])]);
-    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }], plan: [{ meals: rest }], score: [allPass(rest, ["veg"])],
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }], plan: [{ meals: rest }],
       reply: [{ message: "Here is the rest of the week.", question: "" }] });
     const k = await owner(model, THIS_WEEK);
     const r = await tellAndUpdate(k, { lines: [{ text: "ok looks good", who: "Yogesh" }] });
     // Round 4: the planner writes no reply words (no reply call); the Butler writes the reply from the facts.
-    expect(model.purposes()).toEqual(["read", "plan", "score"]);
+    expect(model.purposes()).toEqual(["read", "plan"]);
     expect(k.planner.week.households.load().setup.settledAt).toBeTruthy();
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(12);
     // 5.7.0-beta.7 (stage's answers, owner 20 Dec): the rest of the week as a fact with the Week page link, never its days.
@@ -85,7 +85,7 @@ describe("M3: feedback", () => {
   it("a change on the 3-day first plan updates it: the change and FIRST_PLAN_CLOSE as facts, then the grocery question; no rest, no link", async () => {
     const lighter = meal("2026-12-04", "Dinner", ["Moong dal khichdi"]);
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter" }], answered: [], saved: [] }],
-      plan: [{ meals: [lighter] }], score: [allPass([...WEEK, lighter])], reply: [{ message: "Friday is lighter.", question: "Anything else?" }] });
+      plan: [{ meals: [lighter] }], reply: [{ message: "Friday is lighter.", question: "Anything else?" }] });
     const k = await owner(model, THIS_WEEK);
     const r = await tellAndUpdate(k, { lines: [{ text: "make friday dinner lighter", who: "Yogesh" }] });
     expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Dinner")!.dishes).toEqual(["Moong dal khichdi"]);
@@ -108,7 +108,7 @@ describe("M3: feedback", () => {
     const rest = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"].flatMap((d) => [meal(d, "Breakfast", ["Egg bhurji"]), meal(d, "Lunch", ["Chapati", "Bhindi sabzi"]), meal(d, "Dinner", ["Chapati", "Lauki sabzi"])]);
     const lighter = meal("2026-12-04", "Dinner", ["Moong dal khichdi"]);
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter" }], answered: [], saved: [] }, { touches: [], answered: [], saved: [], plan_ok: true }],
-      plan: [{ meals: [lighter] }, { meals: rest }], score: [allPass([...WEEK, lighter]), allPass(rest, ["veg"])],
+      plan: [{ meals: [lighter] }, { meals: rest }],
       reply: [{ message: "Friday is lighter.", question: "" }, { message: "Here is the rest of the week.", question: "" }] });
     const k = await owner(model, THIS_WEEK);
     await tellAndUpdate(k, { lines: [{ text: "make friday dinner lighter", who: "Yogesh" }] });
@@ -142,7 +142,7 @@ describe("M3: feedback", () => {
   it("a change on the first plan while the top-up has planned the rest: the change with the first plan's close; the rest untouched", async () => {
     const lighter = meal("2026-12-04", "Dinner", ["Moong dal khichdi"]);
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter" }], answered: [], saved: [] }],
-      plan: [{ meals: [lighter] }], score: [allPass([...WEEK, ...TOPPED, lighter])], reply: [{ message: "Friday is lighter.", question: "" }] });
+      plan: [{ meals: [lighter] }], reply: [{ message: "Friday is lighter.", question: "" }] });
     const k = await owner(model, THIS_WEEK);
     k.planner.week.plans.save(TOPPED, "app");
     const before = JSON.stringify(k.planner.week.plans.list("2026-12-05", "2026-12-08"));
@@ -163,7 +163,6 @@ describe("M3: feedback", () => {
     const fixedAll = TOPPED.filter((m) => m.meal === "Lunch").map((m) => meal(m.date, "Lunch", ["Chapati", "Chole"]));
     const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no rajma", meals: ["Lunch"], hard: true, said: { quote: "we don't eat rajma" } }] }, touches: [], answered: [], saved: [],
       replan: true, change: "we don't eat rajma" }], plan: [{ meals: fixedAll }],
-      score: [allPass(all.map((m) => fixedAll.find((x) => x.date === m.date && x.meal === m.meal) ?? m), ["veg", "no-rajma"])],
       reply: [{ message: "No rajma.", question: "" }] });
     const k = await owner(model, THIS_WEEK);
     k.planner.week.plans.save(TOPPED, "app");
@@ -186,33 +185,29 @@ describe("M3: feedback", () => {
     expect(r.messages ?? null).toBeNull();
   });
 
-  it("the parents' stay: the model's own dates are kept, the plan's meals in that stay are touched; the Parents' meat plate is replaced", async () => {
+  it("the parents' stay: the model's own dates are kept, the plan's meals in that stay are touched and planned again", async () => {
     const k0 = { read: [{ tree: { upsert: [{ kind: "group", name: "Parents", about: ["vegetarian", "no eggs"], presence: { usuallyHome: false, stays: [{ from: "2026-12-04", to: "2026-12-13" }] } }] },
       needs: { upsert: [{ node: "parents", everyone: true, text: "no egg dishes while the parents stay", meals: [], from: "2026-12-04", to: "2026-12-13", hard: true, said: { quote: "no egg stuff while theyre here" } }] },
       touches: [{ date: "2026-12-04", meal: "Dinner", want: "parents are here: vegetarian, no eggs" }], answered: [], saved: [] }] };
-    const chicken = { meals: [meal("2026-12-04", "Dinner", ["Chapati", "Palak paneer", "Chicken curry"], [{ who: "household", dishes: ["Chapati", "Palak paneer"] }, { who: "parents", dishes: ["Chapati", "Chicken curry"] }])] };
-    const all = WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Dinner" ? chicken.meals[0] : m));
-    const fails = { ...allPass(all), meals: allPass(all).meals.map((m) => (m.date === "2026-12-04" && m.meal === "Dinner"
-      ? { ...m, plates: [{ who: "household", score: 9, ok: true, why: "" }, { who: "parents", score: 0, ok: false, why: "the parents are vegetarian: chicken curry" }] } : m)) };
     const fixed = { meals: [meal("2026-12-04", "Dinner", ["Chapati", "Palak paneer", "Dal fry"])] };
-    const model = fakeModel({ ...k0, plan: [chicken], score: [fails, allPass(all)], revise: [fixed], reply: [{ message: "Parents' dinner is vegetarian.", question: "" }] });
+    const model = fakeModel({ ...k0, plan: [fixed], reply: [{ message: "Parents' dinner is vegetarian.", question: "" }] });
     const k = await owner(model);
     await tellAndUpdate(k, { lines: [{ text: "parents come next friday for 10 days, no egg stuff then", who: "Yogesh" }] });
     // The read said 2026-12-04 for "next friday": code keeps the model's date, it does not work one out.
     const parents = k.planner.week.households.load().household.tree.find((n) => n.name === "Parents")!;
     expect(parents.presence.stays).toEqual([{ from: "2026-12-04", to: "2026-12-13" }]);
     const fri = k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Dinner")!;
-    expect(fri.dishes).not.toContain("Chicken curry");
-    expect(fri.plates.some((p) => p.dishes.includes("Chicken curry"))).toBe(false);
+    expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain("- 2026-12-04|Dinner");
+    expect(fri.dishes).toEqual(["Chapati", "Palak paneer", "Dal fry"]);
   });
 
   it("a rule with no meal touched during the setup: the meals ahead are checked in the same call, nothing fails, no reply call is made", async () => {
     const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no mushrooms", hard: true, said: { quote: "nobody eats mushrooms" } }] }, touches: [], answered: [], saved: [],
-      replan: true, change: "nobody eats mushrooms" }], plan: [asIs], score: [allPass(WEEK)] });
+      replan: true, change: "nobody eats mushrooms" }], plan: [asIs] });
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "nobody eats mushrooms", who: "Yogesh" }] });
     // Owner, 21 Dec 2026: the read re-plans in the same call; the plan is given the meals ahead and gives them back as they were.
-    expect(model.purposes()).toEqual(["read", "plan", "score"]);
+    expect(model.purposes()).toEqual(["read", "plan"]);
     // What was saved is a fact, worded from the saved need (Task 9 fix round 1); no reply call. The plan ahead was checked against
     // it and nothing had to change: no canned "already fits" sentence (round 4), nothing changed and no view.
     // No line of the planner's own (owner 18 Dec): tell says nothing, update_plan's answer carries what was kept and that the
@@ -226,17 +221,13 @@ describe("M3: feedback", () => {
   // Fix round 6, ruling 8: a meal the family names in chat overrides its Week-page edit; an unnamed meal's repeat is never rewritten.
   it("the family's own edit from the Week page changes when they name it in chat; a repeat on an untouched meal never rewrites it", async () => {
     const light = meal("2026-12-04", "Lunch", ["Moong dal khichdi"]);
-    const after = WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Lunch" ? light : m));
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Lunch", want: "something lighter" }], answered: [], saved: [] }],
-      // The variety the scorer fails names Thursday's lunch, no item of this run: ignored, nothing sent back (removal round).
-      score: [{ ...allPass(after), variety: { score: 3, ok: false, why: "chapati every lunch", meals: ["2026-12-03 Lunch"] } }, allPass(after)],
-      plan: [{ meals: [light] }], revise: [{ meals: [meal("2026-12-03", "Lunch", ["Chapati", "Tinda sabzi"])] }], reply: [{ message: "", question: "" }] });
+      plan: [{ meals: [light] }], reply: [{ message: "", question: "" }] });
     const k = await owner(model);
     await k.owner("POST", "/api/slot-days", { date: "2026-12-04", slot: "Lunch", dishes: [{ dish: "Rajma chawal" }] });
     await tellAndUpdate(k, { lines: [{ text: "friday lunch lighter", who: "Yogesh" }] });
     // The named lunch is planned even though the family set it on the Week page; Thursday's lunch was not named, so its repeat stays.
     expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
-    expect(model.calls.filter((c) => c.purpose === "revise")).toHaveLength(0);
     expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Moong dal khichdi"]);
     expect(k.planner.week.plans.list("2026-12-03", "2026-12-03").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Bhindi sabzi", "Masoor dal"]);
   });
@@ -255,7 +246,7 @@ describe("feedback in several lines", () => {
   const lunchPlan = { meals: [meal("2026-12-04", "Lunch", ["Chapati", "Tinda sabzi"])] };
 
   it("three lines in one call are read together, in order, in one read; the answer says which were read", async () => {
-    const model = fakeModel({ read: [read({ date: "2026-12-04", meal: "Lunch", want: "lighter, and Friday not Thursday" })], plan: [lunchPlan], score: [allPass([])], reply: [{ message: "", question: "" }] });
+    const model = fakeModel({ read: [read({ date: "2026-12-04", meal: "Lunch", want: "lighter, and Friday not Thursday" })], plan: [lunchPlan], reply: [{ message: "", question: "" }] });
     const k = await owner(model);
     const chat = [{ id: "f1", who: "Yogesh", text: "thursday lunch is heavy" }, { id: "f2", who: "Yogesh", text: "make it lighter" }, { id: "f3", who: "Yogesh", text: "actually make that friday" }];
     const r = await tellAndUpdate(k, { lines: chat });
@@ -265,7 +256,7 @@ describe("feedback in several lines", () => {
   });
 
   it("the same lines again, by id or by words, make no model call and no re-plan", async () => {
-    const model = fakeModel({ read: [read({ date: "2026-12-04", meal: "Lunch", want: "lighter" })], plan: [lunchPlan], score: [allPass([])], reply: [{ message: "", question: "" }] });
+    const model = fakeModel({ read: [read({ date: "2026-12-04", meal: "Lunch", want: "lighter" })], plan: [lunchPlan], reply: [{ message: "", question: "" }] });
     const k = await owner(model);
     await tellAndUpdate(k, { lines: [{ id: "f1", who: "Yogesh", text: "friday lunch lighter please" }] });
     const before = model.calls.length;
@@ -313,8 +304,7 @@ describe("feedback in several lines", () => {
   it("two calls at once are applied one after the other, the second on top of the first; nothing is lost", async () => {
     const model = fakeModel({
       read: [{ needs: { upsert: [{ node: "household", text: "no dal at lunch", hard: false }] }, touches: [], answered: [], saved: [] },
-        { needs: { upsert: [{ node: "evani", text: "less spicy", hard: false }] }, touches: [], answered: [], saved: [] }],
-      score: [allPass(WEEK)] });
+        { needs: { upsert: [{ node: "evani", text: "less spicy", hard: false }] }, touches: [], answered: [], saved: [] }] });
     const k = await owner(model);
     const [a, b] = await Promise.all([tellAndUpdate(k, { lines: [{ text: "no dal at lunch", who: "Yogesh" }] }), tellAndUpdate(k, { lines: [{ text: "evani less spicy", who: "Yogesh" }] })]);
     expect([a.applied, b.applied]).toEqual([["no dal at lunch"], ["evani less spicy"]]);

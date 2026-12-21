@@ -1,15 +1,12 @@
-// Plan, score once, revise once (the simple chat path, owner 21 Dec 2026). The plan changes only the meals it is given (the days not
-// planned yet, or the meals the family's request names), with the request in their words. Code then works out the numbers and
-// runs its checks, all of them notes for the scorer, never verdicts: hard rules and slot lists (check.ts checkPlan), a dish the
-// family took off still on a plate, each tracked person's day totals against their targets, the new dishes against the week's
-// allowance, and what each changed meal changed against the plan before the request. The scorer (decide.ts) judges once: the meals
-// given and the meals the plan changed, the ask, variety, each target. When anything fails, its meals go back to the plan call
-// once with their reasons (revise), and that revise is the plan: it is not scored again, and nothing chooses between rounds. When
-// the scorer fails it because the options ran out and says what is missing, dishes are found for it first (find.ts), for the revise.
+// Plan once (the simple chat path; owner, 22 Dec 2026: nothing scores, revises or finds dishes for the plan). The plan changes only
+// the meals it is given (the days not planned yet, or the meals the family's request names), with the request in their words. Code
+// works out the numbers and runs its checks, all of them findings, never verdicts: hard rules and slot lists (check.ts checkPlan), a
+// dish the family took off still on a plate, each tracked person's day totals against their targets, and the new dishes against the
+// week's allowance. The findings on the meals as they are go to the plan call; those still on the plan after it go to the log only.
 // Code keeps locked meals (a change the model returns for one is dropped), saved portion rows (withMealPortions), the family's dish
 // names (familyNames) and portions on their measure steps (onStep). Code never adds or takes off a dish.
 import type { Ask } from "./ask";
-import { mealLine, nameOf } from "./context";
+import { mealLine } from "./context";
 import { norm } from "./catalog";
 import { dayLabel, mondayOf } from "../dates";
 import { COUNT, dishKey } from "./shapes";
@@ -19,14 +16,12 @@ import { checkPlan, forbiddenBy, hardNeedBreakList, isPairing, pairingParts, typ
 export { forbiddenBy, hardNeedBreakList, pairingParts, type HardBreak };
 import { readContents, type ContentsBook, type ContentsRead } from "./contents";
 import { planStep, type LeftOut, type Target } from "./plan";
-import { failing, failingCount, reasonOf, scoresLog, total, type Note, type ScoreInput, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { mealKey, type Household, type PlannedMeal } from "./types";
-import { dayNumbers, gapText, plateNumbers, portionLines, servingsOf, portionsMissing, staleNumbers, targetGaps, tracked, withMealPortions, type DayNumbers, type DishNumbers, type Nutrient, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
+import { dayNumbers, gapText, plateNumbers, portionLines, servingsOf, portionsMissing, staleNumbers, targetGaps, tracked, withMealPortions, type DishNumbers, type Nutrient, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
 import { portionPeople, readNumbers, withPortions } from "./numbers";
 import { memoryStore } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
-import { findDishes, foundLine, type FoundDish } from "./find";
 
 export type LoopInput = {
   household: Household; today: string;
@@ -55,22 +50,14 @@ export type LoopInput = {
   newFrom?: string;
   /** When the family was told a person's target is not reachable with their meals (setup.shortSaidOn), else null. */
   told?: (who: string, nutrient: Nutrient) => string | null;
-  /** false: score only, no revise (the scorer's calibration eval). */
-  revise?: boolean;
-  /** The plan as an earlier run made it (an eval's replay, evals/scorer-calib.ts): taken as the first plan with no plan call, each
-   *  meal that differs from the range kept as a plan answer is (portions on their steps). */
-  planned?: PlannedMeal[];
-  /** Keep the dishes found for what a failed plan is missing in the dish book, as suggestions (dishBook.ts keepFoundDishes). Left
-   *  out: they are given to the revise only. */
-  keepFound?: (found: FoundDish[]) => void;
 };
-/** `scores`: the one scoring, of the first plan (`revised`: the meals the revise changed after it, whose verdicts it no longer
- *  holds). `unfixed`: code's findings still on the plan, logged only. */
-export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]; scores: Scores; revised: string[]; newToFamily: string[]; trace: string[]; unfixed: string[];
+/** `unfixed`: code's findings still on the plan, logged only. */
+export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]; newToFamily: string[]; trace: string[]; unfixed: string[];
   /** Default portions read this run for the plan's dishes, by person id, for the caller to keep. */ portions?: Map<string, Portion[]>;
-  /** What the plan (or its revise) left out, as the planner wrote it (plan.ts LeftOut). */ leftOut?: LeftOut[];
-  /** The dishes found before the revise (find.ts), used or not. */ found?: FoundDish[] }
+  /** What the plan left out, as the planner wrote it (plan.ts LeftOut). */ leftOut?: LeftOut[] }
   | { ok: false; code: string; message: string; trace: string[] };
+/** One of code's findings on a plan: the meal's key, whose plate (null: the meal's), and the finding in plain words. */
+export type Note = { key: string; who: string | null; text: string };
 
 /** A measure word before a dish (the app's measures, measures.ts MEASURES, and "bowl", the measure's old name: upgrades.ts 5.7.7),
  *  singular or plural. */
@@ -140,7 +127,7 @@ export function plainDislike<T extends { text?: unknown; when?: unknown }>(n: T)
 const textBreakList = (meals: readonly PlannedMeal[], h: Household, log?: (l: string) => void, has?: (dish: string) => string[] | null): HardBreak[] =>
   hardNeedBreakList(meals, h, log, has).filter((b) => !(b.need.shape && b.need.hard));
 
-/** One finding per plate with a dish its person's hard "no X" need keeps off: the meal fails, whatever the scorer says. */
+/** One finding per plate with a dish its person's hard "no X" need keeps off. */
 export function hardNeedBreaks(meals: readonly PlannedMeal[], h: Household, log?: (l: string) => void, has?: (dish: string) => string[] | null): string[] {
   const name = (id: string) => h.tree.find((n) => n.id === id)?.name ?? id;
   return textBreakList(meals, h, log, has).map((b) => isPairing(b.need)
@@ -186,14 +173,14 @@ export async function readUnknownNumbers(ask: Ask, h: Household, current: Planne
   return { learned: [...unknown.keys()], added };
 }
 
-export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
+export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
   const trace: string[] = [];
   const newToFamily = new Set<string>();
-  /** Every dish any plan or revise round named new, kept or dropped: a candidate round is counted with its own new dishes. */
+  /** Every dish the plan named new. */
   const namedNew = new Set<string>();
   const startLine = new Map(i.range.map((m) => [mealKey(m), mealLine(m)]));
-  // What a round reads (numbers, contents) is held until the run ends: only the kept plan's dishes reach the dish book (round 4,
-  // live: dishes of dropped revise rounds were written to the library and counted). Held reads answer `of` meanwhile.
+  // What the run reads (numbers, contents) is held until the run ends: only the plan's own dishes reach the dish book. Held reads
+  // answer `of` meanwhile.
   const heldNumbers = new Map<string, NumbersRead>(), heldContents = new Map<string, ContentsRead>();
   const numbersBase = tracked(i.household).length ? i.numbers : undefined;
   const numbersBook: NumbersBook | undefined = numbersBase ? {
@@ -207,10 +194,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     if (!numbersKnown.has(k)) numbersKnown.set(k, numbersBook?.of(dish) ?? null);
     return numbersKnown.get(k) ?? null;
   };
-  /** The household as a plan reads it: with the portions its meals changed, an earlier revise's rows for a meal re-planned since
+  /** The household as a plan reads it: with the portions its meals changed, an earlier run's rows for a meal re-planned since
    *  dropped unless the dish is still on that plate (withMealPortions). */
   const hh = (current: readonly PlannedMeal[]) => withMealPortions(i.household, current, { before: i.range, numbersOf });
-  /** What the family asked for at each meal: every scoring judges those meals by it. Every ask on a meal holds, this message's last. */
+  /** What the family asked for at each meal: a meal planned again keeps it. Every ask on a meal holds, this message's last. */
   const allAsks: Record<string, string[]> = Object.fromEntries(Object.entries(i.asked ?? {}).map(([k, v]) => [k, [...v]]));
   for (const t of i.targets) if (t.want) {
     const k = mealKey(t), had = (allAsks[k] ?? []).filter((x) => x.trim().toLowerCase() !== t.want!.trim().toLowerCase());
@@ -336,62 +323,31 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       return g.meals.filter((k) => !i.locked.has(k)).map((key) => ({ key, who: g.who, text }));
     });
   };
-  /** Code's findings on a plan, by meal, for the scorer (owner, 20 Dec: each check is a line the scorer reads, never a verdict): a
-   *  hard rule or slot list, a dish taken off still there, new dishes past the allowance. Targets are the scorer's own items
-   *  (decide.ts), from the day totals. */
+  /** Code's findings on a plan, by meal (owner, 20 Dec: each check is a line, never a verdict): a hard rule or slot list, a dish
+   *  taken off still there, new dishes past the allowance. */
   const codeNotes = (current: PlannedMeal[]): Note[] => [
     ...checkPlan(current, hh(current), { locked: i.locked, asked: askedNow, ...(has ? { has } : {}) }).map((p) => ({ key: p.key, who: p.who, text: p.text })),
     ...removedStill(current, removeTargets).map((t) => ({ key: t.slice(0, t.indexOf(":")), who: null, text: t.slice(t.indexOf(":") + 2) })),
     ...tooNew(current),
   ];
-  /** Code's findings for the planner: the scorer's, and each tracked person's day off their target on that day's meals. */
+  /** Code's findings for the planner: the above, and each tracked person's day off their target on that day's meals. */
   const notesOf = (current: PlannedMeal[]): Note[] => [...codeNotes(current), ...targetNotes(current)];
-  /** The household's portions as they were before this run (the range's meal rows counted). */
-  const hBefore = () => withMealPortions(i.household, i.range, { numbersOf });
-  /** What each changed meal changed against the plan before the request, portions included, by key (a new meal has none). */
-  const changesOf = (current: PlannedMeal[]): Record<string, string> => {
-    const was = new Map(i.range.map((m) => [mealKey(m), m])), hNow = hh(current), hWas = hBefore();
-    return Object.fromEntries(changedIn(current).filter((m) => was.has(mealKey(m)) && !i.locked.has(mealKey(m)))
-      .map((m) => [mealKey(m), whatChanged(was.get(mealKey(m))!, m, hWas, hNow, numbersBook ? numbersOf : undefined) || "only how it is written changed"]));
-  };
-  /** Tracked people's days before this run: on a change, each target and wish is judged against them (decide.ts). */
-  let baseDays: DayNumbers[] = [];
   /** What the plan's call left out, with why. */
   let leftOut: LeftOut[] = [];
-  /** The dishes found for what the scored plan is missing (find.ts): the revise may use them. */
-  let found: FoundDish[] = [];
-
-  // The one scoring: the meals the plan was given and the meals it changed are judged (a skipped meal aside); the rest of the plan
-  // is context.
-  const score = async (current: PlannedMeal[]) => {
-    trace.push("score");
-    const changes = changesOf(current);
-    const judged = new Set([...given, ...changedIn(current).map(mealKey).filter((k) => !i.locked.has(k))]);
-    const toScore = current.filter((m) => judged.has(mealKey(m)) && m.status !== "skip");
-    const input: ScoreInput = { household: hh(current), plan: current, history: i.history, toScore, changeable: [...given],
-      notes: codeNotes(current), changes, ...(i.change ? { change: i.change } : {}), wants: Object.fromEntries(Object.entries(wants).filter(([k]) => given.has(k) || !!changes[k])), removed: removes,
-      ...(numbersBook ? { numbersOf, baseDays } : {}), ...(i.told ? { told: i.told } : {}), dishes: theirNames,
-      ...(leftOut.length ? { leftOut: [...leftOut] } : {}) };
-    const r = await scoreWith(input);
-    if (!r.ok) return r;
-    log(`scores (quality ${total(r.json).toFixed(2)}, ${failingCount(r.json)} failing):\n${scoresLog(r.json, i.household.tree)}`);
-    return r;
-  };
-  /** A round's meals from the model, kept as the family named their dishes and portions on their steps; a locked meal dropped. A
-   *  plate note is kept as written (I4, review 2): the scorer reads that a note changes no amount. */
+  /** The plan's meals from the model, kept as the family named their dishes and portions on their steps; a locked meal dropped. A
+   *  plate note is kept as written (I4, review 2). */
   const take = (meals: PlannedMeal[], current: PlannedMeal[]) => meals.flatMap((m) => {
     if (i.locked.has(mealKey(m))) { log(`loop: ${mealKey(m)} is locked: the change returned for it is dropped`); return []; }
     return [onStep(ownNames(m), hh(current), numbersOf)];
   });
-  const plan = (targets: Target[], current: PlannedMeal[], purpose: "plan" | "revise", change?: string | null) => {
-    trace.push(purpose);
+  const plan = (targets: Target[], current: PlannedMeal[], change?: string | null) => {
+    trace.push("plan");
     const keys = new Set(targets.map(mealKey));
     const withNow = targets.map((t) => ({ ...t, want: wants[mealKey(t)] ?? t.want, ...(removes[mealKey(t)] ? { remove: removes[mealKey(t)] } : {}),
       now: current.find((m) => mealKey(m) === mealKey(t)) ?? null }));
     return planStep(ask, { household: hh(current), today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
       dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: notesOf(current).map((n) => `${n.key}: ${n.text}`),
-      ...(change ? { change } : {}), ...(numbersBook ? { numbersOf, theirs: theirNames } : {}), ...(i.told ? { told: i.told } : {}),
-      ...(purpose === "revise" && found.length ? { found: found.map(foundLine) } : {}) }, purpose, log);
+      ...(change ? { change } : {}), ...(numbersBook ? { numbersOf, theirs: theirNames } : {}), ...(i.told ? { told: i.told } : {}) }, log);
   };
 
   /** The portions now of the tracked people who eat a meal (nutrition.ts portionLines), for a portion step (PORTION_RULE). */
@@ -405,11 +361,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   let best = i.range;
   const first0 = i.targets.filter((t) => !i.locked.has(mealKey(t)))
     .map((t) => (i.change ? { ...t, ...portionsAt(i.range.find((m) => mealKey(m) === mealKey(t)), i.range) } : t));
-  if (i.planned) best = merge(i.range, take(i.planned.filter((m) => startLine.get(mealKey(m)) !== mealLine(m)), i.range));
-  else if (first0.length) {
-    const first = await plan(first0, i.range, "plan", i.change);
+  if (first0.length) {
+    const first = await plan(first0, i.range, i.change);
     if (!first.ok) return { ok: false, code: first.code, message: first.message, trace };
-    // A plan step that planned none of the meals it had to is a failed step: nothing is scored, saved or said as planned.
+    // A plan step that planned none of the meals it had to is a failed step: nothing is saved or said as planned.
     if (!first.json.meals.some((m) => given.has(mealKey(m)))) return { ok: false, code: "empty_plan", message: "the planner planned none of the meals asked", trace };
     first.json.newToFamily.forEach((d) => { if (!isOwn(d)) { newToFamily.add(d); namedNew.add(d); } });
     leftOut = first.json.leftOut ?? [];
@@ -418,61 +373,6 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     await learnContents(best);
   }
   await learnNumbers(best);
-  baseDays = startDays();
-  // A plan that cannot be scored (the scorer asked twice: decide.ts) is kept unscored, with a warning: the run never fails for its
-  // scoring (fix round 2, 21 Dec).
-  const scored = await score(best);
-  if (!scored.ok) log(`loop: WARNING the plan could not be scored (${scored.code}): kept unscored`);
-  const scores: Scores = scored.ok ? scored.json : { items: [] };
-  // One revise, of the failing meals the plan was given, with every failing item's why and what to change (score.ts failing). Its
-  // answer is the plan: no second scoring, no choosing between rounds.
-  // A failing ask is about the whole request: the revise gets every meal the request named, not only the meals the scorer listed
-  // (owner, 21 Dec; live 27 t5: "every day" failed at the dinners only, so her breakfasts and lunches could not change). Every
-  // other failing item keeps its own meals.
-  const failMap = failing(scores);
-  const askWhy = scores.items.filter((x) => !x.ok && x.kind === "ask" && reasonOf(x)).map((x) => `the change asked: ${reasonOf(x)}`);
-  if (askWhy.length) for (const k of given) {
-    const had = failMap.get(k) ?? [];
-    if (!had.some((w) => askWhy.includes(w))) failMap.set(k, [...had, ...askWhy]);
-  }
-  const fails = i.revise === false ? [] : [...failMap].filter(([k]) => given.has(k) && best.some((m) => mealKey(m) === k));
-  let revised: string[] = [];
-  // Dishes for what the plan is missing (step 8b; owner, 21 Dec): only when the scorer failed it because the options ran out and
-  // said what is missing, once, before the one revise. They are kept in the dish book as suggestions, and their numbers are held
-  // like the run's own reads.
-  const missing = scores.missing?.trim() ?? "";
-  if (fails.length && missing) {
-    trace.push("find");
-    found = await findDishes(ask, { household: hh(best), missing, meals: [...new Set(fails.map(([k]) => best.find((m) => mealKey(m) === k)!.meal))], plan: best,
-      history: i.history, familyDishes: [...theirNames, ...i.range.flatMap(dishesOf)], src: i.numbers?.ingredients ?? { store: memoryStore(), log }, ...(has ? { has } : {}), log });
-    if (found.length) {
-      i.keepFound?.(found);
-      numbersBook?.keep(found.map((f) => ({ dish: f.dish, meal: f.meal, unit: f.unit, per: f.per, ...(f.ingredients ? { ingredients: f.ingredients } : {}) })));
-      for (const f of found) numbersKnown.delete(norm(f.dish));
-    }
-  }
-  if (fails.length) {
-    // Each with its portions now.
-    const targets: Target[] = fails.map(([k, why]) => {
-      const m = best.find((x) => mealKey(x) === k)!;
-      // What it was before this request, when this run changed it: the revise may put it back (owner, after eval 6).
-      const before = startLine.get(k);
-      return { date: m.date, meal: m.meal, why, ...portionsAt(m, best), ...(before && before !== mealLine(m) ? { before } : {}) };
-    });
-    const next = await plan(targets, best, "revise");
-    if (!next.ok) log(`loop: revise failed (${next.code}): the plan is kept as it was scored`);
-    else {
-      next.json.newToFamily.forEach((d) => { if (!isOwn(d)) { newToFamily.add(d); namedNew.add(d); } });
-      const after = merge(best, take(next.json.meals, best));
-      revised = [...movedFrom(best, after)];
-      best = after;
-      // The revise's answer is the plan that goes out: its own left_out only (none: none), never the first plan's.
-      leftOut = next.json.leftOut ?? [];
-      // Its numbers are read for the facts; its contents are not (nothing scores it again: only the log would read them).
-      await learnNumbers(best);
-      log(`loop: revised ${targets.map(mealKey).join(", ")}: goes out as it is (${revised.length} changed)`);
-    }
-  }
   // Code's findings left on the plan go to the log only.
   const unfixed = [...new Set(notesOf(best).map((n) => `${n.key}: ${n.text}`))];
   for (const l of unfixed) log(`loop: code still finds after the last round: ${l}`);
@@ -491,49 +391,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   flush(heldContents, bookBase?.keep, "contents");
   const portions = new Map<string, Portion[]>();
   for (const x of heldPortions.filter((y) => onPlan.has(norm(y.row.dish)))) portions.set(x.who, [...(portions.get(x.who) ?? []), x.row]);
-  return { ok: true, plan: best, changed, scores, revised, newToFamily: newSaved, trace, unfixed, portions, leftOut, ...(found.length ? { found } : {}) };
+  return { ok: true, plan: best, changed, newToFamily: newSaved, trace, unfixed, portions, leftOut };
 }
 
-/** The meals a plan changed against another, by key. */
-const movedFrom = (was: readonly PlannedMeal[], now: readonly PlannedMeal[]): Set<string> =>
-  new Set(now.filter((m) => { const b = was.find((x) => mealKey(x) === mealKey(m)); return !b || mealLine(b) !== mealLine(m); }).map(mealKey));
-
-const fmtCount = (n: number) => String(Math.round(n * 100) / 100);
-/** What changed at a meal against the plan before the request, person by person, portions included, in one line ("<name>: <dish> 1
- *  katori, was 1.5; added <dish>"; "everyone: ..." when all present changed alike; a note with no amount said as such). "" when no
- *  plate differs. */
-export function whatChanged(was: PlannedMeal, now: PlannedMeal, hWas: Household, hNow: Household, numbersOf?: (dish: string) => DishNumbers | null): string {
-  const say = (m: PlannedMeal) => (m.status === "cook" ? m.dishes.join(", ") || "no dishes" : m.status.replace("_", " "));
-  if (was.status !== now.status || now.status !== "cook") return was.status === now.status && say(was) === say(now) ? "" : `was ${say(was)}; now ${say(now)}`;
-  const present = presentAt(hNow.tree, hNow.routine.where, now.date, now.meal, hNow.routine.meals);
-  const a = platesFor(was, present, hWas.tree), b = platesFor(now, present, hNow.tree);
-  const count = (h: Household, m: PlannedMeal, who: string, dish: string) => {
-    const person = h.tree.find((n) => n.id === who);
-    return person ? servingsOf(dish, numbersOf?.(dish) ?? null, m.meal, person, person.needs ?? [], m.date) : null;
-  };
-  const unit = (dish: string) => { const n = numbersOf?.(dish); return n ? ` ${n.unit}` : ""; };
-  const per = present.map((e) => {
-    const pa = a.find((p) => p.who === e.who), pb = b.find((p) => p.who === e.who);
-    const da = pa?.dishes ?? [], db = pb?.dishes ?? [];
-    const parts: string[] = [];
-    for (const d of db) {
-      const old = da.find((x) => dishKey(x) === dishKey(d));
-      const cb = count(hNow, now, e.who, d);
-      if (!old) { parts.push(`added ${d}${cb !== null ? ` ${fmtCount(cb)}${unit(d)}` : ""}`); continue; }
-      const ca = count(hWas, was, e.who, old);
-      if (ca !== null && cb !== null && Math.abs(ca - cb) > 1e-9) parts.push(`${d} ${fmtCount(cb)}${unit(d)}, was ${fmtCount(ca)}`);
-    }
-    for (const d of da) if (!db.some((x) => dishKey(x) === dishKey(d))) parts.push(`dropped ${d}`);
-    if ((pa?.note ?? "") !== (pb?.note ?? "")) parts.push(pb?.note ? `note "${pb.note}"${parts.length ? "" : " (a note changes no amount)"}` : "note taken off");
-    return { who: e.who, text: parts.join("; ") };
-  });
-  const moved = per.filter((x) => x.text);
-  if (!moved.length) return "";
-  if (moved.length === present.length && present.length > 1 && moved.every((x) => x.text === moved[0].text)) return `everyone: ${moved[0].text}`;
-  return `${moved.map((x) => `${nameOf(hNow.tree, x.who)}: ${x.text}`).join(" | ")}${moved.length < present.length ? " (nobody else's plate changed)" : ""}`;
-}
-
-/** A revise's portion counts on their dish's step (measures.ts stepOf; live run 14: a 0.9 trim showed as "1 big bowl" while its
+/** A plan's portion counts on their dish's step (measures.ts stepOf; live run 14: a 0.9 trim showed as "1 big bowl" while its
  *  numbers were 0.9's): the nearest step, and when that is the count they have now, one step the way the model moved it, never
  *  below one step. A count with no unit known steps by halves; one with nothing to compare goes to the nearest step. */
 export function onStep(m: PlannedMeal, h: Household, numbersOf: (dish: string) => DishNumbers | null): PlannedMeal {

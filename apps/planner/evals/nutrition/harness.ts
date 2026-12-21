@@ -30,7 +30,7 @@ export async function withHome<T>(h: NutritionHousehold, o: { fake: boolean; now
       return r;
     };
     const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), model, now: () => new Date(o.now ?? h.now), log: (l) => logs.push(l), household: async () => h.facts,
-      scorer: "decide", search: searches });
+      search: searches });
     return await fn(Object.assign(k, { calls, logs }));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
@@ -40,7 +40,7 @@ export const judgeFor = (fake: boolean): JudgeCall => (fake ? fakeJudge : liveJu
 /** The models line every report starts with. */
 export const modelsLine = (fake: boolean) => fake
   ? "FAKE models (no paid call: plumbing only, scores mean nothing)"
-  : `models ${Object.entries(PROD_UPSTREAM).map(([k, v]) => `${k} ${v}`).join(", ")} (prod tiers); scorer: the plan scorer on the score tier; judge ${JUDGE_MODEL}`;
+  : `models ${Object.entries(PROD_UPSTREAM).map(([k, v]) => `${k} ${v}`).join(", ")} (prod tiers); no scorer; judge ${JUDGE_MODEL}`;
 export const runLine = (fake: boolean) => `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; ${modelsLine(fake)}; web search STUBBED (${searches.asked.length} searches answered with no results)`;
 export const spendLine = () => `spend $${spend.cost.toFixed(3)}: ${spend.calls} model/judge calls`;
 

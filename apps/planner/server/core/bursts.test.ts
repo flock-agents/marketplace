@@ -8,7 +8,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelCall, ModelRequest } from "../model";
-import { allPass, fakeModel, scorerItems } from "./fakeModel.fixture";
+import { fakeModel } from "./fakeModel.fixture";
 import { COULD_NOT_UPDATE } from "./cycle";
 import { BREAKS_SAY } from "./routes";
 
@@ -123,15 +123,15 @@ describe("get_plan: read only", () => {
 });
 
 describe("update_plan: only the meals named", () => {
-  it("the planner is given only the dated meals named, with the request in their words; scored once; other meals stay", async () => {
-    const model = fakeModel({ plan: [planned(["Rajma", "Rice"])], score: [allPass([])] });
+  it("the planner is given only the dated meals named, with the request in their words; planned once; other meals stay", async () => {
+    const model = fakeModel({ plan: [planned(["Rajma", "Rice"])] });
     const k = await home(model);
     const before = dishes(k);
     const done = await k.op("update_plan", { change: "rajma for Saturday dinner", meals: [{ date: SAT, meal: "Dinner" }] });
     expect(done.ok).toBe(true);
     expect(ids(model.calls.find((c) => c.purpose === "plan")!)).toEqual([`${SAT}|Dinner`]);
     expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain('What the family asked now, about the meals listed to plan: "rajma for Saturday dinner"');
-    expect(model.purposes()).toEqual(["plan", "score"]);
+    expect(model.purposes()).toEqual(["plan"]);
     expect(done.facts.changed).toMatchObject([{ day: "Saturday", meal: "Dinner", dishes: "Rajma, Rice" }]);
     expect(meal(k, "Dinner").dishes).toEqual(["Rajma", "Rice"]);
     expect(meal(k, "Lunch").dishes).toEqual(before.Lunch);
@@ -139,7 +139,7 @@ describe("update_plan: only the meals named", () => {
   });
 
   it("a hard rule saved earlier that a named meal breaks is never added to the change: only the named meals are planned", async () => {
-    const model = fakeModel({ plan: [planned(["Idli", "Sambar"])], score: [allPass([])] });
+    const model = fakeModel({ plan: [planned(["Idli", "Sambar"])] });
     const k = await home(model);
     await k.op("tell", { who: "family", what: "paneer", kind: "never" });
     await k.op("update_plan", { change: "idli for Saturday breakfast", meals: [{ date: SAT, meal: "Breakfast" }] });
@@ -149,24 +149,12 @@ describe("update_plan: only the meals named", () => {
 
   it("what the planner left out goes to the Butler as it wrote it", async () => {
     const plan = (req: ModelRequest) => ({ ...planned(["Phulka", "Paneer bhurji"])(req), left_out: [{ what: "pasta for Yash", why: "Saturday dinner is roti and sabzi for this family" }] });
-    const model = fakeModel({ plan: [plan], score: [allPass([])] });
+    const model = fakeModel({ plan: [plan] });
     const k = await home(model);
     const done = await k.op("update_plan", { change: "pasta for Yash on Saturday night", meals: [{ date: SAT, meal: "Dinner" }] });
     expect(done.ok).toBe(true);
     expect(done.facts.left_out).toEqual([{ what: "pasta for Yash", why: "Saturday dinner is roti and sabzi for this family" }]);
     expect(done.facts_say).toContain("`left_out` is what the planner could not fit and why");
-  });
-
-  it("a failing meal is revised once and the revise goes out unscored", async () => {
-    let n = 0;
-    const score = (req: ModelRequest) => ({ items: scorerItems(req).map(({ id, key }) => (n++ === 0 && key === `${SAT} Dinner`
-      ? { id, fail: true, why: "two mains", change: "one main", quality: 1 } : { id, fail: false, why: "fine", change: "", quality: 3 })) });
-    const model = fakeModel({ plan: [planned(["Rajma", "Paneer bhurji", "Rice"])], revise: [planned(["Rajma", "Rice"])], score: [score] });
-    const k = await home(model);
-    const done = await k.op("update_plan", { change: "rajma for Saturday dinner", meals: [{ date: SAT, meal: "Dinner" }] });
-    expect(done.ok).toBe(true);
-    expect(model.purposes().filter((p) => p !== "contents")).toEqual(["plan", "score", "revise"]);
-    expect(meal(k, "Dinner").dishes).toEqual(["Rajma", "Rice"]);
   });
 
   it("update_plan failing (model down) answers { ok: false, facts: { failed } } and changes nothing", async () => {
