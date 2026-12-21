@@ -48,6 +48,12 @@ describe("the options news carries each row's top picks, with prices", () => {
     const news = optionsNews(long, Object.fromEntries(long.map((r) => [r.id, [st("Hotel", 5000)]])) as any, { ...ctx, spans: {} })!;
     expect([(news.for_each_part as any[]).length, news.more_parts]).toEqual([12, 18]);
   });
+  it("a price stays in its seller's currency; an offer that names none is in the one the search asked for", () => {
+    const eur = (name: string, offers: object[]) => ({ ...st(name, 0), offers });
+    const options = { s: [eur("Hotel Danube", [{ site: "a", price_total: 260, currency: "EUR" }, { site: "b", price_total: 232, currency: "EUR" }]), eur("Hotel Prague", [{ site: "a", price_total: 400 }])] };
+    const [part] = optionsNews(rows, options as any, { ...ctx, currency: "USD" })!.for_each_part as any[];
+    expect(part.options.map((o: any) => o.price)).toEqual(["EUR 58 a night", "USD 100 a night"]);
+  });
   it("nothing landed: no news", () => {
     expect(optionsNews(rows, {}, ctx)).toBeNull();
   });

@@ -204,7 +204,8 @@ const finders = new WeakMap<object, Finder>();
 export const setFinder = (kit: object, f: Finder) => { finders.set(kit, f); };
 export const finderOf = (kit: object): Finder | undefined => finders.get(kit);
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+/** An amount in its own currency: "₹5,063", "EUR 58". */
+export const money = (n: number, currency = "INR") => (currency === "INR" ? `₹${Math.round(n).toLocaleString("en-IN")}` : `${currency} ${Math.round(n).toLocaleString("en")}`);
 const KIND_FITS: Record<string, string[]> = { hotel: ["hotel", "resort", "other"], vacation_rental: ["homestay", "airbnb", "other"] };
 const TYPE_WORDS: Record<string, string> = { hotel: "a hotel", vacation_rental: "a holiday rental" };
 const KIND_WORDS: Record<string, string> = { hotel: "a hotel", resort: "a resort", homestay: "a homestay", airbnb: "an Airbnb", other: "another kind of stay" };
@@ -217,13 +218,14 @@ const KIND_WORDS: Record<string, string> = { hotel: "a hotel", resort: "a resort
 export function missesOf(item: CandidateInput, brief: Record<string, any> | null, o: { nights: number; travellers: number }): string[] {
   const out: string[] = [];
   const price = item.offer?.price_total;
+  const said = (n: number) => money(n, item.offer?.currency);
   if (item.kind === "stay") {
     const max = brief?.stay_budget_per_night, min = brief?.stay_budget_min_per_night;
-    const range = min != null && max != null ? `${inr(min)}–${Math.round(max).toLocaleString("en-IN")}` : max != null ? inr(max) : min != null ? inr(min) : "";
+    const range = min != null && max != null ? `${said(min)}–${Math.round(max).toLocaleString("en-IN")}` : max != null ? said(max) : min != null ? said(min) : "";
     if (typeof price === "number" && o.nights > 0) {
       const night = price / o.nights;
-      if (max != null && night > max) out.push(`${inr(night)} a night, over your ${range}`);
-      else if (min != null && night < min) out.push(`${inr(night)} a night, under your ${range}`);
+      if (max != null && night > max) out.push(`${said(night)} a night, over your ${range}`);
+      else if (min != null && night < min) out.push(`${said(night)} a night, under your ${range}`);
     }
     const kinds: string[] = Array.isArray(brief?.stay_kinds) ? brief!.stay_kinds : [];
     if (kinds.length && item.property_type && !(KIND_FITS[item.property_type] ?? []).some((k) => kinds.includes(k)))
@@ -233,7 +235,7 @@ export function missesOf(item: CandidateInput, brief: Record<string, any> | null
     if (musts.includes("free_cancellation") && typeof terms === "string" && terms.trim() && !/\bfree\b/i.test(terms)) out.push("no free cancellation");
   } else {
     const max = brief?.flight_budget_per_person;
-    if (item.kind === "flight" && max != null && typeof price === "number" && o.travellers > 0 && price / o.travellers > max) out.push(`${inr(price / o.travellers)} per person, over your ${inr(max)}`);
+    if (item.kind === "flight" && max != null && typeof price === "number" && o.travellers > 0 && price / o.travellers > max) out.push(`${said(price / o.travellers)} per person, over your ${said(max)}`);
   }
   return out;
 }

@@ -112,12 +112,12 @@
       {
         "name": "ideas",
         "description": "Suggest things to do for one stop and day.",
-        "instructions": "Suggest a few things to do at stop_id on day between start and end (HH:MM), fitting what the family likes. Send them with suggest_activities, passing stop_id. One short line at most."
+        "instructions": "Suggest a few things to do at stop_id on day between start and end (HH:MM), fitting what the family likes. Send them with suggest_activities, passing stop_id."
       },
       {
         "name": "swap",
         "description": "Suggest something else in place of one planned activity.",
-        "instructions": "Suggest two or three other things to do in place of activity_id, at the same place and time of day. Send them with suggest_activities, passing stop_id when the payload has it and swap_for: activity_id (the app then keeps alternatives to an idea that is not on a day in the same list). One short line at most."
+        "instructions": "Suggest two or three other things to do in place of activity_id, at the same place and time of day. Send them with suggest_activities, passing stop_id when the payload has it and swap_for: activity_id (the app then keeps alternatives to an idea that is not on a day in the same list)."
       },
       {
         "name": "fit-in",
@@ -226,11 +226,19 @@
     {
       "id": "trip-watch",
       "name": "Watch flights and trains",
-      "description": "Every morning the app checks which flights leave in the next 3 days and which train tickets are still waitlisted, and each flight again about 3 hours before it leaves. Only when there are some does it ask the agent to look them up. It also tells the agent what the app found out itself: options for the trip, a finished search, a booking a mail changed. The agent tells you what is worth knowing.",
+      "description": "Every morning the app checks which flights leave in the next 3 days and which train tickets are still waitlisted, and each flight again about 3 hours before it leaves. Only when there are some does it ask the agent to look them up. The agent tells you what is worth knowing.",
       "trigger": { "type": "schedule", "cron": "0 7 * * *" },
       "executionMode": "app-relay",
       "handler": "trip-watch",
-      "prompt": "Trip Planner wakes you with checks, news, or both, below. checks are bookings to look up: for each one, find its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. What is new comes back in its changes. news is what the app found out itself. Both are facts for the people on the trip: whether to tell them, what and how is yours to decide, in your own words; names, dates, times and prices stay exactly as given. No changes and no news worth telling: reply exactly NOTHING_NEW."
+      "prompt": "Trip Planner wakes you with checks below, bookings to look up: for each one, find its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. What is new comes back in its changes, facts for the people on the trip: whether to tell them, what and how is yours to decide, in your own words; names, dates, times and prices stay exactly as given. No changes, or none worth telling: reply exactly NOTHING_NEW."
+    },
+    {
+      "id": "trip-news",
+      "name": "Trip news",
+      "description": "When the app finds something out itself, it tells the agent: options for the trip, a finished search, a booking a mail added, moved or cancelled. The agent tells you what is worth knowing. Every morning it hands over any that waited, for example while this was off.",
+      "trigger": { "type": "schedule", "cron": "10 7 * * *" },
+      "executionMode": "app-relay",
+      "handler": "trip-news"
     }
   ],
   "useCases": {

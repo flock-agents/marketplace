@@ -89,15 +89,15 @@ describe("the trip-watch routine", () => {
     expect(calls[0][1].checks.map((c: any) => c.number).sort()).toEqual(["12677", "6E 2"]);
   });
 
-  it("the routine's prompt takes checks and news as facts, and leaves the telling to the agent (owner 2026-12-21)", () => {
+  it("the routine's prompt takes what is new as facts, and leaves the telling to the agent (owner 2026-12-21)", () => {
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
     const routine = manifest.routines.find((r: any) => r.id === "trip-watch");
     expect(routine).toMatchObject({ handler: "trip-watch", executionMode: "app-relay", trigger: { type: "schedule", cron: "0 7 * * *" } });
-    for (const t of ["checks are bookings to look up", "call record_status once", "news is what the app found out itself", "whether to tell them, what and how is yours to decide", "names, dates, times and prices stay exactly as given", "reply exactly NOTHING_NEW"])
+    for (const t of ["checks below, bookings to look up", "call record_status once", "whether to tell them, what and how is yours to decide", "names, dates, times and prices stay exactly as given", "reply exactly NOTHING_NEW"])
       expect(routine.prompt, t).toContain(t);
     expect(manifest.chat).toEqual({ placement: "side" });   // the app posts nothing itself
     const texts = [routine.prompt, manifest.agentInterface.instructions, ...manifest.agentInterface.operations.map((o: any) => o.description), ...manifest.agentInterface.intents.map((i: any) => i.instructions), readFileSync(join(import.meta.dir, "agent-guide.md"), "utf8")];
-    for (const t of texts) expect(t).not.toMatch(/word for word|say line|said line/);
+    for (const t of texts) expect(t).not.toMatch(/word for word|say line|said line|one short line/i);
     expect(manifest.agentInterface.intents.map((i: any) => i.name)).not.toContain("tell-person");
   });
 });
@@ -311,9 +311,11 @@ describe("the soon look: one job per flight, 3 hours before it leaves", () => {
     expect(keys()).toHaveLength(2);
   });
 
-  it("the manifest no longer declares trip-watch-soon: trip-watch is the only routine", () => {
+  it("the manifest no longer declares trip-watch-soon; the app's own news has a routine of its own", () => {
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
-    expect(manifest.routines.map((r: any) => r.id)).toEqual(["trip-watch"]);
+    expect(manifest.routines.map((r: any) => r.id)).toEqual(["trip-watch", "trip-news"]);
+    expect(manifest.routines[1]).toMatchObject({ handler: "trip-news", executionMode: "app-relay", trigger: { type: "schedule", cron: "10 7 * * *" } });
+    expect(manifest.routines[0].description + manifest.routines[0].prompt).not.toContain("news");
   });
 });
 
@@ -362,10 +364,19 @@ describe("record_status", () => {
     const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T12:00", arrive_at: "2026-12-10T13:30" }, "a1", NOW);
     expect(r).toEqual({ ok: true, changed: true, about: { journey: "6E 2", from: "BLR", to: "COK", date: "2026-12-10" }, changes: [{ what: "time", leaves: "2026-12-10 12:00", was: "2026-12-10 09:00", arrives: "2026-12-10 13:30", late_for_check_in: { stay: "Tea Valley Resort", check_in: "12:00" } }] });
   });
+  it("late for check-in by the delay alone says it is worked out", async () => {
+    const { kit, post, stopOf } = await boot();
+    await post(flight("6E 2", "A2", "2026-12-10T09:00", "2026-12-10T10:30"));
+    await post({ kind: "stay", provider: "Booking.com", ref: "S1", travellers: ["Shiva"], source: "chat", stay: { name: "Tea Valley Resort", address: "Munnar", check_in: "2026-12-10", check_out: "2026-12-12", check_in_time: "12:00" } });
+    const r: any = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T12:00" }, "a1", NOW);
+    expect(r.changes).toEqual([{ what: "time", leaves: "2026-12-10 12:00", was: "2026-12-10 09:00", late_for_check_in: { stay: "Tea Valley Resort", check_in: "12:00", if_the_flight_takes_as_long: true } }]);
+  });
   it("a departure change without an arrival moves the arrival by as much", async () => {
     const { kit, post, stopOf } = await boot();
     await post(flight("6E 2", "A2", "2026-12-10T22:00", "2026-12-10T23:30"));
-    recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T23:15" }, "a1", NOW);
+    const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T23:15" }, "a1", NOW);
+    expect(r).toMatchObject({ changes: [{ what: "time", leaves: "2026-12-10 23:15", was: "2026-12-10 22:00" }] });
+    expect(JSON.stringify(r)).not.toContain("arrives");   // the new arrival is the app's estimate, never handed over as reported
     expect(stopOf("6E 2")).toMatchObject({ day: "2026-12-10", time: "23:15", end_day: "2026-12-11", end_time: "00:45" });
   });
   it("a seat status written another way is not a change", async () => {
@@ -380,7 +391,7 @@ describe("record_status", () => {
     await post(flight("6E 2", "A2", "2026-12-10T09:00", "2026-12-10T10:30"));
     await post({ kind: "stay", provider: "Booking.com", ref: "S1", travellers: ["Shiva"], source: "chat", stay: { name: "Tea Valley Resort", address: "Munnar", check_in: "2026-12-10", check_out: "2026-12-12", check_in_time: "10:00" } });
     const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T12:00" }, "a1", NOW);
-    expect(r).toEqual({ ok: true, changed: true, about: { journey: "6E 2", from: "BLR", to: "COK", date: "2026-12-10" }, changes: [{ what: "time", leaves: "2026-12-10 12:00", was: "2026-12-10 09:00", arrives: "2026-12-10 13:30" }] });
+    expect(r).toEqual({ ok: true, changed: true, about: { journey: "6E 2", from: "BLR", to: "COK", date: "2026-12-10" }, changes: [{ what: "time", leaves: "2026-12-10 12:00", was: "2026-12-10 09:00" }] });
   });
   it("a gate beside a time change comes with it, once", async () => {
     const { kit, post, stopOf } = await boot();

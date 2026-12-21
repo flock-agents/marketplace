@@ -1,4 +1,4 @@
-// News for the family (news.ts): what the app worked out itself reaches the agent as facts, in a wake of the trip-watch
+// News for the family (news.ts): what the app worked out itself reaches the agent as facts, in a wake of the trip-news
 // routine. The app words nothing and posts nothing itself (owner 2026-12-21).
 import { describe, it, expect } from "bun:test";
 import { mkdtempSync } from "fs";
@@ -10,10 +10,10 @@ import { ROUTINE_NOT_STARTED_CODE, ROUTINE_OFF_CODE } from "@flock/app-sdk";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
-import { newsDesk, NEWS_MESSAGE } from "./news";
+import { newsDesk, NEWS_MESSAGE, WAKE_DATA_MAX } from "./news";
 
 type Answer = { ok: boolean; reason?: string; code?: string };
-const AT = "2026-12-20T10:00:00.000Z";
+const AT = "2026-12-20T10:00:00.000Z", LOCAL = "2026-12-20 15:30";   // the trip's zone is India's unless set
 const boot = async (answer: () => Answer | Promise<Answer> = () => ({ ok: true })) => {
   const kit = await mountKit({ hono: new Hono(), env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-news-")), apiUrl: null, token: null, agent: null } },
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
@@ -25,10 +25,10 @@ const cancelled = { kind: "booking" as const, what: "cancelled", booking: "train
 const found = { kind: "search_done" as const, place: "Munnar", stays_found: 5, travel_options_found: 0 };
 
 describe("news for the family", () => {
-  it("wakes the agent once through trip-watch with all of one call's news as facts, and keeps nothing", async () => {
+  it("wakes the agent once through trip-news with all of one call's news as facts, and keeps nothing", async () => {
     const t = await boot();
     await t.desk.tell(cancelled, found);
-    expect(t.wakes).toEqual([{ routine: "trip-watch", message: NEWS_MESSAGE, data: { news: [{ at: AT, ...cancelled }, { at: AT, ...found }] } }]);
+    expect(t.wakes).toEqual([{ routine: "trip-news", message: NEWS_MESSAGE, data: { news: [{ at: LOCAL, ...cancelled }, { at: LOCAL, ...found }] } }]);
     await t.desk.flush();
     expect(t.wakes).toHaveLength(1);
     expect(t.waiting()).toBe(0);
@@ -49,9 +49,33 @@ describe("news for the family", () => {
     expect(t.wakes.at(-1)!.data.news.map((n: any) => n.kind)).toEqual(["booking", "search_done"]);
     expect(t.waiting()).toBe(0);
   });
-  it("the routine turned off by the owner: the news is dropped, not saved up", async () => {
-    const t = await boot(() => ({ ok: false, code: ROUTINE_OFF_CODE, reason: "off" }));
+  it("the routine off or paused: the news is kept, and handed over once it is on again", async () => {
+    let off = true;
+    const t = await boot(() => (off ? { ok: false, code: ROUTINE_OFF_CODE, reason: "off" } : { ok: true }));
     await t.desk.tell(cancelled);
+    expect(t.waiting()).toBe(1);
+    off = false;
+    await t.desk.flush();   // the daily run
+    expect(t.wakes.at(-1)!.data.news).toEqual([{ at: LOCAL, ...cancelled }]);
+    expect(t.waiting()).toBe(0);
+  });
+  it("more news than one wake holds goes oldest first, the rest in the next: it never blocks itself", async () => {
+    let up = false;
+    const t = await boot(() => ({ ok: up }));
+    const long = (i: number) => ({ kind: "search_done" as const, place: `${i}`, notes: "x".repeat(8000) });
+    await t.desk.tell(...[0, 1, 2, 3, 4].map(long));
+    expect(t.waiting()).toBe(5);
+    up = true;
+    t.wakes.length = 0;
+    await t.desk.flush();
+    expect(t.wakes.map((w) => w.data.news.map((n: any) => n.place))).toEqual([["0", "1"], ["2", "3"], ["4"]]);
+    for (const w of t.wakes) expect(JSON.stringify(w.data, null, 2).length).toBeLessThanOrEqual(WAKE_DATA_MAX);
+    expect(t.waiting()).toBe(0);
+  });
+  it("one piece larger than a wake is left out and does not hold up the rest", async () => {
+    const t = await boot();
+    await t.desk.tell({ kind: "options", notes: "x".repeat(WAKE_DATA_MAX) }, cancelled);
+    expect(t.wakes.map((w) => w.data.news)).toEqual([[{ at: LOCAL, ...cancelled }]]);
     expect(t.waiting()).toBe(0);
   });
   it("news told while a wake is under way goes in the next one, never twice", async () => {

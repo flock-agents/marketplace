@@ -16,8 +16,9 @@ export const WATCH_MESSAGE = "Bookings to check are below.";
 type BookingRow = typeof bookings.$inferSelect;
 export type Due = { booking_id: string; stop_id: string; number: string; from: string; to: string; depart_at: string; provider: string; ref: string; seat_status?: string };
 export type StatusInput = { stop_id: string; status: (typeof CHECK_STATUSES)[number]; depart_at?: string; arrive_at?: string; gate?: string; seat_status?: string };
-/** What a check changed, as facts. `about`: which journey. Times are local, "YYYY-MM-DD HH:MM". */
-export type Change = { what: "cancelled" } | { what: "time"; leaves: string; was: string; arrives?: string; late_for_check_in?: { stay: string; check_in: string } }
+/** What a check changed, as facts. `about`: which journey. `arrives` only as the look-up reported it; with none reported,
+ *  `late_for_check_in` is worked out from the delay and says so. Times are local, "YYYY-MM-DD HH:MM". */
+export type Change = { what: "cancelled" } | { what: "time"; leaves: string; was: string; arrives?: string; late_for_check_in?: { stay: string; check_in: string; if_the_flight_takes_as_long?: true } }
   | { what: "seat"; now: string; was: string | null } | { what: "gate"; gate: string };
 export type StatusResult = { ok: true; changed: boolean; about?: { journey: string; from: string | null; to: string | null; date: string }; changes?: Change[] } | { ok: false; say: string };
 
@@ -166,7 +167,7 @@ export function recordStatus(kit: Kit, input: unknown, by: string, now: string =
     const oldArrive = stop.end_time ? `${stop.end_day ?? stop.day}T${stop.end_time}` : null;
     const newArrive = p.arrive_at ?? (oldArrive ? fromMinutes(minutes(oldArrive) + minutes(p.depart_at) - minutes(oldDepart)) : null);
     if (newArrive) Object.assign(patch, { end_day: newArrive.slice(0, 10), end_time: hhmm(newArrive) });
-    const change: Change = { what: "time", leaves: spaced(p.depart_at), was: spaced(oldDepart), ...(newArrive && { arrives: spaced(newArrive) }) };
+    const change: Change = { what: "time", leaves: spaced(p.depart_at), was: spaced(oldDepart), ...(p.arrive_at && { arrives: spaced(p.arrive_at) }) };
     if (stop.kind === "flight" && oldArrive && newArrive) {
       // Only a delay that makes them late: the old arrival was in time for check-in, the new one is not.
       const stay = db.select().from(stops).where(eq(stops.kind, "stay")).all().find((s) => {
@@ -174,7 +175,7 @@ export function recordStatus(kit: Kit, input: unknown, by: string, now: string =
         const checkIn = `${s.day}T${s.time}`;
         return oldArrive <= checkIn && newArrive > checkIn;
       });
-      if (stay) change.late_for_check_in = { stay: stay.title, check_in: stay.time! };
+      if (stay) change.late_for_check_in = { stay: stay.title, check_in: stay.time!, ...(!p.arrive_at && { if_the_flight_takes_as_long: true }) };
     }
     changes.push(change);
   }

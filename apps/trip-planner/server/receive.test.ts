@@ -238,6 +238,19 @@ describe("fix round 1: stays (I1, I2)", () => {
   });
 });
 
+describe("a booking a mail moved off the route", () => {
+  it("is news like any other move, and says it no longer fits the route", async () => {
+    const t = await varkala();
+    await t.ops.add_booking(stayBooking(), t.butler);
+    await t.settled();
+    const moved = { ref: "<m7@paddle>#2026-12-26", match: ["<m7@paddle>", "PCV9K2"], kind: "event", title: "PADDLE CULT check-in", location: "Varkala", date: "2027-01-05", changed_at: "2026-11-28T10:00:00+05:30" };
+    expect((await t.push([moved])).taken).toEqual([moved.ref]);
+    await t.settled();
+    expect((await t.route()).rows.find((x) => x.id === t.stay.id)!.status).toBe("clash");
+    expect(t.told()).toEqual([{ kind: "booking", what: "moved", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", was: { check_in: "2026-12-26", check_out: "2026-12-29" }, now: { check_in: "2027-01-05", check_out: "2027-01-08" }, no_longer_fits_the_route: true }]);
+  });
+});
+
 describe("fix round 1: changes that apply to nothing, round trips, the cancel line, journeys (I3, I4, I5)", () => {
   it("I3: an item of ours on no day of the booking is ignored, with nothing changed", async () => {
     const t = await varkala();

@@ -10,7 +10,7 @@ import { countriesSoon, tripNameRoutes, tripTitleOf, nameParts, renameForChange 
 import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
 import { airportByName, nearestAirport } from "../search/iata";
 import { heldSpan, heldText, settleHeld, holdsBooking, nothingToBook } from "./held";
-import { gatherLikes, searchRow, pickOptions, findKeyOf, missesOf, missDistance, MISS, thingsToDo, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
+import { gatherLikes, searchRow, pickOptions, findKeyOf, missesOf, missDistance, money, MISS, thingsToDo, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
 import type { News, TellNews } from "../news";
 import { setupStatus } from "../setup/status";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
@@ -206,9 +206,8 @@ const NEWS_ROWS = 12;
  * first picks in the app's order with their price (a night for stays, a person for travel) and a train's best seats per class
  * (owner 2026-11-30), held to what was asked (a): a pick that misses says how. Null when nothing shows.
  */
-export function optionsNews(rows: RouteRow[], options: Record<string, { kind: string; name?: string | null; stale: boolean; trip: any; offers?: { price_total: number }[]; misses?: string[] }[]>,
-  ctx: { travellers: number; spans: Record<string, { from: string; to: string; nights: number }>; now: Date; modes?: string[] }): News | null {
-  const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+export function optionsNews(rows: RouteRow[], options: Record<string, { kind: string; name?: string | null; stale: boolean; trip: any; offers?: { price_total: number; currency?: string }[]; misses?: string[] }[]>,
+  ctx: { travellers: number; spans: Record<string, { from: string; to: string; nights: number }>; now: Date; modes?: string[]; currency?: string }): News | null {
   const between = (i: number) => `${rows[i - 1]?.place ?? "?"} → ${rows[i + 1]?.place ?? "?"}`;
   const found: Record<string, unknown>[] = [];
   rows.forEach((r, i) => {
@@ -218,8 +217,9 @@ export function optionsNews(rows: RouteRow[], options: Record<string, { kind: st
     const span = ctx.spans[r.id];
     const pick = (o: (typeof list)[number]) => {
       const dep = String(o.trip?.depart_at ?? "");
-      const total = Math.min(...(o.offers ?? []).map((x) => x.price_total).filter((x) => typeof x === "number"));
-      const price = !Number.isFinite(total) ? null : r.type === "stop" ? `${inr(total / Math.max(1, span?.nights ?? 1))} a night` : `${inr(total / Math.max(1, ctx.travellers))} per person`;
+      const best = (o.offers ?? []).filter((x) => typeof x.price_total === "number").sort((x, y) => x.price_total - y.price_total)[0];
+      const each = (over: number) => money(best!.price_total / Math.max(1, over), best!.currency ?? ctx.currency);
+      const price = !best ? null : r.type === "stop" ? `${each(span?.nights ?? 1)} a night` : `${each(ctx.travellers)} per person`;
       return { name: o.name ?? "Option", ...(dep && { leaves: dep.replace("T", " ") }), ...(price && { price }), ...(o.misses?.length && { misses_what_they_asked: o.misses }),
         ...(o.kind === "train" && { seats: seatWords(o.trip?.availability as ClassAvailability[] | undefined, ctx.now) }) };
     };
@@ -420,7 +420,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (rows.some((r) => (r.type === "leg" || r.type === "stop") && r.status === "searching")) return;
     const b = readBrief(kit) as Record<string, any> | null;
     const travellers = Math.max(1, (b?.adults ?? 1) + (Array.isArray(b?.children_ages) ? b!.children_ages.length : 0));
-    const news = optionsNews(rows, rowOptions(kit, rows), { travellers, spans: spansNow(rows), now: now(), modes: Array.isArray(b?.travel_modes) ? b!.travel_modes : [] });
+    const news = optionsNews(rows, rowOptions(kit, rows), { travellers, spans: spansNow(rows), now: now(), modes: Array.isArray(b?.travel_modes) ? b!.travel_modes : [], currency: currency() });
     if (!news) return;
     recordAsk(kit, SETUP_FIND, { ...f, said: true }, now());
     await deps.tell?.(news);

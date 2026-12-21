@@ -257,10 +257,8 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     await pushAfterChange(kit, deps.push);
     if (finder && before) await finder.refindMoved(before, BY);
     if (!moved) return { applied: true, news: null };
-    // Never news for a row the change left in clash: that is the route's to sort out, not news.
     const row = (kit.db.select().from(route_rows).where(eq(route_rows.booking_id, b.id)).all() as any[])[0];
-    if (row?.status === "clash") { console.warn(`[receive] ${b.provider} ${b.ref}: the change leaves its row in clash`); return { applied: true, news: null }; }
-    return { applied: true, news: { kind: "booking", what: "moved", booking: described(b, s), was: datesOf(s), now: datesOf(now) } };
+    return { applied: true, news: { kind: "booking", what: "moved", booking: described(b, s), was: datesOf(s), now: datesOf(now), ...(row?.status === "clash" && { no_longer_fits_the_route: true }) } };
   };
 
   /** A new item that fits the route: the one leg or stay it books, by its dates and the places its text names; else null.

@@ -5,7 +5,7 @@ import { createGeocoder } from "./geo";
 import { agentOps } from "./agentOps";
 import { mountRoutes, resolveInBackground } from "./routes";
 import { WATCH_ROUTINE, watchRoutine } from "./watch";
-import { newsDesk } from "./news";
+import { NEWS_ROUTINE, newsDesk } from "./news";
 import { SOON_JOB, soonWatch } from "./watch-soon";
 import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
@@ -57,7 +57,7 @@ mountRoutes(flock.hono, kit, geo, push, {
 });
 resolveInBackground(kit, geo); // pins any stop still without coordinates; the sample trip is already exact, so this does nothing there
 
-// News for the family goes to the agent as facts, through the trip-watch routine: its reply is posted in the trip's own chat.
+// News for the family goes to the agent as facts, through the trip-news routine: its reply is posted in the trip's own chat.
 const news = newsDesk(kit, (id, message, data) => flock.platform.routines!.wake(id, message, data));
 // Search: stays, travel and things to do. The agent runs Flock's search tool and sends the options with add_candidates.
 const searchDeps: SearchDeps = {
@@ -118,7 +118,7 @@ const inCore = () => prepInCore(events);
 const soon = soonWatch({ kit, jobs: flock.platform.jobs, store: routineStateStore(kit.ctx.dataDir, "trip-watch-switch"), api: apiPath, inCore, holdBusy: flock.holdBusy });
 soon.followChanges();
 const watch = watchRoutine(kit, apiPath, undefined, inCore);
-flock.setRoutines({ [WATCH_ROUTINE]: async (ctx) => { await soon.watchRan(); await news.flush(); await watch(ctx); } });
+flock.setRoutines({ [WATCH_ROUTINE]: async (ctx) => { await soon.watchRan(); await watch(ctx); }, [NEWS_ROUTINE]: () => news.flush() });
 // A search run's deadline job finishes the run if its last batch never came; each flight's soon job looks it up.
 flock.setJobs({ [RUN_DEADLINE_JOB]: () => finishDueRuns(kit, searchDeps), [SOON_JOB]: (ctx, item) => soon.look(ctx, item) });
 flock.listen();
