@@ -7,7 +7,7 @@
   },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "4.4.3-beta.2",
+  "version": "4.4.3-beta.3",
   "customizable": false,
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
@@ -194,7 +194,7 @@
       },
       {
         "name": "status",
-        "description": "The calendar's setup: this turn's instruction. { person?: who you are talking to }. Answers { done, focus, waiting? }: focus says what to ask now, word for word, and how to save the reply; follow it. done: true, the setup is finished. waiting: true, everything is asked and the setup waits only for the Flock Assistant's report on the school app."
+        "description": "The calendar's setup: this turn's instruction. { person?: who you are talking to }. Answers { done, focus, waiting? }: focus says what to find out (and why) or tell them now, and how to save the reply; the words are yours. done: true, the setup is finished. waiting: true, everything is asked and the setup waits only for the Flock Assistant's report on the school app."
       },
       {
         "name": "school_updates",

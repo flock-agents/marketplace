@@ -98,7 +98,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "setup_answered"] });
     for (const op of manifest.agentInterface.setup.joiner.tools) expect(operations.map((o) => o.name), op).toContain(op);
     expect(manifest.agentInterface.setup).toMatchObject({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
-    expect(manifest.version).toBe("4.4.3-beta.2");
+    expect(manifest.version).toBe("4.4.3-beta.3");
     // Not customizable (soft-and-hard app updates, 2026-12-16): every copy runs this code.
     expect(manifest.customizable).toBe(false);
     expect(manifest.minFlockVersion).toBe("0.34.0");
@@ -118,7 +118,7 @@ describe("the agent's interface", () => {
     const g = guide.replace(/\s+/g, " ");
     expect(manifest.chat).toEqual({ placement: "side" });   // no chat.say
     expect(instructions).toContain("with the facts: tell each one, in your own words");
-    for (const t of [instructions, g, FIELDS_SECTION, desc("trip_offers"), desc("trip_offer_answer"), desc("trip_offer_events")]) expect(t).not.toMatch(/word for word|as it is to/);
+    for (const t of [instructions, g, FIELDS_SECTION, ...manifest.agentInterface.operations.map((o: { description: string }) => o.description)]) expect(t).not.toMatch(/word for word|as it is to/);
     expect(g).toContain("Tell every one of them: a reminder is never yours to leave out. The words are yours; names, dates, times and places stay as given.");
     expect(manifest.routines[0].description).toContain("Every reminder is told; the agent words it.");
     expect(manifest.routines[0].description).not.toContain("leaves out");

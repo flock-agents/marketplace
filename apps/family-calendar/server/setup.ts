@@ -1,14 +1,14 @@
 // The calendar's setup for Flock's Butler (agentInterface.setup; owner 2026-11-30): the `status` operation answers
 // { done, focus }, the turn's instruction in plain text, one question at a time:
-//   0. their email, offered first (owner 2026-12-06): "Connect your email and I'll only send family updates to the group…";
-//      a yes is Flock's connect_email (their Personal Assistant, privately), a no or later is setup_answered email skipped
-//      with one line that they can say "connect my email" any time. Connected already (connect_email says so): one line, on.
+//   0. their email, offered first (owner 2026-12-06), with the promise the yes is given on (EMAIL_PROMISE);
+//      a yes is Flock's connect_email (their Personal Assistant, privately), a no or later is setup_answered email skipped,
+//      left for later. Connected already (connect_email says so): on to the next.
 //      Never asked again later: not for the school, not for the activities;
 //   1. how the school sends updates (a WhatsApp group or a school app; several allowed; email still saved when said, with
 //      nothing more to ask): school_updates;
 //   2. a school app named: its web address (asked here, so the plan asks nothing), then, once, what time it is read each day (4 pm unless they say), then handed to the Flock Assistant the usual way (delegate to flock-helper), with the brief of Flock's
 //      own "Kids' school" job: its plan builds the skill that reads the site and one routine a day at that time on the calendar's
-//      agent, which also posts one short summary of what is new in the family group (NOTHING_NEW when nothing is), and sends
+//      agent, which also tells the family group what is worth knowing of the new things (NOTHING_NEW when nothing is), and sends
 //      the site's sign-in link as soon as it needs it. The routine writes through import_events under one source and the
 //      site's own refs, so a re-read updates. The hand-off is a job like any other (owner 2026-12-18): the Butler marks nothing
 //      done for it; the setup goes on with its other questions, and only the Flock Assistant's own report (school_portal_result,
@@ -16,19 +16,21 @@
 //      left out by the family. The person is told that once. With everything else asked and no report yet, the setup says
 //      the calendar is ready and the school app is not connected yet, then waits (status `waiting`) without being done;
 //   3. the rest of the school's login, right away: the school's WhatsApp groups (whatsapp_for school, both, or unsaid):
-//      "Shall I connect your WhatsApp now, so I can read the … groups?", a yes is the existing connect (whatsapp_groups
+//      a yes is the existing connect (whatsapp_groups
 //      connect, through their Personal Assistant), then a wait until the chats are shared. One sign-in at a time;
 //   4. classes and activities outside school, whose, the day and the time: add_events, weekly, nudged an hour before;
 //   5. the activities' login, only when they named some: how the classes send updates (asked only when not already known
 //      from whatsapp_for), then WhatsApp (activity groups) when not already asked; an app is kept as their words.
 // A Home part-way through on the order before 3.6.2 (school updates answered, email never offered) keeps that order: its
-// "Shall I connect your Gmail now?" comes only where email was named and the email step was never answered.
+// Gmail question comes only where email was named and the email step was never answered.
 // The kids' names and ages come from the household facts (the sign-up page): never asked. Kept in fc_meta "setup".
 // Only a home with a child (owner 2026-12-19): steps 1 to 5 are asked only when the household facts have a child (hasChild,
-// the same test as Flock's householdHasChildren). A home with none, or none known, is only the email: its own question
-// (EMAIL_ONLY_QUESTION), and the setup is done once it is answered or left. A setup already on the school's questions
+// the same test as Flock's householdHasChildren). A home with none, or none known, is only the email (EMAIL_ONLY_PROMISE),
+// and the setup is done once it is answered or left. A setup already on the school's questions
 // (school_updates saved, or a school app job) carries on with them whatever the facts say, so a later "add my kid's
 // school" while it is open still works. A joiner in such a home is asked only their email.
+// Every step hands over facts, never a ready message (owner 2026-12-21): what the setup needs to know and why; the agent
+// asks and tells in its own words. Only the promise a consent is given on is said exactly. What was asked is kept by item (setup_answered), never by the text that was sent.
 import { getMeta, setMeta, type Cal, type OpError } from "./calendar";
 
 export const CHANNELS = ["whatsapp", "app", "email"] as const;
@@ -50,15 +52,23 @@ type SchoolResult = (typeof SCHOOL_RESULTS)[number];
  *  Flock from the proven caller, never by the agent). */
 export const FLOCK_ASSISTANT_ID = "flock-helper";
 
-export const HOW_QUESTION = "How does the school send updates: a WhatsApp group or a school app?";
+/** One question's instruction: what the setup needs to know and why, for the agent to ask in its own words. */
+export const ask = (need: string, of = "") => `Ask ${of ? `${of} ` : ""}now, in your own words, this one thing: ${need}`;
+/** Left for later: whether to add that they can come back to it is the agent's call. */
+const leftForLater = (what: string) => `(they can ask you to connect ${what} whenever they like; mention it only if it helps)`;
+
+export const HOW_NEED = "how the school sends updates, a WhatsApp group or a school app (several are fine), so its dates and homework reach the calendar.";
+/** The promise a yes is given on, the one text that is exact: the consent is to these words. The question around it is the
+ *  agent's. Only where the family was promised something; the household's own WhatsApp and Gmail questions carry none. */
+const promise = (text: string) => `Say this promise with it, word for word: "${text}" The rest of the question is yours to word.`;
 /** The first question (owner 2026-12-06): email offered up front, with its one promise, only family updates go to the group. */
-export const EMAIL_QUESTION = "Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared. Shall I connect it?";
+export const EMAIL_PROMISE = "I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared.";
 /** The one question for a home with no child (owner 2026-12-19): their email, for reminders and important updates. */
-export const EMAIL_ONLY_QUESTION = "Connect your email and I'll pull reminders and important updates from it into the family calendar. Nothing else from your mail is shared. Shall I connect it?";
-export const CHECK_TIME_QUESTION = "What time should I check the school app every day? I'd suggest 4 pm.";
+export const EMAIL_ONLY_PROMISE = "I'll pull reminders and important updates from it into the family calendar. Nothing else from your mail is shared.";
+export const CHECK_TIME_NEED = "what time the school app should be read every day; you suggest 4 pm, after school.";
 export const DEFAULT_CHECK_TIME = "16:00";
 /** The school app's address, asked by the setup itself so the plan has nothing to ask (owner, live run 6: two open questions). */
-export const ADDRESS_QUESTION = "What's the web address you sign in to for the school app? The page you sign in on.";
+export const ADDRESS_NEED = "the web address of the page they sign in on for the school app, so it can be read for them.";
 
 /** School apps by the main word of their address, as they write their own name. */
 const KNOWN_APPS: Record<string, string> = { myclassboard: "MyClassBoard", entab: "Entab", teachmint: "Teachmint", fedena: "Fedena", edunext: "Edunext", schoolpad: "SchoolPad" };
@@ -83,15 +93,16 @@ export function spokenTime(t: string): string {
 }
 const cronAt = (t: string) => { const [h, m] = t.split(":").map(Number); return `${m} ${h} * * *`; };
 
-export const ACTIVITIES_QUESTION = "Any classes or activities outside school, like swimming or music? Tell me whose, the day and the time.";
+export const ACTIVITIES_NEED = "whether there are classes or activities outside school (swimming or music, say): whose, the day and the time of each, so they are on the calendar.";
 /** How the activities they named send updates, asked once they named some and only when not already known. */
-export const ACTIVITIES_UPDATES_QUESTION = "How do the classes send you updates: a WhatsApp group, an app or email?";
+export const ACTIVITIES_UPDATES_NEED = "how those classes send them updates (a WhatsApp group, an app or email), so a changed class reaches the calendar.";
 
-/** "Shall I connect your WhatsApp now, so I can read the … groups?", by what they said the groups are for; never assumed. */
-const GROUPS: Record<WhatsAppFor | "unsaid", string> = { school: "the school groups", activities: "the activity groups", both: "the school and activity groups", unsaid: "the groups you share with the family" };
-export const whatsappQuestion = (f?: WhatsAppFor) => `Shall I connect your WhatsApp now, so I can read ${GROUPS[f ?? "unsaid"]}?`;
+/** Which groups WhatsApp would be read for, by what they said the groups are for; never assumed. */
+const GROUPS: Record<WhatsAppFor | "unsaid", string> = { school: "the school groups", activities: "the activity groups", both: "the school and activity groups", unsaid: "the groups they share with the family" };
+export const whatsappNeed = (f?: WhatsAppFor) => `whether to connect their WhatsApp now, so you can read ${GROUPS[f ?? "unsaid"]}.`;
+export const EMAIL_NEED = "whether to connect their email.";
 /** The question before 3.6.2, kept only for a Home part-way through on that order. */
-export const GMAIL_QUESTION = "Shall I connect your Gmail now?";
+export const GMAIL_NEED = "whether to connect their Gmail now.";
 
 /** The school app job handed to the Flock Assistant: running from the hand-off until its report (owner 2026-12-18). */
 type SchoolJob = { state: "running" | SchoolResult; at: number; proof?: string; routine_id?: string; why?: string };
@@ -146,14 +157,14 @@ const jobRunning = (s: State) => jobOf(s)?.state === "running";
 /** A result the person has not been told yet. */
 const resultUntold = (s: State) => { const j = jobOf(s); return !!j && j.state !== "running" && !s.answered.school_result; };
 
-/** What the person is told when the Flock Assistant reports (owner 2026-12-18): plain words, once. */
-export function schoolResultLine(app: string, job: Pick<SchoolJob, "state">, at?: string): string {
-  if (job.state === "connected") return `${app} is connected: I'll check it every day at ${spokenTime(at ?? DEFAULT_CHECK_TIME)} and put anything new on the calendar.`;
-  if (job.state === "failed") return `I couldn't connect ${app}, so its updates won't come to the calendar.`;
-  return `${app} is left out, as you said: its updates won't come to the calendar.`;
+/** What there is to tell when the Flock Assistant reports (owner 2026-12-18): the facts, told once in the agent's own words. */
+export function schoolResultFacts(app: string, job: Pick<SchoolJob, "state" | "why">, at?: string): string {
+  if (job.state === "connected") return `${app} is connected; it is read every day at ${spokenTime(at ?? DEFAULT_CHECK_TIME)} and anything new goes on the calendar.`;
+  if (job.state === "failed") return `${app} could not be connected, so its updates will not come to the calendar.${job.why ? ` The reason reported to you (put it plainly, or leave it out when it is only technical): ${job.why}` : ""}`;
+  return `${app} is left out, as they asked, so its updates will not come to the calendar.`;
 }
-/** The closing while the school app job has no result yet (owner 2026-12-18): the calendar is ready, the school app is not. */
-export const waitingClosing = (app: string) => `Your family calendar is ready. ${app} isn't connected yet: I'll tell you here as soon as it is.`;
+/** Where things stand while the school app job has no result yet (owner 2026-12-18): the calendar is ready, the school app is not. */
+export const waitingFacts = (app: string) => `the family calendar is ready; ${app} is not connected yet, and you will hear here how it went. Never say everything is set up.`;
 
 /** The source a school app's items come under: one per app, by its name, so a changed address never doubles them. */
 export const schoolSource = (app: string) => `school-app:${app.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}`;
@@ -180,7 +191,7 @@ export function schoolAppBrief(s: State, kids: string[], appId = "family-calenda
     `Each item: ref = the item's own id on the site (else its date and title), so a re-read updates it instead of adding it again; an item that corrects, moves or calls off an earlier one keeps that earlier item's ref (cancelled: true when called off); who = the kid's name; notes = what it says, in its words.`,
     `Homework: kind "deadline", date = the day it is due, todos: [{ title, due }]. A fee due: kind "deadline". A circular, an announcement or a school event: an event on its day, with its time when given, and notes.`,
     `Nothing without a date, nothing already past.`,
-    `After writing, its reply is one short message for the family, plain lines the WhatsApp way: first, anything due or happening tomorrow; then what's new from school (announcements, circulars), then the homework with the day each is due, with what the files said (today's diary, the dates in a monthly log). Nothing new: it replies exactly NOTHING_NEW, and nothing is posted. The calendar's own reminders and briefs do the rest.`,
+    `After writing, its reply is what the family sees, so the agent decides what in it is worth telling them and how: what is due or happening tomorrow, what is new from school, homework with the day each is due, what the files said (today's diary, the dates in a monthly log). Names, dates, times and amounts are never changed. Nothing new, or nothing worth telling: it replies exactly NOTHING_NEW, and nothing is posted. The calendar's own reminders and briefs do the rest.`,
   ].filter(Boolean).join(" ");
 }
 
@@ -189,20 +200,20 @@ const schoolWhatsApp = (s: State) => !!s.channels?.includes("whatsapp") && s.wha
 /** They said the WhatsApp groups are for the activities (or both): how the activities send updates is known. */
 const activitiesOnWhatsApp = (s: State) => !!s.channels?.includes("whatsapp") && (s.whatsapp_for === "activities" || s.whatsapp_for === "both");
 
-const whatsappStep = (f?: WhatsAppFor) => [`Ask now, word for word: "${whatsappQuestion(f)}"`,
-  "A yes: setup_answered { item: \"whatsapp\" }, then whatsapp_groups { action: \"connect\" }: their Personal Assistant sends them the link privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"whatsapp\", skipped: true }, and say in one line that any time they can say \"connect WhatsApp\"; then call status and ask its next question in the same message."];
-const emailStep = () => [`Ask now, word for word: "${EMAIL_QUESTION}"`,
-  "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line; when Flock's line that they connected their email arrives here, call status and ask its next question. connect_email answers that their Gmail is connected already: say so in one short line, then call status and ask its next question in the same message. No, or later: setup_answered { item: \"email\", skipped: true }, and say in one line that any time they can say \"connect my email\"; then call status and ask its next question in the same message."];
-const gmailStep = () => [`Ask now, word for word: "${GMAIL_QUESTION}"`,
-  "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"email\", skipped: true }, and say in one line that any time they can say \"connect my email\"; then call status and ask its next question in the same message."];
+const whatsappStep = (f?: WhatsAppFor) => [ask(whatsappNeed(f)),
+  "A yes: setup_answered { item: \"whatsapp\" }, then whatsapp_groups { action: \"connect\" }: their Personal Assistant sends them the link privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"whatsapp\", skipped: true } " + leftForLater("WhatsApp") + "; then call status and ask its next question in the same message."];
+const emailStep = () => [ask(EMAIL_NEED), promise(EMAIL_PROMISE),
+  "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line; when Flock's line that they connected their email arrives here, call status and ask its next question. connect_email answers that their Gmail is connected already: tell them so if they would want to know, then call status and ask its next question in the same message. No, or later: setup_answered { item: \"email\", skipped: true } " + leftForLater("their email") + "; then call status and ask its next question in the same message."];
+const gmailStep = () => [ask(GMAIL_NEED),
+  "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"email\", skipped: true } " + leftForLater("their email") + "; then call status and ask its next question in the same message."];
 
 /** What to say after the activities' answer, by what the school's login already did: never a second connect. */
 function activitiesLoginLines(s: State): string[] {
   const lines: string[] = [];
-  if (s.answered.whatsapp === "answered") lines.push("WhatsApp: it is connected already, so connect nothing; say in one line that to share the activity groups too, they tell their Personal Assistant which ones.");
-  else if (s.answered.whatsapp === "skipped") lines.push("WhatsApp: they left it earlier, so ask nothing; say in one line that any time they can say \"connect WhatsApp\".");
+  if (s.answered.whatsapp === "answered") lines.push("WhatsApp: it is connected already, so connect nothing. To share the activity groups too, they tell their Personal Assistant which ones: they need to know that.");
+  else if (s.answered.whatsapp === "skipped") lines.push("WhatsApp: they left it earlier, so ask nothing " + leftForLater("WhatsApp") + ".");
   if (s.answered.email === "answered") lines.push("Email: their email is connected already; connect nothing.");
-  else if (s.answered.email === "skipped") lines.push("Email: they left it earlier, so ask nothing; say in one line that any time they can say \"connect my email\".");
+  else if (s.answered.email === "skipped") lines.push("Email: they left it earlier, so ask nothing " + leftForLater("their email") + ".");
   lines.push("An app: their words are kept; nothing to connect now, and promise nothing about it.");
   return lines;
 }
@@ -244,8 +255,9 @@ const joinerKey = (personId: string) => `setup:joiner:${personId}`;
 export const readJoinerState = (cal: Cal, personId: string): JoinerState => getMeta<JoinerState>(cal.kit.sqlite, joinerKey(personId)) ?? { answered: {} };
 const writeJoinerState = (cal: Cal, personId: string, s: JoinerState) => setMeta(cal.kit.sqlite, joinerKey(personId), s);
 
-export const JOINER_EMAIL_QUESTION = `${EMAIL_QUESTION.replace(/ Shall I connect it\?$/, "")} Your Personal Assistant connects it with you privately. Shall I?`;
-export const JOINER_WHATSAPP_QUESTION = "What about the kids' school and class WhatsApp groups? Only family updates from them come to the group, never the rest of your chats. Your Personal Assistant connects them with you privately. Shall I?";
+const JOINER_EMAIL_PROMISE = `${EMAIL_PROMISE} Your Personal Assistant connects it with you privately.`;
+export const JOINER_WHATSAPP_NEED = "whether to connect the kids' school and class WhatsApp groups too.";
+export const JOINER_WHATSAPP_PROMISE = "Only family updates from them come to the group, never the rest of your chats. Your Personal Assistant connects them with you privately.";
 
 function joinerStatusOf(cal: Cal, who: Who & { personId: string }, child = true): { done: boolean; focus: string } {
   const s = readJoinerState(cal, who.personId);
@@ -254,16 +266,16 @@ function joinerStatusOf(cal: Cal, who: Who & { personId: string }, child = true)
     `The household's calendar is set up already: never ask ${name} how the school sends updates, about a school app, or the classes and activities. One question per message, in plain words.`];
   let step: string[];
   if (!s.answered.email) {
-    step = [`Ask ${name} now, by name, word for word: "${JOINER_EMAIL_QUESTION}"`,
-      "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line. connect_email answers that their Gmail is connected already: say so in one short line, then call status and ask its next question in the same message. No, or later: setup_answered { item: \"email\", skipped: true }, and say in one line that any time they can say \"connect my email\"; then call status and ask its next question in the same message."];
+    step = [ask(EMAIL_NEED, `${name}, by name,`), promise(JOINER_EMAIL_PROMISE),
+      "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line. connect_email answers that their Gmail is connected already: tell them so if they would want to know, then call status and ask its next question in the same message. No, or later: setup_answered { item: \"email\", skipped: true } " + leftForLater("their email") + "; then call status and ask its next question in the same message."];
   } else if (who.privateSetup === "email") {
     step = [`Waiting for ${name}'s email in their private chat. Ask nothing; when Flock's line that they connected arrives, call status.`];
   } else if (!child) {
     // No child in the household (owner 2026-12-19): no school or class groups to ask about; the email was all.
     return { done: true, focus: [head[0], `Everything is asked. Nothing to ask ${name}.`].join("\n") };
   } else if (!s.answered.whatsapp) {
-    step = [`Ask ${name} now, by name, word for word: "${JOINER_WHATSAPP_QUESTION}"`,
-      "A yes: setup_answered { item: \"whatsapp\" }, then whatsapp_groups { action: \"connect\" }: their Personal Assistant sends them the link privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"whatsapp\", skipped: true }, and say in one line that any time they can say \"connect WhatsApp\"."];
+    step = [ask(JOINER_WHATSAPP_NEED, `${name}, by name,`), promise(JOINER_WHATSAPP_PROMISE),
+      "A yes: setup_answered { item: \"whatsapp\" }, then whatsapp_groups { action: \"connect\" }: their Personal Assistant sends them the link privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"whatsapp\", skipped: true } " + leftForLater("WhatsApp") + "."];
   } else if (who.privateSetup === "whatsapp") {
     step = [`Waiting for ${name}'s WhatsApp in their private chat. Ask nothing; when Flock's line that they connected arrives, call status.`];
   } else {
@@ -299,27 +311,27 @@ function statusOf(cal: Cal, household: Record<string, unknown> | null): { done: 
     // Email first, before anything about the school (owner 2026-12-06); asked once, never again later.
     step = emailStep();
   } else if (!s.answered.updates) {
-    step = [`Ask now, word for word: "${HOW_QUESTION}" Several are fine.`,
+    step = [ask(HOW_NEED),
       "They say email too: channels include email, and nothing more is asked about it (email was offered already). " +
       "Save their reply with school_updates { channels: [whatsapp | app | email], app?: the school app's name only when they said it (never ask it), whatsapp_for?: school | activities | both (what they said the WhatsApp groups are for; leave it out when they didn't say), words: their reply }. They want to leave it: setup_answered { item: \"updates\", skipped: true }."];
   } else if (needsHandOff(s) && !s.app_url) {
-    step = [`Ask now, word for word: "${ADDRESS_QUESTION}" Never ask which app it is: its address names it.`,
+    step = [`${ask(ADDRESS_NEED)} Never ask which app it is: its address names it.`,
       `Save it with school_updates { app_url: "<the address they gave>" }, as they gave it (https:// is added when they leave it out); never a guess from the app's name. They don't know it or would rather not: setup_answered { item: "school_app", skipped: true }.`];
   } else if (needsHandOff(s) && !s.check_time) {
-    step = [`Ask now, word for word: "${CHECK_TIME_QUESTION}"`,
+    step = [ask(CHECK_TIME_NEED),
       `Save it with school_updates { check_time: "HH:MM" } (24-hour). A plain ok, or no time: check_time: "${DEFAULT_CHECK_TIME}". They'd rather not have the school app read: setup_answered { item: "school_app", skipped: true }.`];
   } else if (needsHandOff(s)) {
     // Handed over, never marked done (owner 2026-12-18): setup_answered school_app records the hand-off, the job's own
     // report (school_portal_result) is what ends it, and the setup carries on with its other questions meanwhile.
     step = [`They get school updates on ${appOf(s)}. Hand it to the Flock Assistant now, which writes what reads it: delegate { agentId: "flock-helper", task } with this task, word for word:`,
       schoolAppBrief(s, kids, cal.appId),
-      `Then setup_answered { item: "school_app" } (it records the hand-off only), tell them in one line that the sign-in link for ${app} comes in this chat, then call status and ask its next question in the same message. They'd rather not now: setup_answered { item: "school_app", skipped: true }.`];
+      `Then setup_answered { item: "school_app" } (it records the hand-off only). They need to know the sign-in link for ${app} comes in this chat; then call status and ask its next question in the same message. They'd rather not now: setup_answered { item: "school_app", skipped: true }.`];
   } else if (resultUntold(s)) {
     // The Flock Assistant's report came (owner 2026-12-18): told once, in plain words, whatever the setup was doing.
     const job = jobOf(s)!;
     const run = job.state === "connected" && job.routine_id
       ? [`Then start its first run, saying nothing about it (its result comes as its own message): the api tool, POST /api/routines/${job.routine_id}/run, once.`] : [];
-    step = [`Tell them now, word for word: "${schoolResultLine(app, job, s.check_time)}"`,
+    step = [`News to tell them now, once, in your own words: ${schoolResultFacts(app, job, s.check_time)}`,
       "Then setup_answered { item: \"school_result\" }.", ...run,
       "Then call status and ask its next question in the same message; when it says everything is asked, say nothing more."];
   } else if (schoolWhatsApp(s) && !s.answered.whatsapp && !jobRunning(s)) {
@@ -330,21 +342,21 @@ function statusOf(cal: Cal, household: Record<string, unknown> | null): { done: 
   } else if (s.answered.whatsapp === "answered" && !s.answered.whatsapp_shared) {
     // The calendar is not done while their Personal Assistant is still picking the chats with them (owner, round 11).
     step = ["Waiting for their WhatsApp: their Personal Assistant is linking it and asking which chats to share, privately. Ask nothing and send nothing else new; never say the calendar is set up yet.",
-      "Done when Flock's line that they connected WhatsApp and which chats are shared arrives here, or they say they shared them: setup_answered { item: \"whatsapp_shared\" }; then start the first read of those chats now, so the family sees what is new straight away (owner 2026-12-01): the api tool, GET /api/routines, the one named \"Read the family's WhatsApp groups\", then POST /api/routines/<its id>/run, saying nothing about it (its result comes as its own message); then call status. They say later or no: setup_answered { item: \"whatsapp_shared\", skipped: true }, one line that any time they can say \"connect WhatsApp\", then call status."];
+      "Done when Flock's line that they connected WhatsApp and which chats are shared arrives here, or they say they shared them: setup_answered { item: \"whatsapp_shared\" }; then start the first read of those chats now, so the family sees what is new straight away (owner 2026-12-01): the api tool, GET /api/routines, the one named \"Read the family's WhatsApp groups\", then POST /api/routines/<its id>/run, saying nothing about it (its result comes as its own message); then call status. They say later or no: setup_answered { item: \"whatsapp_shared\", skipped: true } " + leftForLater("WhatsApp") + ", then call status."];
   } else if (s.channels?.includes("email") && !s.answered.email && !jobRunning(s)) {
     // Only a Home part-way through on the order before 3.6.2: the email step is answered before the school's question now.
     // A sign-in too, so it waits behind the activities while the school app job runs, as WhatsApp does.
     step = gmailStep();
   } else if (!s.answered.activities) {
-    step = [`Ask now, word for word: "${ACTIVITIES_QUESTION}"`,
-      "Every class needs its time: when any class they named has no time, add nothing yet and ask once, in one question, for the missing ones (\"What time are keyboard and skating?\"); only if they say they don't know, add those without a time. " +
+    step = [ask(ACTIVITIES_NEED),
+      "Every class needs its time: when any class they named has no time, add nothing yet and ask once, in one question, for the missing ones; only if they say they don't know, add those without a time. " +
       "Put each on the calendar with add_events, all in one call: title, who (the kid's name; a class several kids share at the same time and place is ONE event with who the list of their names, like [\"Agastya\", \"Amudha\"], never one each), weekdays, start_time and end_time; no reminder, since the morning and evening briefs already name each class (send one only when they ask for it). Then setup_answered { item: \"activities\" }. None at all, or they want to leave it: setup_answered { item: \"activities\", skipped: true }. Then call status and ask its next question in the same message."];
   } else if (activitiesOnWhatsApp(s) && !s.answered.whatsapp) {
     // They said the WhatsApp groups are for the activities: their login comes after the activities, never asked again how.
     // "both" reaches here only while the school app job runs (the school's groups waited): the question names both.
     step = whatsappStep(s.whatsapp_for === "both" ? "both" : "activities");
   } else if (s.answered.activities === "answered" && !s.answered.activities_updates && !activitiesOnWhatsApp(s)) {
-    step = [`Ask now, word for word: "${ACTIVITIES_UPDATES_QUESTION}"`,
+    step = [ask(ACTIVITIES_UPDATES_NEED),
       "Save their reply with setup_answered { item: \"activities_updates\", via: [whatsapp | app | email], words: their reply }. Nothing, or they want to leave it: setup_answered { item: \"activities_updates\", skipped: true }.",
       ...activitiesLoginLines(s),
       "Then call status and ask its next question in the same message."];
@@ -359,10 +371,10 @@ function statusOf(cal: Cal, household: Record<string, unknown> | null): { done: 
     step = gmailStep();
   } else if (jobRunning(s) && !s.answered.school_wait) {
     // Never "all set" while the hand-off has no result (owner 2026-12-18): the closing names the school app, once.
-    step = [`Everything is asked. Close the setup now, word for word: "${waitingClosing(app)}"`,
+    step = [`Everything is asked. Close the setup now, in your own words, with where it stands: ${waitingFacts(app)}`,
       "Then setup_answered { item: \"school_wait\" }, and say nothing more."];
   } else if (jobRunning(s)) {
-    return { done: false, waiting: true, focus: [head[0], head[1], `Everything is asked and they were told ${app} is not connected yet. Nothing to ask or say about the setup until the Flock Assistant reports back.`].join("\n") };
+    return { done: false, waiting: true, focus: [head[0], head[1], `Everything is asked and they know ${app} is not connected yet. Nothing to ask or say about the setup until the Flock Assistant reports back.`].join("\n") };
   } else {
     return { done: true, focus: [head[0], "Everything is asked. Nothing to ask."].join("\n") };
   }
@@ -374,8 +386,8 @@ function emailOnlyStatus(s: State): { done: boolean; focus: string } {
   const head = "Family Calendar setup. One question per message, in plain words; a voice note works too.";
   if (s.answered.email) return { done: true, focus: [head, "Everything is asked. Nothing to ask."].join("\n") };
   return { done: false, focus: [head, "Nobody at home is a child, as far as the family said: ask nothing about a school, classes or activities.",
-    `Ask now, word for word: "${EMAIL_ONLY_QUESTION}"`,
-    "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line; that is the whole setup. connect_email answers that their Gmail is connected already: say so in one short line. No, or later: setup_answered { item: \"email\", skipped: true }, and say in one line that any time they can say \"connect my email\". Then call status: it says the setup is done."].join("\n") };
+    ask(EMAIL_NEED), promise(EMAIL_ONLY_PROMISE),
+    "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line; that is the whole setup. connect_email answers that their Gmail is connected already: tell them so. No, or later: setup_answered { item: \"email\", skipped: true } " + leftForLater("their email") + ". Then call status: it says the setup is done."].join("\n") };
 }
 
 /** school_updates { channels?, app?, app_url?, words?, check_time?, whatsapp_for? }: how the school sends updates, as they
