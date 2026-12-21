@@ -89,4 +89,3 @@ export function sdkDecide(platform: unknown): Decide {
 /** Does this platform give the app a model call at all (an older Flock's SDK does not). */
 export const hasModel = (platform: unknown): boolean =>
   typeof (platform as { model?: { json?: unknown } } | null | undefined)?.model?.json === "function";
-

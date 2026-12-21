@@ -115,9 +115,8 @@ export type Step =
   | { do: "after_plan" }
   | { do: "grocery_apps" }
   | { do: "connect_apps"; apps: string[]; names?: Record<string, string> }
-  /** A planning adult with no account of their own, asked once in code's words: the spouse the planner reaches, by the
-   *  planner's own routine message in its chat (grocery.ts spouseAskDue); anyone else by the Butler, in the tell whose focus
-   *  asks it. `app`: the app it is about. */
+  /** A planning adult with no account of their own, asked once: the spouse the planner reaches, through the morning wake's
+   *  open question (grocery.ts spouseAskDue); anyone else in the tell whose focus asks it, in code's words. `app`: the app it is about. */
   | { do: "connect_own"; person: string; name: string; ask: string; app: string;
       /** The ask went out (the planner's routine message, or a tell whose focus asked it): never asked again. */
       asked?: true;

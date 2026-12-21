@@ -1,6 +1,6 @@
 // Grocery accounts: every planning adult connects their own (owner, 8 Dec: "it connected only Jaya's account. It didnt ask
 // Navi … both of them should have connected their primary grocery accounts"). Who the planning adults are, who has connected
-// which app, who has said for themselves, the question the planner sends itself (no nudge: owner, 17 Dec). Plumbing only: no
+// which app, who has said for themselves, the planner's own questions (no nudge: owner, 17 Dec). Plumbing only: no
 // meaning is read here, only the tree's ids, the speakers Flock names and the times lines were said.
 import { appName as appNameOf, appOf, knownAppOf, type GroceryApp } from "../db/constants";
 import { findPerson, relationWord } from "./edits";

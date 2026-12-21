@@ -78,8 +78,8 @@ export const grocerySend = (text: string): string => `Send this now, word for wo
  *  reply, nothing more is said about groceries until they write). */
 export const GROCERY_ASKED = "The Meal Planner has already asked them whether to help order groceries and which apps they order on: never ask it again, never remind them of it, and send nothing about groceries until they write. " + GROCERY_ANSWER;
 
-/** Each planning adult connects their own account (owner, 8 Dec), asked once in code's words: the spouse by the planner's own
- *  routine message in its chat (owner, 9 Dec), anyone else by the Butler in the tell whose focus asks it. */
+/** Each planning adult connects their own account (owner, 8 Dec), asked once: the spouse through the morning wake's open
+ *  question (grocery.ts spouseAskDue), anyone else in the tell whose focus asks it, in code's words. */
 const CONNECT_YES = "On a yes, connect it at once, here in this chat with them, in this same turn, without asking again; then call set_shopping_apps with signed_in { app, person: their name, relation } beside the apps as before. Once connected, never read or import its orders here: the Meal Planner reads them itself in a background step. Say one line (\"<App> is connected; I'm reading your past orders in the background\") and go on.";
 /** A yes: the Butler signs them in itself, in the person's own turn, with Flock's phone sign-in for the app's catalog
  *  connector (POST /api/internal/agent-browser/mcp-sign-in, any agent for itself; live 10 Dec: connector-handoffs refused
