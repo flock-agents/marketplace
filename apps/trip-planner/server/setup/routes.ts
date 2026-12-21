@@ -25,28 +25,26 @@ const readJson = async (c: { req: { json: () => Promise<unknown> } }): Promise<R
 
 export type SetupDeps = { model?: SetupModel; now?: () => Date; /** The app's own path ("/a/<id>"), for the dashboard's link. */ basePath?: string };
 
-/** What the save that closes the setup answers (batch live 35895 f, the Meal Planner way): a line to send at once and the
- *  dashboard's intro right after it, in the group or a DM alike (Flock 7a15ad144 sends a group's app link absolute and unsigned). */
-export const CLOSING_SAY = "Give me a minute, I'm putting your trip together.";
-/** Live 35871 (Varkala): a setup that closes with every leg and stay booked (or driven) starts no search, so it promises none. */
-export const CLOSING_SAY_BOOKED = "Your trip's all booked, I've put it together.";
-/** How to send say and intro; a fully booked trip (nothing to search) is promised no options. */
-export const CLOSING_INSTRUCTIONS_BOOKED = "Send say now, then intro right after it, word for word, in the family group or a person's own chat alike. Send intro once.";
-export const CLOSING_INSTRUCTIONS = `${CLOSING_INSTRUCTIONS_BOOKED} The app posts the trip's options into the chat itself when they are ready.`;
-/** The dashboard's intro, with its link (built from the app's base path, as Meal Planner builds its own). */
+/** What to do with the closing facts; `link` is the only thing in them that is passed on as it is. */
+const CLOSING_NOTE = "The setup is done, and the family does not know it yet. Tell them what helps, in your own words, in this chat: what happens now, and that the trip has a dashboard with its link (the link exactly as given, with nothing after it).";
+const CLOSING_NOTE_SEARCHING = `${CLOSING_NOTE} The app is finding options for what is not booked: a minute or so for flights and stays, longer for trains. Any that are found reach you as news; when none are, no news comes, so promise neither options nor a time, and look for none yourself. get_route shows where each part stands.`;
 /** Every leg and stay of this trip's own route has nothing to book: the closing save's find searches nothing. With no route
  *  of its own yet, the find builds one from the brief and searches it. */
 export function nothingToSearch(kit: Kit): boolean {
   const rows = tripRoute(kit).filter((r) => r.type === "leg" || r.type === "stop");
   return rows.length > 0 && rows.every((r) => nothingToBook(r));
 }
-export function closingIntro(kit: Kit, basePath?: string): string {
+/** The facts the save that closes the setup answers (batch live 35895 f): the agent tells the family what helps. A trip with
+ *  everything booked (live 35871, Varkala) has nothing to search, so none of it promises options. */
+export function closingFacts(kit: Kit, basePath?: string) {
   const name = (kit.settings.get<string>("trip_name") ?? "").trim() || tripTitleOf(kit, tripRoute(kit)) || "trip";
   const base = (basePath ?? `/a/${kit.ctx.appId}`).replace(/\/+$/, "");
-  const link = `${base}/?flock_scope=app#/route`;
-  // The link ends the line: no full stop after it for WhatsApp to fold into the link.
-  if (nothingToSearch(kit)) return `This is your ${name} dashboard: the route, bookings and things to do in one place. Here it is: ${link}`;
-  return `This is your ${name} dashboard: the route, stays and travel options in one place. The options will be on it in a minute. Here it is: ${link}`;
+  const booked = nothingToSearch(kit);
+  return {
+    trip: name, everything_booked: booked, finding_options: !booked,
+    dashboard: { holds: booked ? "the route, bookings and things to do" : "the route, stays and travel options", link: `${base}/?flock_scope=app#/route` },
+    note: booked ? CLOSING_NOTE : CLOSING_NOTE_SEARCHING,
+  };
 }
 
 export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
@@ -59,11 +57,8 @@ export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
     if ((body.peek !== true || body.shown === true) && asked?.length) recordAsks(kit, asked);
     return c.json({ ...st, ...shareStatus(kit, body.person) });
   });
-  // The closing save's say and intro (agentOps adds them to the save that closed the setup).
-  hono.get("/api/setup/closing", (c) => {
-    const booked = nothingToSearch(kit);
-    return c.json({ say: booked ? CLOSING_SAY_BOOKED : CLOSING_SAY, intro: closingIntro(kit, deps.basePath), instructions: booked ? CLOSING_INSTRUCTIONS_BOOKED : CLOSING_INSTRUCTIONS });
-  });
+  // The closing facts (agentOps adds them to the save that closed the setup).
+  hono.get("/api/setup/closing", (c) => c.json(closingFacts(kit, deps.basePath)));
   // The save that closes the setup (its last needed item confirmed or skipped) finds for the whole trip, once (spec rev 3 §4).
   const wasDone = () => setupStatus(kit).done;
   const closed = (was: boolean, by?: string) => finderOf(kit)?.afterSetupSave(was, by);

@@ -25,8 +25,8 @@ describe("closeHandedOut holds a question open when the read says the lines are 
     expect(closeHandedOut(setup, [reply(BIRTHDAY)], false)).toEqual({ closed: [], open: ["special", "connectLater"] });
   });
   it("an answer closes them as before (the default when the read gives no verdict)", () => {
-    expect(closeHandedOut(setup, [reply("nothing special")], true).closed).toEqual(["special", "connectLater"]);
-    expect(closeHandedOut(setup, [reply("no")]).closed).toEqual(["special", "connectLater"]);
+    expect(closeHandedOut(setup, [asked, reply("nothing special")], true).closed).toEqual(["special", "connectLater"]);
+    expect(closeHandedOut(setup, [asked, reply("no")]).closed).toEqual(["special", "connectLater"]);
   });
   it("answersAsk: the read's verdict, or feedback on the plan", () => {
     expect(answersAsk({ answersAsk: false, ...noPlan })).toBe(false);

@@ -14,6 +14,7 @@ import { BUTLER, PA, PACKAGE_SRC, SKILL, alive, enabled, flockImport, removeTemp
 setDefaultTimeout(120_000);
 const TOOLS = ["link", "link-status", "list-chats", "read-chat", "search", "send-message", "unlink"];
 const FAMILY_CHAT = "Family";
+const VERSION: string = JSON.parse(readFileSync(join(PACKAGE_SRC, "flock.skill.json"), "utf8")).version;
 
 let flock: FlockWorld;
 let mgr: any;
@@ -58,7 +59,7 @@ describe.skipIf(!enabled)("the WhatsApp connector 2.x in Flock", () => {
   describe("install", () => {
     it("Flock's marketplace installer installs the package from this branch's files, checksums matching", async () => {
       const result = await flock.installWhatsApp();
-      expect(result).toMatchObject({ success: true, item: { slug: SKILL, type: "connector", version: "2.1.0" } });
+      expect(result).toMatchObject({ success: true, item: { slug: SKILL, type: "connector", version: VERSION } });
       const { SKILLS_DIR } = await flockImport("skills-registry");
       pkgDir = join(SKILLS_DIR, SKILL);
       const { readChecksumManifest, computeChecksums, detectModifications } = await flockImport("marketplace/checksum");

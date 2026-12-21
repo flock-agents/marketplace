@@ -12,6 +12,7 @@ import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
 
 const MEALS_ASK = "What do you usually eat for breakfast, lunch and dinner? Recall what you had in the last few days too. A voice note works best.";
+const SPECIAL_ASK = QUESTIONS.find((q) => q.id === "special")!.ask;
 const CUT = ["whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame", "childMeals"];
 const MEAL_IDS = ["familyBreakfast", "familyLunch", "familyDinner"];
 const NOW = new Date("2026-12-01T10:00:00");
@@ -91,10 +92,10 @@ describe("no question asked more than twice", () => {
   const asked = (text: string) => ({ who: ASSISTANT, text });
 
   it("a reply after the ask counts it once; the second unanswered ask closes it", () => {
-    const one = countAsks({ ...emptySetup(), asks: { special: { n: 0, since: at } } }, [asked("Anything special?"), reply("hmm")]);
+    const one = countAsks({ ...emptySetup(), asks: { special: { n: 0, since: at } } }, [asked(SPECIAL_ASK), reply("hmm")]);
     expect(one.asks.special).toEqual({ n: 1 });
     expect(one.capped).toEqual([]);
-    const two = countAsks({ ...emptySetup(), asks: { special: { n: 1, since: at } } }, [reply("not sure")]);
+    const two = countAsks({ ...emptySetup(), asks: { special: { n: 1, since: at } } }, [asked("Any allergies?"), reply("not sure")], ["special"]);
     expect(two.asks.special).toEqual({ n: MAX_ASKS });
     expect(two.capped).toEqual(["special"]);
   });
@@ -132,19 +133,6 @@ describe("no question asked more than twice", () => {
     expect(setupOf(k).answered).toEqual(expect.arrayContaining(MEAL_IDS));
     expect(setupOf(k).skipped).not.toContain("familyDinner");
     expect(r.focus).toContain("Anything special");
-  });
-
-  it("failed reads count too: \"anything special?\" is not asked a third time", async () => {
-    const k = await fresh([]);
-    const s = k.planner.week.households.load();
-    k.planner.week.households.save({ ...s, setup: { ...s.setup, answered: MEAL_IDS } }, "test");
-    expect((await k.op("status", {})).focus).toContain("Anything special");
-    const first = await k.op("tell", { lines: [asked("Anything special?"), reply("one sec")] });
-    expect(first.detail.not_read_yet).toBe(true);
-    expect(setupOf(k).asks?.special?.n).toBe(1);
-    await k.op("tell", { lines: [asked("Anything special?"), reply("let me think")] });
-    expect(setupOf(k).skipped).toContain("special");
-    expect(setupStatus({ stored: k.planner.week.households.load(), facts: { people: [], cookName: null, hasCook: false }, apps: { named: [], connected: [] }, now: NOW }).step.do).toBe("first_plan");
   });
 });
 

@@ -1,39 +1,26 @@
 // What the Options page reads (GET /api/shortlist), the family's verdict on a card (POST /api/candidates/:id),
-// and the one line sent to the person when a run is done.
+// and the news handed to the agent when a run is done.
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { readBrief } from "./brief";
 import { isStayRunStale } from "./activities";
 import { directionOf, nightsOf } from "./rank";
 import { search_runs, candidates, rejections, activities } from "./schema";
-import { siteName, siteNames, inWords } from "./sites";
+import { siteName, siteNames } from "./sites";
 import { anchorsOf, distanceOf, type Anchor } from "./distance";
 import { distanceText } from "./travel";
 import { cleanPhotos } from "./intake";
 import type { CandidateRow } from "./types";
+import type { TellNews } from "../news";
 
 type K = Pick<Kit, "db" | "emitChange">;
 type Kind = "stay" | "travel";
 
-/** A finished run's line is counted together with the other kind's run when that one finished this recently. */
+/** A finished run's news is counted together with the other kind's run when that one finished this recently. */
 export const BOTH_WITHIN_MIN = 30;
-export const TELL_PERSON_INTENT = "tell-person";
 
 const parse = <T>(s: unknown, fallback: T): T => { if (typeof s !== "string") return fallback; try { return JSON.parse(s) as T; } catch { return fallback; } };
 const kindsOf = (k: Kind) => (k === "stay" ? ["stay"] : ["flight", "train"]);
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-
-/**
- * `Found <n> stays and <m> flights for <place>, take a look.`, a part that is 0 left out, then
- * ` (Couldn't search <sites>.)` when sites were missed. Null when nothing at all was found (no message).
- * <m> counts every travel card, trains too: the line always says "flights".
- */
-export function doneLine(p: { stays: number; flights: number; place: string; missed: string[] }): string | null {
-  const parts = [p.stays > 0 ? plural(p.stays, "stay") : "", p.flights > 0 ? plural(p.flights, "flight") : ""].filter(Boolean);
-  if (!parts.length) return null;
-  const missed = siteNames(p.missed);
-  return `Found ${parts.join(" and ")} for ${p.place}, take a look.${missed.length ? ` (Couldn't search ${inWords(missed)}.)` : ""}`;
-}
 
 /** Cards a run put in front of the family (shown, or since shortlisted). */
 function shownCount(kit: K, run_id: string): number {
@@ -42,10 +29,10 @@ function shownCount(kit: K, run_id: string): number {
 }
 
 /**
- * Tells the person a run is done, once per run: `said` is claimed (null → the line) before the message goes, so a
- * second call never sends again. A run that found nothing says nothing and keeps `said` null; the page shows its status.
+ * Hands the agent the news that a run is done, once per run: `said` is claimed (null → when) before it goes, so a second
+ * call never tells again. A run that found nothing is no news and keeps `said` null; the page shows its status.
  */
-export async function tellRunDone(kit: K, intent: (name: string, payload: Record<string, unknown>) => Promise<unknown>, run: Record<string, any>): Promise<void> {
+export async function tellRunDone(kit: K, tell: TellNews | undefined, run: Record<string, any>): Promise<void> {
   if (run.said) return;
   const b = readBrief(kit as Pick<Kit, "db">) as Record<string, any> | null;
   const otherKind = run.kind === "stay" ? "travel" : "stay";
@@ -55,24 +42,18 @@ export async function tellRunDone(kit: K, intent: (name: string, payload: Record
     .where(and(eq(search_runs.kind, otherKind), eq(search_runs.status, "done"))).orderBy(sql`rowid`).all() as any[])
     .filter((r) => r.id !== run.id && r.updated_at >= since).at(-1);
   const mine = shownCount(kit, run.id), theirs = other ? shownCount(kit, other.id) : 0;
-  const missedHere = parse<string[]>(run.missed_sites, []);
-  // A run that showed nothing itself speaks only to say which sites it missed; it never repeats the other run's line.
-  if (mine === 0 && !missedHere.length) return;
-  const text = doneLine({
-    stays: run.kind === "stay" ? mine : theirs,
-    flights: run.kind === "stay" ? theirs : mine,
-    place: (b?.place as string | undefined)?.trim() || "your trip",
-    missed: missedHere,
-  });
-  if (!text) return;
-  const claimed = kit.db.update(search_runs).set({ said: text } as any)
+  const missed = siteNames(parse<string[]>(run.missed_sites, []));
+  // A run that showed nothing itself is news only for the sites it missed, and only beside what the other run found.
+  if (mine === 0 && !(theirs && missed.length)) return;
+  const claimed = kit.db.update(search_runs).set({ said: new Date().toISOString() } as any)
     .where(and(eq(search_runs.id, run.id), isNull(search_runs.said))).returning().get();
   if (!claimed) return;
   kit.emitChange("search_runs", run.id, "update", "app");
-  try {
-    const r = await intent(TELL_PERSON_INTENT, { text }) as any;
-    if (r && typeof r === "object" && r.ok === false) console.error("[search] telling the person failed:", r.reason ?? r);
-  } catch (e) { console.error("[search] telling the person failed:", e); }
+  await tell?.({
+    kind: "search_done", place: (b?.place as string | undefined)?.trim() || null,
+    stays_found: run.kind === "stay" ? mine : theirs, travel_options_found: run.kind === "stay" ? theirs : mine,
+    ...(missed.length && { sites_not_searched: missed }),
+  });
 }
 
 const parseRow = (r: Record<string, any>): CandidateRow => ({

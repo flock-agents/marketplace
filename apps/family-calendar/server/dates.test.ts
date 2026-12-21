@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { addMonths, canEdit, clock12, deadlineNoticeAt, eveningBeforeMinutes, eventOrder, eventRemindersDue, minutesBefore, monthlyByProblem, mondayOf, nextOccurrence, normaliseEvent, occurrences, ordinal, parseClock, repeatText, spanLabel } from "../src/pages/dates";
+import { addMonths, canEdit, deadlineNoticeAt, eveningBeforeMinutes, eventOrder, eventRemindersDue, minutesBefore, monthlyByProblem, mondayOf, nextOccurrence, normaliseEvent, occurrences, ordinal, parseClock, repeatText, spanLabel } from "../src/pages/dates";
 
 describe("parseClock: what people type as a time", () => {
   it("reads 24-hour, 12-hour and loose forms", () => {
@@ -137,8 +137,6 @@ describe("an event's own reminder", () => {
     expect(eveningBeforeMinutes("16:00")).toBe(21 * 60);
     expect(minutesBefore("2026-11-24", "16:00", eveningBeforeMinutes("16:00"))).toBe("2026-11-23T19:00");
     expect(minutesBefore("2026-11-24", "00:00", eveningBeforeMinutes(null))).toBe("2026-11-23T19:00");   // an all-day event
-    expect(clock12("16:30")).toBe("4:30 pm");
-    expect(clock12("06:00")).toBe("6 am");
   });
   it("comes due once per day of the event, after the window's start and up to its end", () => {
     const skating = { date: "2026-11-24", repeat: "weekly", start_time: "16:00", reminder_minutes: eveningBeforeMinutes("16:00") };

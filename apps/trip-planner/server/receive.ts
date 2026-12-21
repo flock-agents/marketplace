@@ -7,7 +7,7 @@
 // - New: taken only when it fits the route: its date within the trip (± 3 days, as Family Calendar groups a trip) and its text
 //   naming the one leg or stay it books, the way add_booking places a booking. It goes in through add_booking's own route.
 // - Anything else is ignored, untouched.
-// At most one plain line to the group per push (tell-person), only for what changed on the trip.
+// What changed on the trip is news for the agent (news.ts), as facts; nothing changed, no news.
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { and, eq, ne } from "drizzle-orm";
@@ -19,11 +19,11 @@ import { samePlace } from "./route/place-names";
 import { linkBooking } from "./route/link";
 import { finderOf } from "./route/find";
 import { pushAfterChange, type PushDeps } from "./calendar-push";
-import { sayLine, type ChatSay } from "./chat-say";
+import type { News, TellNews } from "./news";
 import { dMon } from "./format";
 import type { RouteRow } from "./route/types";
 
-export type ReceiveDeps = { intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; push?: PushDeps; say?: ChatSay };
+export type ReceiveDeps = { push?: PushDeps; tell?: TellNews };
 
 /** An item as the Family Calendar's import_events gets it (the receive contract §3). */
 export type ImportItem = {
@@ -43,12 +43,23 @@ const up = (s: unknown) => (typeof s === "string" ? s.trim().toUpperCase() : "")
 
 const WORD: Record<string, string> = { flight: "flight", train: "train", stay: "stay", other: "booking", transit: "journey" };
 
-/** "The train on 25 Dec (16526 Bengaluru → Varkala)", "The stay at PADDLE CULT (26 Dec–29 Dec)": a booking as the family reads it. */
+/** "train on 25 Dec (16526 Bengaluru → Varkala)", "stay at PADDLE CULT (26 Dec–29 Dec)": which booking the news is about. */
 function described(b: { kind: string }, s: { kind: string; day: string; end_day: string | null; title: string } | undefined): string {
-  if (!s) return `The ${WORD[b.kind] ?? "booking"}`;
-  if (s.kind === "stay") return `The stay at ${s.title} (${dMon(s.day)}–${dMon(s.end_day ?? s.day)})`;
-  return `The ${WORD[b.kind] ?? WORD[s.kind] ?? "journey"} on ${dMon(s.day)} (${s.title})`;
+  if (!s) return WORD[b.kind] ?? "booking";
+  if (s.kind === "stay") return `stay at ${s.title} (${dMon(s.day)}–${dMon(s.end_day ?? s.day)})`;
+  return `${WORD[b.kind] ?? WORD[s.kind] ?? "journey"} on ${dMon(s.day)} (${s.title})`;
 }
+
+/** When a stop is, as news: a stay's nights, a journey's times. */
+const datesOf = (s: { kind: string; day: string; time?: string | null; end_day?: string | null; end_time?: string | null }) =>
+  s.kind === "stay" ? { check_in: s.day, check_out: s.end_day ?? null }
+    : { leaves: [s.day, s.time].filter(Boolean).join(" "), ...(s.end_day && { arrives: [s.end_day, s.end_time].filter(Boolean).join(" ") }) };
+
+/** The last day of these stops: once it has passed, news of them no longer matters (news.ts). */
+const lastDayOf = (list: { day: string; end_day?: string | null }[]): { last_day?: string } => {
+  const last_day = list.map((s) => s.end_day ?? s.day).sort().at(-1);
+  return last_day ? { last_day } : {};
+};
 
 /** The text names the place: a run of one to three of its words is the same place (aliases and stations count, accents not). */
 function names(text: string, place: string | null | undefined): boolean {
@@ -131,9 +142,9 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
   };
 
   /** A cancellation of one of ours: off its rows (open again), find again for them. Null when it was cancelled already. */
-  const cancel = async (b: any): Promise<string | null> => {
+  const cancel = async (b: any): Promise<News | null> => {
     if (b.status === "cancelled") return null;
-    const first = liveStops(b.id).sort((x, y) => String(x.day).localeCompare(String(y.day)))[0];
+    const live = liveStops(b.id).sort((x, y) => String(x.day).localeCompare(String(y.day))), first = live[0];
     const rows = routeView(kit) as RouteRow[];
     const held = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.booking_id === b.id);
     let travellers: string[] = [];
@@ -146,11 +157,11 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
       const res = await finder?.find({ row_id: h.r.id }, BY);
       if (res && res.status === 200 && res.body.ok) started ??= h;
     }
-    const what = `${described(b, first)} is cancelled.`;
-    // Options are promised only when a find started for its row (fix I4).
-    if (!started) return what;
-    if (started.r.type === "stop") return `${what} Other places to stay in ${started.r.place} are being found and will be on the trip.`;
-    return `${what} Other ways to get to ${rows[started.i + 1]?.place ?? "there"} are being found and will be on the trip.`;
+    const cancelled: News = { kind: "booking", what: "cancelled", booking: described(b, first), ...lastDayOf(live) };
+    // Others are being found only when a find started for its row (fix I4).
+    if (!started) return cancelled;
+    const finding = started.r.type === "stop" ? `places to stay in ${started.r.place}` : `ways to get to ${rows[started.i + 1]?.place ?? "there"}`;
+    return { ...cancelled, being_found_for_the_trip: finding };
   };
 
   /**
@@ -160,10 +171,10 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
    * item, a night train's arrival item) only fills what the booking lacks, never moves it. A round trip's return under a new ref
    * is the one leg no other item of the push is about. On no day of the booking: `applied` false (ignored, logged).
    */
-  const change = async (b: any, it: ImportItem, others: ImportItem[], seenAt: string | null, found: any[]): Promise<{ applied: boolean; line: string | null }> => {
+  const change = async (b: any, it: ImportItem, others: ImportItem[], seenAt: string | null, found: any[]): Promise<{ applied: boolean; news: News | null }> => {
     // A cancelled booking takes no change (fix round 2, N3).
-    if (b.status === "cancelled") return { applied: false, line: null };
-    if (!it.date || !DATE.test(it.date)) return { applied: false, line: null };
+    if (b.status === "cancelled") return { applied: false, news: null };
+    if (!it.date || !DATE.test(it.date)) return { applied: false, news: null };
     // Placed against the booking's stops as the push first found them (N1): an earlier item of the push that moved it never
     // makes a later item's old date land on the new day. What is written is worked out against the stop as it is now.
     const all = found;
@@ -188,11 +199,11 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
       const free = legs.filter((x) => !covered.has(x.day));
       if (legs.length >= 2 && free.length === 1 && legs.some((x) => covered.has(x.day)) && time) { s = free[0]; role = "start"; }
     }
-    if (!s || !role) { console.warn(`[receive] ${b.provider} ${b.ref}: item ${it.ref} on ${date} is on no day of the booking; ignored`); return { applied: false, line: null }; }
-    if (role === "inside") return { applied: true, line: null };
+    if (!s || !role) { console.warn(`[receive] ${b.provider} ${b.ref}: item ${it.ref} on ${date} is on no day of the booking; ignored`); return { applied: false, news: null }; }
+    if (role === "inside") return { applied: true, news: null };
     const placed = s;
     s = liveStops(b.id).find((x) => x.id === placed.id);
-    if (!s) return { applied: false, line: null };
+    if (!s) return { applied: false, news: null };
     const at = new Date().toISOString();
     const changedAt = it.changed_at && !Number.isNaN(Date.parse(it.changed_at)) ? new Date(it.changed_at).toISOString() : b.changed_at ?? null;
     const patch: Record<string, unknown> = {};
@@ -207,7 +218,7 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     } else {
       // A move: a later changed_at wins for one booking; an older one is not applied.
       // Against the booking as this push found it: two items of one push (a round trip's legs) are one change.
-      if (it.changed_at && seenAt && Date.parse(it.changed_at) <= Date.parse(seenAt)) return { applied: true, line: null };
+      if (it.changed_at && seenAt && Date.parse(it.changed_at) <= Date.parse(seenAt)) return { applied: true, news: null };
       if (s.kind === "stay") {
         if (role === "start" && date !== s.day) {
           const nights = s.end_day ? daysBetween(s.day, s.end_day) : 1;
@@ -216,7 +227,7 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
         if (role === "end" && date !== s.end_day && date > s.day) patch.end_day = date;
       } else if (role === "start") {
         const t = time ?? s.time;
-        if (!t) return { applied: true, line: null };
+        if (!t) return { applied: true, news: null };
         if (date !== s.day) patch.day = date;
         if (t !== s.time) patch.time = t;
         if (s.time && s.end_time && (patch.day || patch.time)) {
@@ -231,7 +242,7 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     }
     if (!Object.keys(patch).length) {
       if (role !== "fill-end" && changedAt !== b.changed_at) kit.db.update(bookings).set({ changed_at: changedAt, updated_at: at, updated_by: BY } as any).where(eq(bookings.id, b.id)).run();
-      return { applied: true, line: null };
+      return { applied: true, news: null };
     }
     const finder = finderOf(kit);
     const before = finder?.snapshot();
@@ -251,13 +262,9 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     linkBooking(kit, b.id, BY);
     await pushAfterChange(kit, deps.push);
     if (finder && before) await finder.refindMoved(before, BY);
-    if (!moved) return { applied: true, line: null };
-    // Never a line for a row the change left in clash: that is the route's to sort out, not news.
+    if (!moved) return { applied: true, news: null };
     const row = (kit.db.select().from(route_rows).where(eq(route_rows.booking_id, b.id)).all() as any[])[0];
-    if (row?.status === "clash") { console.warn(`[receive] ${b.provider} ${b.ref}: the change leaves its row in clash`); return { applied: true, line: null }; }
-    if (s.kind === "stay") return { applied: true, line: `${described(b, s)} is now ${dMon(now.day)}–${dMon(now.end_day)}.` };
-    if (role === "end") return { applied: true, line: `${described(b, s)} now arrives ${dMon(now.end_day)}${now.end_time ? ` at ${now.end_time}` : ""}.` };
-    return { applied: true, line: `${described(b, s)} now leaves ${dMon(now.day)} at ${now.time}.` };
+    return { applied: true, news: { kind: "booking", what: "moved", booking: described(b, s), was: datesOf(s), now: datesOf(now), ...lastDayOf([now]), ...(row?.status === "clash" && { no_longer_fits_the_route: true }) } };
   };
 
   /** A new item that fits the route: the one leg or stay it books, by its dates and the places its text names; else null.
@@ -301,18 +308,18 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     let body: any = null;
     try { body = await c.req.json(); } catch { /* refused below */ }
     const items: ImportItem[] = Array.isArray(body?.items) ? body.items.filter((x: unknown) => x && typeof x === "object" && typeof (x as any).ref === "string") : [];
-    const taken: string[] = [], ignored: string[] = [], lines: string[] = [];
+    const taken: string[] = [], ignored: string[] = [], news: News[] = [];
     const seenAt = new Map<string, string | null>();
     const foundStops = new Map<string, any[]>();
     for (const it of items) {
       try {
         const b = ours(it);
         if (b) {
-          if (it.cancelled) { taken.push(it.ref); const line = await cancel(b); if (line) lines.push(line); continue; }
+          if (it.cancelled) { taken.push(it.ref); const n = await cancel(b); if (n) news.push(n); continue; }
           if (!seenAt.has(b.id)) { seenAt.set(b.id, b.changed_at ?? null); foundStops.set(b.id, liveStops(b.id)); }
           const r = await change(b, it, items, seenAt.get(b.id) ?? null, foundStops.get(b.id)!);
           (r.applied ? taken : ignored).push(it.ref);
-          if (r.line) lines.push(r.line);
+          if (r.news) news.push(r.news);
           continue;
         }
         const f = fit(it);
@@ -336,16 +343,14 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
           linkBooking(kit, r.json.booking_id, BY);
         }
         taken.push(it.ref);
-        const s = liveStops(r.json.booking_id)[0];
-        lines.push(`${described(f.booking as { kind: string }, s)} is on the trip now.`);
+        const added = liveStops(r.json.booking_id), s = added[0];
+        news.push({ kind: "booking", what: "added", booking: described(f.booking as { kind: string }, s), now: datesOf(s), ...lastDayOf(added) });
       } catch (e) {
         console.error("[receive] an item failed:", e);
         ignored.push(it.ref);
       }
     }
-    // One plain line per push, only when something on the trip changed.
-    // In the app's own chat (its group) with chat.say; the tell-person intent only when that is missing or refused (Task 13).
-    if (lines.length) await sayLine({ say: deps.say, intent: deps.intent }, lines.join(" "));
+    if (news.length) await deps.tell?.(...news);
     return c.json({ taken, ignored });
   });
 }

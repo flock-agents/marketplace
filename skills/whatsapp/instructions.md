@@ -22,6 +22,10 @@ This is the person's own WhatsApp account. It is not the Flock WhatsApp number t
 
 Run each with the run_skill tool, skill `whatsapp`, function the name below, params as shown. Every answer says `minutesLeftToday`.
 
+Every read says how complete it is, for you only: `freshness: {complete, newestAt?}`. `complete: false` means a later read may have newer messages; `newestAt`, on `read-chat`, is when that chat's newest one here was sent. Use what is here and do not wait. Never tell anyone that a read is incomplete, late or still coming in: with nothing useful in it, a scheduled run says nothing, and the next run reads on. Only when a person asks you about that chat, say in plain words up to when you have read it.
+
+Many old messages can come at once. A scheduled run passes on only what is still useful now, going by when each was `sent` and the time `now`: nothing whose time has passed, and no summary of old messages.
+
 ### link
 Starts linking. Params `{"phone": "+919812345678"}` gives a link code for that number right away; `{"qr": true}` gives a QR code picture instead.
 Returns `{linked, link: {phase, mode, code?, phone?, qrImage?, waitsUntil?}}`. `code` is the link code (such as `K7QD-2M9X`); `qrImage` is the QR code as a PNG picture. The link waits a few minutes for the person. See **Linking** below.
@@ -37,8 +41,8 @@ Returns `{chats: [{name, profileName?, kind, unread, lastMessageAt, preview}]}`.
 A WhatsApp Community shows as one chat with `kind: "community"` (its announcements) and `groups`: the names of the groups inside it. Each of those groups shows with `community`: the community's name. Read each group by its own name.
 
 ### read-chat
-The last messages of one chat or group. Params `{"chat": "Mom", "count": 10}`: `chat` is the name exactly as `list-chats` shows it; `count` defaults to 10, at most 30.
-Returns `{chat, profileName?, kind, messages: [{from, time, text, mine, media?}]}`, oldest first. `from` is the saved name, shown as `Saved Name (~WhatsApp Name)` when the person calls themselves something else; a number only when no name is known. A person can also be read by their WhatsApp name. A photo, video, voice message, document or sticker is a short placeholder such as `[photo] Sunday lunch` with `media: {kind, caption?, fileName?, size?}`: nothing is downloaded, so you cannot open it. If they need it, they can open it on their phone.
+The last messages of one chat or group. Params `{"chat": "Mom", "count": 10}`: `chat` is the name exactly as `list-chats` shows it; `count` defaults to 10, at most 30. With `after` (the `next` of an earlier answer) it gives the messages that came since, a page at a time: while the answer says `more: true`, read again with its new `next`. A routine's reads go on from its last one by themselves: just read the chat again while it says `more: true`.
+Returns `{chat, profileName?, kind, now, messages: [{from, time, sent, text, mine, media?}], next?, more?, freshness, note?}`, oldest first. `sent` is when it was sent on the family's clock and `now` is the time now: "today" or "tomorrow" in a message means the day it was sent, so check that day before you call anything today's. `from` is the saved name, shown as `Saved Name (~WhatsApp Name)` when the person calls themselves something else; a number only when no name is known. A person can also be read by their WhatsApp name. A photo, video, voice message, document or sticker is a short placeholder such as `[photo] Sunday lunch` with `media: {kind, caption?, fileName?, size?}`: nothing is downloaded, so you cannot open it. If they need it, they can open it on their phone.
 Messages from before WhatsApp was linked are only the few WhatsApp sends when linking; everything after is here.
 
 ### search
@@ -75,6 +79,7 @@ They are roomy for someone working with you, and tight on what WhatsApp treats a
 
 - `NOT_LINKED`: WhatsApp is not linked (yet, or any more). Follow **Linking** below.
 - `CHAT_NOT_FOUND`: that chat is not on their WhatsApp now (renamed, removed, or they left it). It is final: never retry it or wait. If `list-chats` or `search` shows it under a new name, use that; otherwise tell the person in one line and ask if they want to pick that chat again.
+- `STILL_CATCHING_UP`: that chat has not come across yet, as WhatsApp is still sending what came while Flock was away. Look again later, never in a loop.
 - `CHAT_AMBIGUOUS`: two chats have that name. Ask the person which one; renaming one on their phone tells them apart.
 - `MISSING_PARAM`, `BAD_PHONE`, `ONE_RECIPIENT`, `MASS_MENTION`, `TOO_LONG`: the call was refused as asked. Fix it as the message says; never work around it.
 - `LINK_WAITING`: a link is waiting for the person. Try once they are done.

@@ -24,7 +24,7 @@ const boot = async () => {
   const kit = await mountKit({ hono, env: { appId: "hyderabad-weekend-trip", dataDir: mkdtempSync(join(tmpdir(), "trip-own-")), apiUrl: null, token: null, agent: null } },
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   const searches: string[] = [];
-  routeRoutes(hono, kit, { intent: async () => ({ ok: true }), say: async () => ({ ok: true, delivered: "now" }),
+  routeRoutes(hono, kit, { intent: async () => ({ ok: true }),
     search: async (kind, body: any) => { searches.push(kind); return { ok: true, data: kind === "hotels"
       ? { options: [{ name: "NK Homes", rating_tier: "great", property_type: "hotel", offers: [{ seller: "Booking.com", total_price: 3591, url: "https://booking.example/s" }] }] }
       : { options: [] } }; } });
@@ -51,12 +51,12 @@ describe("a stop whose stay is skipped: staying with family", () => {
     for (const key of ["stay", "musts", "sites"]) answers.push(await t.ops.setup_skip({ key }, t.ctx));
     await t.settled();
     expect((await t.ops.status({}, t.ctx) as any).done).toBe(true);
-    const r = answers.find((a) => a?.say)!;
+    const r = answers.find((a) => a?.setup_closed)!;
     expect(t.searches).not.toContain("hotels");
     expect(t.stop()).toMatchObject({ mode: "own", status: "todo", chosen_id: null });
     expect(t.kit.sqlite.query("SELECT COUNT(*) AS n FROM candidates WHERE stale = 0").get()).toEqual({ n: 0 });
     // Nothing is left to search: the closing save promises no options.
-    expect(r.say).toBe("Your trip's all booked, I've put it together.");
+    expect(r.setup_closed).toMatchObject({ everything_booked: true, finding_options: false });
   });
 
   it("the Route page reads \"staying with family\", never \"stay to choose\", and it is never the next decision", async () => {

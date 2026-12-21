@@ -89,11 +89,16 @@ describe("the trip-watch routine", () => {
     expect(calls[0][1].checks.map((c: any) => c.number).sort()).toEqual(["12677", "6E 2"]);
   });
 
-  it("the manifest routine carries the brief's exact prompt", () => {
+  it("the routine's prompt takes what is new as facts, and leaves the telling to the agent (owner 2026-12-21)", () => {
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
     const routine = manifest.routines.find((r: any) => r.id === "trip-watch");
     expect(routine).toMatchObject({ handler: "trip-watch", executionMode: "app-relay", trigger: { type: "schedule", cron: "0 7 * * *" } });
-    expect(routine.prompt).toBe("The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else.");
+    for (const t of ["checks below, bookings to look up", "call record_status once", "whether to tell them, what and how is yours to decide", "names, dates, times and prices stay exactly as given", "reply exactly NOTHING_NEW"])
+      expect(routine.prompt, t).toContain(t);
+    expect(manifest.chat).toEqual({ placement: "side" });   // the app posts nothing itself
+    const texts = [routine.prompt, manifest.agentInterface.instructions, ...manifest.agentInterface.operations.map((o: any) => o.description), ...manifest.agentInterface.intents.map((i: any) => i.instructions), readFileSync(join(import.meta.dir, "agent-guide.md"), "utf8")];
+    for (const t of texts) expect(t).not.toMatch(/word for word|say line|said line|one short line/i);
+    expect(manifest.agentInterface.intents.map((i: any) => i.name)).not.toContain("tell-person");
   });
 });
 
@@ -306,9 +311,11 @@ describe("the soon look: one job per flight, 3 hours before it leaves", () => {
     expect(keys()).toHaveLength(2);
   });
 
-  it("the manifest no longer declares trip-watch-soon: trip-watch is the only routine", () => {
+  it("the manifest no longer declares trip-watch-soon; the app's own news has a routine of its own", () => {
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
-    expect(manifest.routines.map((r: any) => r.id)).toEqual(["trip-watch"]);
+    expect(manifest.routines.map((r: any) => r.id)).toEqual(["trip-watch", "trip-news"]);
+    expect(manifest.routines[1]).toMatchObject({ handler: "trip-news", executionMode: "app-relay", trigger: { type: "schedule", cron: "10 7 * * *" } });
+    expect(manifest.routines[0].description + manifest.routines[0].prompt).not.toContain("news");
   });
 });
 
@@ -321,11 +328,11 @@ describe("record_status", () => {
     expect(checks()).toHaveLength(1);
     expect(checks()[0]).toMatchObject({ status: "on_time", changed: false, stop_id: stopOf("6E 2").id });
   });
-  it("delay updates the stop and says it", async () => {
+  it("delay updates the stop and answers what changed, as facts", async () => {
     const { kit, post, stopOf, checks } = await boot();
     await post(flight("6E 2", "A2", "2026-12-10T09:00", "2026-12-10T10:30"));
     const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T10:15", arrive_at: "2026-12-10T11:45" }, "a1", NOW);
-    expect(r).toEqual({ ok: true, changed: true, say: "6E 2 BLR→COK now leaves 10:15 (was 09:00)." });
+    expect(r).toEqual({ ok: true, changed: true, about: { journey: "6E 2", from: "BLR", to: "COK", date: "2026-12-10" }, changes: [{ what: "time", leaves: "2026-12-10 10:15", was: "2026-12-10 09:00", arrives: "2026-12-10 11:45" }] });
     expect(stopOf("6E 2")).toMatchObject({ day: "2026-12-10", time: "10:15", end_time: "11:45", status: "changed" });
     expect(checks()[0].changed).toBe(true);
   });
@@ -333,21 +340,21 @@ describe("record_status", () => {
     const { kit, post, stopOf } = await boot();
     await post(flight("6E 2", "A2", "2026-12-10T21:00"));
     const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "rescheduled", depart_at: "2026-12-11T06:00" }, "a1", NOW);
-    expect(r).toEqual({ ok: true, changed: true, say: "6E 2 BLR→COK now leaves 11 Dec 06:00 (was 10 Dec 21:00)." });
+    expect(r).toEqual({ ok: true, changed: true, about: { journey: "6E 2", from: "BLR", to: "COK", date: "2026-12-10" }, changes: [{ what: "time", leaves: "2026-12-11 06:00", was: "2026-12-10 21:00" }] });
     expect(stopOf("6E 2")).toMatchObject({ day: "2026-12-11", time: "06:00" });
   });
-  it("cancel says it and marks the stop", async () => {
+  it("cancel answers it and marks the stop", async () => {
     const { kit, post, stopOf } = await boot();
     await post(flight("6E 2", "A2", "2026-12-10T09:00"));
     const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "cancelled" }, "a1", NOW);
-    expect(r).toEqual({ ok: true, changed: true, say: "6E 2 BLR→COK on 10 Dec is cancelled." });
+    expect(r).toEqual({ ok: true, changed: true, about: { journey: "6E 2", from: "BLR", to: "COK", date: "2026-12-10" }, changes: [{ what: "cancelled" }] });
     expect(stopOf("6E 2").status).toBe("cancelled");
   });
-  it("waitlist to confirmed says it", async () => {
+  it("waitlist to confirmed answers both seats", async () => {
     const { kit, post, stopOf } = await boot();
     await post(train("12677", "P1", "2026-12-20T06:15", "WL 12"));
     const r = recordStatus(kit, { stop_id: stopOf("12677").id, status: "on_time", seat_status: "CNF B2 34" }, "a1", NOW);
-    expect(r).toEqual({ ok: true, changed: true, say: "Train 12677 on 20 Dec: now CNF B2 34 (was WL 12)." });
+    expect(r).toEqual({ ok: true, changed: true, about: { journey: "12677", from: "SBC", to: "ERS", date: "2026-12-20" }, changes: [{ what: "seat", now: "CNF B2 34", was: "WL 12" }] });
     expect(stopOf("12677").seat_status).toBe("CNF B2 34");
   });
   it("late arrival mentions check-in", async () => {
@@ -355,12 +362,21 @@ describe("record_status", () => {
     await post(flight("6E 2", "A2", "2026-12-10T09:00", "2026-12-10T10:30"));
     await post({ kind: "stay", provider: "Booking.com", ref: "S1", travellers: ["Shiva"], source: "chat", stay: { name: "Tea Valley Resort", address: "Munnar", check_in: "2026-12-10", check_out: "2026-12-12", check_in_time: "12:00" } });
     const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T12:00", arrive_at: "2026-12-10T13:30" }, "a1", NOW);
-    expect(r).toEqual({ ok: true, changed: true, say: "6E 2 BLR→COK now leaves 12:00 (was 09:00). Check-in at Tea Valley Resort is 12:00; tell them you'll be late?" });
+    expect(r).toEqual({ ok: true, changed: true, about: { journey: "6E 2", from: "BLR", to: "COK", date: "2026-12-10" }, changes: [{ what: "time", leaves: "2026-12-10 12:00", was: "2026-12-10 09:00", arrives: "2026-12-10 13:30", late_for_check_in: { stay: "Tea Valley Resort", check_in: "12:00" } }] });
+  });
+  it("late for check-in by the delay alone says it is worked out", async () => {
+    const { kit, post, stopOf } = await boot();
+    await post(flight("6E 2", "A2", "2026-12-10T09:00", "2026-12-10T10:30"));
+    await post({ kind: "stay", provider: "Booking.com", ref: "S1", travellers: ["Shiva"], source: "chat", stay: { name: "Tea Valley Resort", address: "Munnar", check_in: "2026-12-10", check_out: "2026-12-12", check_in_time: "12:00" } });
+    const r: any = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T12:00" }, "a1", NOW);
+    expect(r.changes).toEqual([{ what: "time", leaves: "2026-12-10 12:00", was: "2026-12-10 09:00", late_for_check_in: { stay: "Tea Valley Resort", check_in: "12:00", if_the_flight_takes_as_long: true } }]);
   });
   it("a departure change without an arrival moves the arrival by as much", async () => {
     const { kit, post, stopOf } = await boot();
     await post(flight("6E 2", "A2", "2026-12-10T22:00", "2026-12-10T23:30"));
-    recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T23:15" }, "a1", NOW);
+    const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T23:15" }, "a1", NOW);
+    expect(r).toMatchObject({ changes: [{ what: "time", leaves: "2026-12-10 23:15", was: "2026-12-10 22:00" }] });
+    expect(JSON.stringify(r)).not.toContain("arrives");   // the new arrival is the app's estimate, never handed over as reported
     expect(stopOf("6E 2")).toMatchObject({ day: "2026-12-10", time: "23:15", end_day: "2026-12-11", end_time: "00:45" });
   });
   it("a seat status written another way is not a change", async () => {
@@ -375,18 +391,18 @@ describe("record_status", () => {
     await post(flight("6E 2", "A2", "2026-12-10T09:00", "2026-12-10T10:30"));
     await post({ kind: "stay", provider: "Booking.com", ref: "S1", travellers: ["Shiva"], source: "chat", stay: { name: "Tea Valley Resort", address: "Munnar", check_in: "2026-12-10", check_out: "2026-12-12", check_in_time: "10:00" } });
     const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T12:00" }, "a1", NOW);
-    expect(r).toEqual({ ok: true, changed: true, say: "6E 2 BLR→COK now leaves 12:00 (was 09:00)." });
+    expect(r).toEqual({ ok: true, changed: true, about: { journey: "6E 2", from: "BLR", to: "COK", date: "2026-12-10" }, changes: [{ what: "time", leaves: "2026-12-10 12:00", was: "2026-12-10 09:00" }] });
   });
-  it("a gate beside a time change is said on a later check", async () => {
+  it("a gate beside a time change comes with it, once", async () => {
     const { kit, post, stopOf } = await boot();
     await post(flight("6E 2", "A2", "2026-12-10T12:00"));
     const id = stopOf("6E 2").id;
     const first = recordStatus(kit, { stop_id: id, status: "delayed", depart_at: "2026-12-10T12:30", gate: "7" }, "a1", "2026-12-10T08:00");
-    expect(first).toEqual({ ok: true, changed: true, say: "6E 2 BLR→COK now leaves 12:30 (was 12:00)." });
+    expect(first).toEqual({ ok: true, changed: true, about: { journey: "6E 2", from: "BLR", to: "COK", date: "2026-12-10" }, changes: [{ what: "time", leaves: "2026-12-10 12:30", was: "2026-12-10 12:00" }, { what: "gate", gate: "7" }] });
     const next = recordStatus(kit, { stop_id: id, status: "delayed", depart_at: "2026-12-10T12:30", gate: "7" }, "a1", "2026-12-10T09:00");
-    expect(next).toEqual({ ok: true, changed: true, say: "6E 2 leaves from gate 7." });
-    const again = recordStatus(kit, { stop_id: id, status: "delayed", depart_at: "2026-12-10T12:30", gate: "7" }, "a1", "2026-12-10T10:00");
-    expect(again).toEqual({ ok: true, changed: false });
+    expect(next).toEqual({ ok: true, changed: false });
+    const moved = recordStatus(kit, { stop_id: id, status: "delayed", depart_at: "2026-12-10T12:30", gate: "9" }, "a1", "2026-12-10T10:00");
+    expect(moved).toMatchObject({ changed: true, changes: [{ what: "gate", gate: "9" }] });
   });
   it("gate alone only near departure", async () => {
     const { kit, post, stopOf, checks } = await boot();
@@ -395,20 +411,16 @@ describe("record_status", () => {
     const far = recordStatus(kit, { stop_id: id, status: "on_time", gate: "12" }, "a1", "2026-12-10T08:00");   // 7h before
     expect(far).toEqual({ ok: true, changed: false });
     const near = recordStatus(kit, { stop_id: id, status: "on_time", gate: "14" }, "a1", "2026-12-10T10:00");  // 5h before
-    expect(near).toEqual({ ok: true, changed: true, say: "6E 2 leaves from gate 14." });
+    expect(near).toEqual({ ok: true, changed: true, about: { journey: "6E 2", from: "BLR", to: "COK", date: "2026-12-10" }, changes: [{ what: "gate", gate: "14" }] });
     const again = recordStatus(kit, { stop_id: id, status: "on_time", gate: "14" }, "a1", "2026-12-10T11:00");
     expect(again).toEqual({ ok: true, changed: false });
     expect(checks()).toHaveLength(3);
   });
-  it("several changes in one call: one line, the most important", async () => {
+  it("several changes in one call: all of them, all saved, once", async () => {
     const { kit, post, stopOf } = await boot();
     await post(train("12677", "P1", "2026-12-20T06:15", "WL 12"));
     const r = recordStatus(kit, { stop_id: stopOf("12677").id, status: "delayed", depart_at: "2026-12-20T07:00", seat_status: "CNF B2 34" }, "a1", NOW) as any;
-    expect(r.say).toBe("12677 SBC→ERS now leaves 07:00 (was 06:15).");
-    // Only what was said is saved: the seat change is still news, so the next check says it.
-    expect(stopOf("12677")).toMatchObject({ time: "07:00", seat_status: "WL 12" });
-    const next = recordStatus(kit, { stop_id: stopOf("12677").id, status: "delayed", depart_at: "2026-12-20T07:00", seat_status: "CNF B2 34" }, "a1", NOW) as any;
-    expect(next).toEqual({ ok: true, changed: true, say: "Train 12677 on 20 Dec: now CNF B2 34 (was WL 12)." });
+    expect(r).toMatchObject({ ok: true, changed: true, about: { journey: "12677" }, changes: [{ what: "time", leaves: "2026-12-20 07:00", was: "2026-12-20 06:15" }, { what: "seat", now: "CNF B2 34", was: "WL 12" }] });
     expect(stopOf("12677")).toMatchObject({ time: "07:00", seat_status: "CNF B2 34" });
     const again = recordStatus(kit, { stop_id: stopOf("12677").id, status: "delayed", depart_at: "2026-12-20T07:00", seat_status: "CNF B2 34" }, "a1", NOW) as any;
     expect(again).toEqual({ ok: true, changed: false });

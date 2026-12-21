@@ -55,7 +55,8 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    ids answered (also when their facts are already saved), `partly` (an open setup question answered in part: only its missing
    piece, worded to recall what they said; the setup status asks that in place of the question, once: the next reply that answers it
    closes it (`answers_ask`: a bare "no" counts, a line wholly about something else does not, `cycle.ts answersAsk`), but only
-   once its ask was really sent, an assistant line since the hand-out carrying most of its words, `closeHandedOut`;
+   once its ask was really sent, an assistant line since the hand-out carrying most of its words, `closeHandedOut`; "anything special?"
+   also when the read's `asked` says it was put in other words, or its `answered` that the new lines are its answer, `wasPut`;
    a quick plan sent in its place takes the hand-out back), `touches` (planned meals it
    changes, with what the family wants there; owner, 8 Dec: a meal named with no day, "curd rice for Aarav for dinner", is the
    next one of that meal still ahead, today's when it has not been eaten yet by the time now the read is given, else
