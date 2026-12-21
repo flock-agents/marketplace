@@ -58,7 +58,7 @@ export function schemaProblems(s: any, v: unknown, path = "$", out: string[] = [
   return out;
 }
 
-export type Usage = { out: number; think: number; cost: number };
+export type Usage = { out: number; think: number; cost: number; finish?: string };
 /** Every call's spend, for the run's summary. */
 export const spend = { calls: 0, in: 0, out: 0, cost: 0 };
 
@@ -77,7 +77,7 @@ export async function chat(o: { model: string; system: string; user: string; max
       const j: any = await r.json();
       const content = j?.choices?.[0]?.message?.content;
       spend.calls++; spend.in += j?.usage?.prompt_tokens ?? 0; spend.out += j?.usage?.completion_tokens ?? 0; spend.cost += j?.usage?.cost ?? 0;
-      if (o.usage) { o.usage.out += j?.usage?.completion_tokens ?? 0; o.usage.think += j?.usage?.completion_tokens_details?.reasoning_tokens ?? 0; o.usage.cost += j?.usage?.cost ?? 0; }
+      if (o.usage) { o.usage.out += j?.usage?.completion_tokens ?? 0; o.usage.think += j?.usage?.completion_tokens_details?.reasoning_tokens ?? 0; o.usage.cost += j?.usage?.cost ?? 0; o.usage.finish = j?.choices?.[0]?.finish_reason ?? o.usage.finish; }
       if (r.ok && typeof content === "string" && content.trim()) return content;
       last = j?.error ? JSON.stringify(j.error).slice(0, 300)
         : `no answer: finish ${j?.choices?.[0]?.finish_reason ?? "?"}, provider ${j?.provider ?? "?"}, out ${j?.usage?.completion_tokens ?? "?"} (think ${j?.usage?.completion_tokens_details?.reasoning_tokens ?? "?"})`;
@@ -87,23 +87,36 @@ export async function chat(o: { model: string; system: string; user: string; max
   throw new Error(last);
 }
 
-export type CallRow = { purpose: string; tier: string; ms: number; ok: boolean; attempts: number; out: number; think: number; cost: number };
+export type CallRow = { purpose: string; tier: string; ms: number; ok: boolean; attempts: number; out: number; think: number; cost: number; finish?: string; effort?: string };
+
+/** An eval's per-purpose reasoning override (eval only, never the app's tiers): EVAL_REASONING_FOR="revise:high" asks every call of
+ *  that purpose with reasoning { effort: "high" } on its own tier's model, with EVAL_REASONING_TOKENS (default 64000) answer room so
+ *  the reasoning cannot use it all up. Several: "revise:high,plan:medium". Unset: prod's efforts. */
+export function reasoningOverride(env: string | undefined = process.env.EVAL_REASONING_FOR, tokens = Number(process.env.EVAL_REASONING_TOKENS) || 64_000):
+  ((req: ModelRequest) => { reasoning: { effort: string }; maxTokens: number } | undefined) | undefined {
+  const map = new Map((env ?? "").split(",").map((x) => x.trim().split(":").map((y) => y.trim())).filter((x) => x.length === 2 && x[0] && x[1]) as [string, string][]);
+  return map.size ? (req) => { const effort = map.get(req.purpose ?? ""); return effort ? { reasoning: { effort }, maxTokens: tokens } : undefined; } : undefined;
+}
 
 /** The app's ModelCall as Flock gives it, over OpenRouter: `upstream` per tier, temperature 0.4, the schema in the system
  *  prompt, one retry on an answer that is not JSON or does not fit. Every call is logged to `sink`. `tokenCap`: the most reply
  *  tokens a call may ask for (16000 unless a replay tries more). `temperature`: every call's (0.4, Flock's, unless given);
  *  `temperatureFor`: one call's, by its request (undefined: `temperature`), e.g. the read and its verify at 0 (eval only). */
-export function appModel(o: { temperature?: number; temperatureFor?: (req: ModelRequest) => number | undefined; upstream: { balanced: string; fast: string; best?: string; "balanced-reasoning"?: string }; noThink?: boolean; prodTiers?: boolean; tokenCap?: number; retier?: (req: ModelRequest) => ModelRequest; sink?: { push: (row: CallRow) => unknown }; onFail?: (req: ModelRequest, r: Extract<ModelResult, { ok: false }>) => void }) {
+export function appModel(o: { temperature?: number; temperatureFor?: (req: ModelRequest) => number | undefined; upstream: { balanced: string; fast: string; best?: string; "balanced-reasoning"?: string }; noThink?: boolean; prodTiers?: boolean; tokenCap?: number; retier?: (req: ModelRequest) => ModelRequest; sink?: { push: (row: CallRow) => unknown }; onFail?: (req: ModelRequest, r: Extract<ModelResult, { ok: false }>) => void;
+  /** One call's reasoning and answer room, by its request (undefined: the tier's); default: reasoningOverride() from the env. */
+  reasoningFor?: (req: ModelRequest) => { reasoning: object; maxTokens?: number } | undefined }) {
+  const reasoningFor = o.reasoningFor ?? reasoningOverride();
   return async (req0: ModelRequest): Promise<ModelResult> => {
     const req = o.retier ? o.retier(req0) : req0;
     const t0 = Date.now(), upstream = (req.tier === "best" ? o.upstream.best : o.upstream[req.tier]) ?? o.upstream.balanced;
     // As Flock's own routes run them: balanced and balanced-reasoning think a little (reasoning low), best medium, fast does not think.
-    const reasoning = o.prodTiers ? (req.tier === "fast" ? { enabled: false } : { effort: req.tier === "best" ? "medium" : "low" }) : undefined;
+    const over = reasoningFor?.(req);
+    const reasoning = over ? over.reasoning : o.prodTiers ? (req.tier === "fast" ? { enabled: false } : { effort: req.tier === "best" ? "medium" : "low" }) : undefined;
     const system = req.schema ? `${req.system}\n\nOutput ONLY one JSON value matching this JSON Schema: no prose, no code fence.\n${JSON.stringify(req.schema)}` : req.system;
     let problem = "", attempts = 0;
     const usage: Usage = { out: 0, think: 0, cost: 0 };
     const done = (r: ModelResult) => {
-      o.sink?.push({ purpose: req.purpose ?? "", tier: req.tier, ms: Date.now() - t0, ok: r.ok, attempts, ...usage });
+      o.sink?.push({ purpose: req.purpose ?? "", tier: req.tier, ms: Date.now() - t0, ok: r.ok, attempts, ...usage, ...(over ? { effort: String((over.reasoning as { effort?: unknown }).effort ?? "set") } : {}) });
       if (!r.ok) o.onFail?.(req, r);
       return r;
     };
@@ -112,7 +125,7 @@ export function appModel(o: { temperature?: number; temperatureFor?: (req: Model
       let text: string;
       try {
         text = await chat({ model: upstream, system, user: attempt === 0 ? req.user : `${req.user}\n\nYour last output could not be used (${problem}). Output only the JSON.`,
-          maxTokens: Math.min(req.maxTokens ?? 4000, o.tokenCap ?? 16000), temperature: o.temperatureFor?.(req) ?? o.temperature ?? 0.4, noThink: o.noThink, reasoning, usage });
+          maxTokens: over?.maxTokens ?? Math.min(req.maxTokens ?? 4000, o.tokenCap ?? 16000), temperature: o.temperatureFor?.(req) ?? o.temperature ?? 0.4, noThink: o.noThink, reasoning, usage });
       } catch (e) { return done({ ok: false, code: "unavailable", message: String(e) }); }
       if (!req.schema) return done({ ok: true, text, model: upstream });
       let json: unknown;
