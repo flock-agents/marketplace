@@ -29,6 +29,21 @@ describe("a meal's facts", () => {
     const [f] = mealFacts([meal("Dinner", [{ who: "asha", dishes: ["Dal"], note: "less salt" }, { who: "noor", dishes: ["Dal", "Egg curry"], note: "two eggs" }])], TREE, SLOTS);
     expect(f.notes).toEqual(["less salt for Asha", "two eggs for Noor"]);
   });
+  it("a real food limit is marked as one, a wish is only a note", () => {
+    const rule = (id: string, text: string, more: object = {}) => ({ id, text, meals: [], hard: true, said: { quote: "", by: null, on: null }, ...more });
+    const has: Record<string, object[]> = { noor: [rule("n1", "no onion, allergic", { shape: { exclude: [{ group: "onion" }] } }), rule("n2", "less oil", { hard: false }), rule("n3", "2 phulkas", { shape: { include: [{ dish: "phulka", count: 2 }] } })],
+      asha: [rule("a1", "no egg", { days: "Thursdays" }), rule("a2", "no curd", { meals: ["Dinner"] })], ravi: [rule("r1", "diabetic")] };
+    const tree = [{ ...one("household", "Home"), kind: "household" as const, needs: [rule("h1", "never beef")] }, ...TREE.map((n) => ({ ...n, needs: has[n.id] }))] as TreeNode[];
+    const [box] = mealFacts([meal("Noor's box", [{ who: "noor", dishes: ["Poha"] }])], tree, SLOTS);
+    expect(box.limits).toEqual(["Noor: no onion, allergic"]);
+    expect(box.notes).toBeUndefined();
+    const [lunch, dinner] = mealFacts([meal("Lunch", [{ who: "household", dishes: ["Dal"] }]), meal("Dinner", [{ who: "household", dishes: ["Dal"] }, { who: "noor", dishes: ["Dal"], note: "less oil" }])], tree, SLOTS);
+    expect(lunch.limits).toEqual(["Noor: no onion, allergic", "Ravi: diabetic"]);
+    // Beside a note the home's own rule is named too: the note may be about it.
+    expect(dinner.limits).toEqual(expect.arrayContaining(["Asha: no curd", "Noor: no onion, allergic", "Ravi: diabetic", "everyone: never beef"]));
+    expect(dinner.notes).toEqual(["less oil for Noor"]);
+    expect(mealFacts([meal("Lunch", [{ who: "household", dishes: ["Dal"] }], "2026-11-26")], tree, SLOTS)[0].limits).toContain("Asha: no egg");
+  });
   it("a meal only one person eats says who it is for; one most eat does not list them", () => {
     const [solo, most] = mealFacts([meal("Lunch", [{ who: "noor", dishes: ["Curd rice"] }]), meal("Dinner", [{ who: "asha", dishes: ["Dal"] }, { who: "ravi", dishes: ["Dal"] }])], TREE, SLOTS);
     expect([solo.for, solo.dishes]).toEqual(["Noor", "Curd rice"]);

@@ -44,7 +44,7 @@ routine's where, each node's stays and away, and whether it is usually home (`co
 meal) has none, and only a meal with no plates at all is everyone's. Plates stay internal: the
 message and the Week page show the meal's dishes, then what is made especially for someone ("Missi roti for Evani"), and a
 kitchen note only on a plate that differs from the meal's shared dishes (a standing need is never a note; the agent's facts
-carry every plate's note, `mealFacts`).
+carry every plate's note, `mealFacts`, and each firm rule that keeps a food off someone's plate apart, as `limits`).
 
 ## The cycle
 

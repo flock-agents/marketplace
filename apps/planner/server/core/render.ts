@@ -2,10 +2,12 @@
 // someone as for them ("Ragi dosa for Grandpa", "Curd rice for Riya"). Plates, boxes and packing are internal and never shown;
 // nothing else internal is rendered either: no scores, ids, reasons or rules. The Week page reads the same view (dishesFor).
 import { dayName, weekdayOf } from "../dates";
+import { daysHold } from "./check";
 import { chatName } from "./names";
+import { eaters, needsFor } from "./presence";
 import { ASSISTANT } from "./householdStore";
 import { mealRank } from "./slots";
-import type { Household, PlannedMeal, RoutineMeal, TreeNode } from "./types";
+import type { Household, Need, PlannedMeal, RoutineMeal, TreeNode } from "./types";
 
 const STATUS_WORDS: Record<Exclude<PlannedMeal["status"], "cook">, string> = { eat_out: "eating out", order_in: "ordering in", leftovers: "leftovers", skip: "no meal" };
 
@@ -135,8 +137,8 @@ export function daysText(meals: readonly PlannedMeal[], tree: readonly TreeNode[
 }
 
 /** One meal as a fact for the agent: its date and weekday, the meal and whom it is for when it is not everyone's, all its dishes,
- *  and what its plates need. */
-export type MealFact = { date: string; day: string; meal: string; for?: string; dishes: string; notes?: string[] };
+ *  what someone at it must not have (`limits`), and the notes on its plates. */
+export type MealFact = { date: string; day: string; meal: string; for?: string; dishes: string; limits?: string[]; notes?: string[] };
 
 /** A meal's dishes in full, each with who has it: nothing for a dish everyone at the meal has, "not for Riya" for one most have,
  *  "for Riya" for one only some have. The meal's own plates decide, never what else a person eats that day. */
@@ -164,15 +166,29 @@ function someOnly(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
   return people(home) > 1 && people(home.filter(has)) * 2 <= people(home) ? who : [];
 }
 
+/** A firm rule that keeps a food off a plate, never a wish ("less oil") or a dish to have: hard, and its shape, when it has one,
+ *  leaves something out. */
+const keepsOff = ({ hard, shape }: Pick<Need, "hard" | "shape">): boolean => hard && (!shape || "exclude" in shape || ("when" in shape && !!shape.when.not?.length));
+/** What the people at a meal must not have, in the family's rule, each with whose it is. The whole home's own is in every dish they
+ *  eat, so it is named only beside a plate's note, which may be about it. `people`: whom the meal is for, [] for everyone. */
+function limitsAt(m: PlannedMeal, tree: readonly TreeNode[], people: readonly string[]): string[] {
+  const at = people.length ? [...people] : eaters(tree).filter((n) => n.presence?.usuallyHome !== false || m.plates.some((p) => p.who === n.id)).map((n) => n.id);
+  const home = m.plates.some((p) => p.note?.trim()) ? undefined : tree.find((n) => n.kind === "household")?.id;
+  const present = at.map((who) => ({ who, packed: false }));
+  const rules = at.flatMap((who) => needsFor(tree, who, present, m.date, m.meal)).filter((x) => keepsOff(x) && x.node !== home && daysHold(x.days, weekdayOf(m.date)) !== false);
+  return [...new Set(rules.map((x) => `${chatName(tree, x.node)}: ${x.text.trim()}${daysHold(x.days, weekdayOf(m.date)) === null ? ` (${x.days})` : ""}`))];
+}
+
 /** Meals as facts, in chat order. Nothing the chat's list leaves out to read shorter is left out here (owner, 21 Dec: the agent
  *  decides what to share, so it is given everything): a dish also in someone's box, and every plate's note, also one the family's
- *  page leaves out (notesFor): "no onion" on a box only one person eats is what they can't have. */
+ *  page leaves out (notesFor): "no onion" on a box only one person eats is what they can't have. A note may be a wish, so a real limit is marked as one (limitsAt). */
 export function mealFacts(meals: readonly PlannedMeal[], tree: readonly TreeNode[], slots: readonly RoutineMeal[]): MealFact[] {
   return inChatOrder(meals, slots).map((m) => {
     const people = slots.find((s) => low(s.name) === low(m.meal))?.for ?? someOnly(m, tree);
+    const limits = m.status === "cook" ? limitsAt(m, tree, people) : [];
     const notes = m.status === "cook" ? m.plates.filter((p) => p.note?.trim()).map((p) => noteText(p, tree)) : [];
     return { date: m.date, day: dayName(weekdayOf(m.date)), meal: m.meal, ...(people.length ? { for: andNames(people.map((who) => chatName(tree, who))) } : {}),
-      dishes: dishesInFull(m, tree), ...(notes.length ? { notes } : {}) };
+      dishes: dishesInFull(m, tree), ...(limits.length ? { limits } : {}), ...(notes.length ? { notes } : {}) };
   });
 }
 

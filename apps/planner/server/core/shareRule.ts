@@ -8,5 +8,6 @@ export const SHARE_RULE = "Whether to tell them, what and how is yours to decide
 /** How the planner's own questions are given, wherever `open_questions` is. */
 export const OPEN_QUESTIONS_SAY = "`open_questions`: what the Meal Planner would like to know (`find_out`, `why`), one at a time; ask it in your own words, and do `then` with the answer. "
   + "Beside another question or an open cart, word it so that a plain yes can mean only one of the two. ";
-/** What a meal's `notes` are, wherever meals are given. */
-export const PLATE_NOTES_SAY = "a meal's `notes` are for one person's plate: what they can't have matters, a wish that is the same every day (less oil) seldom needs saying";
+/** What a meal's `limits` and `notes` are, wherever meals are given. */
+export const PLATE_NOTES_SAY = "a meal's `limits` are what someone at it must not have (an allergy, a health or religious rule, a diet): firm, so never drop or soften one when it matters to what you say; "
+  + "its `notes` are for one person's plate: one that is not among the `limits` is a wish, and a wish that is the same every day (less oil) seldom needs saying";
