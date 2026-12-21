@@ -4,7 +4,7 @@
 // WebSocket are stood in for. package.test.ts checks the shipped bundle is built from these same patched files.
 //
 // Needs tools/whatsapp-bundle installed (bun install there). Run: bun test tests/whatsapp/offline-batches.test.ts
-import { afterAll, beforeAll, describe, expect, it, mock } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, mock, spyOn } from "bun:test";
 import { createCipheriv, createHmac, randomBytes } from "crypto";
 import { EventEmitter } from "events";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "fs";
@@ -32,14 +32,16 @@ let saysDone = true;
 /** What the server waits for before it hands over batch `n`. */
 let beforeBatch: (n: number) => Promise<void> = async () => {};
 let decode: (b: Buffer) => Promise<Node>;
+/** The connection open now. */
+let server: FakeServer;
 
 class FakeServer extends EventEmitter {
   isOpen = false; isClosed = false; isClosing = false; isConnecting = false;
-  constructor(public url: URL, public config: any) { super(); this.setMaxListeners(0); }
+  constructor(public url: URL, public config: any) { super(); this.setMaxListeners(0); server = this; }
   connect(): void { this.isOpen = true; setTimeout(() => this.emit("open"), 1); }
   async close(): Promise<void> { this.isOpen = false; this.isClosed = true; }
   send(data: Uint8Array, cb?: (e?: Error) => void): boolean { cb?.(); void this.answer(Buffer.from(data)); return true; }
-  private give(...nodes: any[]): void { this.emit("message", nodes); }
+  give(...nodes: any[]): void { this.emit("message", nodes); }
 
   private async answer(data: Buffer): Promise<void> {
     const node = await decode(data).catch(() => null);
@@ -109,7 +111,7 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
     mock.module(join(LIB, "Utils/noise-handler.js"), () => ({
       makeNoiseHandler: () => ({
         encodeFrame: (d: Uint8Array) => d, encrypt: (d: Uint8Array) => d, processHandshake: () => new Uint8Array(), finishInit: async () => {},
-        decodeFrame: async (frames: any[], onFrame: (f: any) => void) => { for (const f of frames) onFrame(f); },
+        decodeFrame: async (frames: any[], onFrame: (f: any) => void) => { for (const f of frames) { if (f?.unreadable) throw new Error(f.unreadable); onFrame(f); } },
       }),
     }));
     mock.module(join(LIB, "Socket/Client/index.js"), () => ({ WebSocketClient: FakeServer }));
@@ -173,6 +175,23 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
       expect(acked).toContain("ST");
       expect(((await wa.search({ query: "on holiday" })) as any).messages).toEqual([]);
     } finally { wa.shutdown(); }
+  }, 60_000);
+
+  it("what the library cannot read or handle leaves one line with the error's kind, never its text; the other messages still come", async () => {
+    saysDone = true;
+    const { wa } = await serviceWith(6);
+    const words = "919822222222 wrote: fees are due";
+    queue.splice(3, 0, { tag: "message", get attrs(): Record<string, string> { throw new TypeError(words); } });
+    const said = spyOn(console, "error").mockImplementation(() => {});
+    const lines = () => said.mock.calls.map((c) => c.join(" "));
+    try {
+      const r: any = await wa.readChat({ chat: GROUPS[0], count: 30, after: "none" });
+      expect(r.messages.map((m: any) => m.text)).toEqual(["notice 0", "notice 2", "notice 4"]);
+      expect(lines()).toEqual(["[whatsapp] error in handling received frame: TypeError"]);
+      server.give({ unreadable: words });
+      await until(() => lines().length === 2);
+      expect(lines()[1]).toBe("[whatsapp] error in decoding frame: Error");
+    } finally { said.mockRestore(); wa.shutdown(); }
   }, 60_000);
 
   it("a signature made with someone else's key is refused (what the check of WhatsApp's own certificate rests on)", () => {

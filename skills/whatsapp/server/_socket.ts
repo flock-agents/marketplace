@@ -137,6 +137,20 @@ export async function contactsSynced(auth: AuthHandle): Promise<boolean> {
   } catch { return false; }
 }
 
+/** What Baileys logs for an error it catches itself: data it cannot read, a handler that failed. */
+const CAUGHT_BY_BAILEYS = new Set(["error in decoding frame", "error in handling received frame"]);
+
+/** `logger`, silent as it may be, with a line on stderr for each error Baileys catches itself. Only the error's kind: its
+ *  text can hold a word of a message, a phone number or a part of a key. */
+export function tracingCaughtErrors(logger: any): any {
+  return Object.assign(Object.create(logger), {
+    error(details: any, message?: string): void {
+      if (CAUGHT_BY_BAILEYS.has(message ?? "")) console.error(`[whatsapp] ${message}: ${details?.err instanceof Error ? details.err.name : "unknown"}`);
+      logger.error(details, message);
+    },
+  });
+}
+
 /** Baileys' settings for one connection. */
 export function socketConfig(lib: BaileysLib, opts: { env: Record<string, string | undefined>; auth: AuthHandle; version: number[]; logger: any; bunVersion?: string }): Record<string, unknown> {
   const proxy = egressOf(opts.env, opts.bunVersion);
@@ -144,7 +158,7 @@ export function socketConfig(lib: BaileysLib, opts: { env: Record<string, string
   return {
     version: opts.version,
     auth: { creds: opts.auth.state.creds, keys: lib.makeCacheableSignalKeyStore(opts.auth.state.keys, opts.logger) },
-    logger: opts.logger,
+    logger: tracingCaughtErrors(opts.logger),
     browser: BROWSER,
     ...(agent ? { agent } : {}),
     connectTimeoutMs: 20_000,

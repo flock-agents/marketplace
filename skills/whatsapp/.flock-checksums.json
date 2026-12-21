@@ -4,7 +4,7 @@
   "sourceVersion": "2.3.6-beta.1",
   "sourceTag": "whatsapp-v2.3.6-beta.1",
   "files": {
-    "CHANGELOG.md": "c6380db67d780e546e06bb39ba6e792b2acb7171ae74214453a75b845f79f104",
+    "CHANGELOG.md": "d9fa5a829b3712b7a2247c29869d6f95de8287223fcacaa74b81b90947ddd482",
     "flock.skill.json": "e20421c9148d74fd23da181a9ecec18a72aa2e32e38032c56c3ddbddc3b12fc8",
     "icon.svg": "1d9a927c3ad3cca31305211227611789007bb568d9414e9a78e1be9f84569e9f",
     "instructions.md": "38de754304754c77717e47be22d8b41b17467f72960ed62bebd76fc48ae9e019",
@@ -12,7 +12,7 @@
     "server/_limits.ts": "db80bfdda70268e3469fe50fe12d6bea0e19e2d93f4ebf4cb792d330a7b8e8b1",
     "server/_mcp.ts": "38d08f5d89cd425bacb8ddf22748a3557088a69b96f798fcfdb5309aa81688cf",
     "server/_messages.ts": "02236991b4fee837da8a2b95159bce1538b0e31a4a99d7e8296a5564ae15c9a2",
-    "server/_socket.ts": "6ee80fff398ab145c166c5f76c48a2f6bddafaa6d20cbbf8fc85f7bae572a69a",
+    "server/_socket.ts": "4aa344445f65448455d1149ba2b505e0234672a509dca47e5e1cebd10fcacb02",
     "server/_store.ts": "f87268212ef4489e1f16afa015a764f6b6a591a6f81685f78a10fc2f2230639a",
     "server/_tools.ts": "6908777609d9cd3b0f6fbe8c1ddae4baf6e3cddaac8031f9e0e3015244c8a0e4",
     "server/_whatsapp.ts": "44ad0c691c8092fc20138e9d3f61e200dd0ef54dd35b6345ace13b10ab39ad1e",

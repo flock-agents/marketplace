@@ -6,6 +6,7 @@
 - Contacts' status updates that wait with the messages are now acknowledged (and still never read), so they no longer hold back what is queued behind them.
 - Our patch carries on: upstream's catch-up fix (PR #3014, in 7.2.0) and edits given out on their own.
 - Pinning a message no longer shows as an empty "[message]".
+- An error the library now catches itself (data it cannot read, a handler that failed) leaves one line on stderr with the error's kind. Its text is left out: it can hold a word of a message, a phone number or a part of a key.
 
 ## 2.3.5-beta.1
 
