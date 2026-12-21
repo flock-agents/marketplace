@@ -728,8 +728,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.13.3-beta.1",
-      "latestTag": "trip-planner-v0.13.3-beta.1",
+      "latestVersion": "0.13.3-beta.2",
+      "latestTag": "trip-planner-v0.13.3-beta.2",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-11-23T00:00:00Z",
       "updatedAt": "2026-12-21T00:00:00Z"

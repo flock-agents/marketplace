@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.3-beta.2
+
+The setup hands the agent what it needs to know, never words to send (owner 2026-12-21).
+
+- `status` says what is still to find out, and why where it helps; the agent asks in its own words. What was asked is kept by item, as before, never by text.
+- The save that closes the setup answers `setup_closed` in place of `say`, `intro` and `instructions`: whether options are being found or everything is booked, and the dashboard with what it holds and its link. The agent tells the family what helps; the link goes exactly as given.
+
 ## 0.13.3-beta.1
 
 The app hands the agent facts, never words to send (owner 2026-12-21: "Apps should not force a content ever"). The agent decides whether, what and how to say it, and may say nothing. Names, dates, times and prices are never changed.

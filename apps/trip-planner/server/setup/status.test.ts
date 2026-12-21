@@ -13,7 +13,7 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
 import { routeRoutes } from "../route/routes";
 import { mountBriefRoutes } from "../search/routes";
 import { setupRoutes } from "./routes";
-import { QUESTIONS } from "./items";
+import { KEYS, NEEDS } from "./items";
 import { agentOps } from "../agentOps";
 
 const boot = async () => {
@@ -35,8 +35,7 @@ const boot = async () => {
 };
 
 const askBacks = (focus: string) => focus.split("\n").filter((l) => l.startsWith("Ask back (known):"));
-const asks = (focus: string) => focus.split("\n").filter((l) => l.startsWith("Still to ask:"));
-const Q = Object.fromEntries(QUESTIONS.map((q) => [q.key, q.question])) as Record<string, string>;
+const asks = (focus: string) => focus.split("\n").filter((l) => l.startsWith("Still to find out:"));
 
 /** Christmas in Varkala: everything booked (train out, PADDLE CULT, train back); where, when and who from the offer and memory. */
 const varkala = async () => {
@@ -53,17 +52,9 @@ const varkala = async () => {
 };
 
 describe("the trip's setup status", () => {
-  it("the questions are the spec's, word for word", () => {
-    expect(Q).toEqual({
-      where: "Where would you like to go?",
-      when: "When would you like to go, and for how many nights?",
-      who: "Who's going? If children are coming, how old are they?",
-      from: "Where will you leave from, and do you prefer flights or trains?",
-      stay: "What kind of place do you like (hotel, homestay, Airbnb, resort), and about how much a night?",
-      fare: "About how much per person for the flights?",
-      musts: "Anything you must have, like kid-friendly, a pool, breakfast or free cancellation? Anything you want to do there?",
-      sites: "Which sites do you usually book on? I'll look there first.",
-    });
+  it("each key says what it needs, and why where it helps, never a question to send (owner 2026-12-21)", () => {
+    expect(Object.keys(NEEDS)).toEqual([...KEYS]);
+    for (const n of Object.values(NEEDS)) expect(n).not.toContain("?");
   });
 
   it("(a, Review Focus 5) a booked trip asks back where, when and who, asks only musts, and nothing of from, stay, fare or sites", async () => {
@@ -78,8 +69,8 @@ describe("the trip's setup status", () => {
     expect(back[1]).toContain("30 Dec");
     expect(back[2]).toContain("2 adults");
     expect(back[2]).toContain("6");
-    expect(asks(s.focus)).toEqual([`Still to ask: ${Q.musts}`]);
-    for (const k of ["from", "stay", "fare", "sites"]) expect(s.focus).not.toContain(Q[k]);
+    expect(asks(s.focus)).toEqual([`Still to find out: ${NEEDS.musts}`]);
+    for (const k of ["from", "stay", "fare", "sites"] as const) expect(s.focus).not.toContain(NEEDS[k]);
     expect(s.focus).toContain("Ask all of these in one short message");
     expect(s.act_now).toBeUndefined();
   });
@@ -106,8 +97,8 @@ describe("the trip's setup status", () => {
     const legs = b.kit.sqlite.query("SELECT mode FROM route_rows WHERE type = 'leg'").all() as { mode: string | null }[];
     expect(legs.map((l) => l.mode)).toEqual(["drive", "drive"]);
     const s = await b.status();
-    expect(s.focus).not.toContain(Q.from);
-    expect(s.focus).not.toContain(Q.fare);
+    expect(s.focus).not.toContain(NEEDS.from);
+    expect(s.focus).not.toContain(NEEDS.fare);
     const dates = await b.ops.row_dates({}, b.ctx) as any;
     expect((dates.rows ?? dates).map((r: any) => r.kind)).toEqual(["stay"]);
   });
@@ -118,14 +109,14 @@ describe("the trip's setup status", () => {
     const b = await boot();
     const r = await b.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-04" }, stops: [{ place: "Hyderabad", nights: 1 }], end: { place: "Bengaluru", date: "2026-12-06" },
       travellers: { adults: 3, children_ages: [6] }, known: ["stops", "start", "end", "travellers"] }, b.ctx) as any;
-    expect(r.setup_now).toContain(Q.from);
+    expect(r.setup_now).toContain(NEEDS.from);
     b.book("leg", 0, "fly"); b.book("leg", 1, "train");
     const s = await b.ops.set_brief({ place: "Hyderabad", known: ["place"] }, b.ctx) as any;
     expect(s.setup_now).toContain("ask from this");
     // Flock's held line (7a47a6478: you asked and nobody has replied) still wins over this save's setup.
     expect(s.setup_now).toContain("The setup as it stands after this save (ask from this, not from an earlier setup-focus block, unless your setup-focus block says you already asked and nobody has replied):");
-    expect(s.setup_now).not.toContain(Q.from);
-    expect(s.setup_now).toContain(Q.stay);
+    expect(s.setup_now).not.toContain(NEEDS.from);
+    expect(s.setup_now).toContain(NEEDS.stay);
   });
 
   it("(b) the family's yes confirms the ask-backs and a must-do closes musts: done", async () => {
@@ -146,12 +137,12 @@ describe("the trip's setup status", () => {
     expect(s.done).toBe(false);
     expect(askBacks(s.focus)).toEqual([]);
     const open = asks(s.focus).join("\n");
-    for (const k of ["when", "from", "stay", "musts", "sites"]) expect(open).toContain(Q[k]);
-    for (const k of ["where", "who", "fare"]) expect(open).not.toContain(Q[k]);
+    for (const k of ["when", "from", "stay", "musts", "sites"] as const) expect(open).toContain(NEEDS[k]);
+    for (const k of ["where", "who", "fare"] as const) expect(open).not.toContain(NEEDS[k]);
     // What is already saved for a half-answered item is named, so it is not asked again.
-    expect(asks(s.focus).find((l) => l.includes(Q.from))).toContain("Bengaluru");
+    expect(asks(s.focus).find((l) => l.includes(NEEDS.from))).toContain("Bengaluru");
     // Task 6 sim: Butler asked the whole "Where will you leave from…?" after they had said Bengaluru.
-    expect(asks(s.focus).find((l) => l.includes(Q.from))).toContain("ask only the part not saved");
+    expect(asks(s.focus).find((l) => l.includes(NEEDS.from))).toContain("ask only the part not saved");
   });
 
   it("(d, Review Focus 4) a known item the family never answers keeps the setup open, however often status is read", async () => {
@@ -185,7 +176,7 @@ describe("the trip's setup status", () => {
   it("fare is asked when they fly and a leg is still to book", async () => {
     const { ops, ctx, status } = await boot();
     await ops.set_brief({ place: "Goa", travel_modes: ["flight"], from_place: "Bengaluru" }, ctx);
-    expect(asks((await status()).focus).join("\n")).toContain(Q.fare);
+    expect(asks((await status()).focus).join("\n")).toContain(NEEDS.fare);
   });
 
   it("rev 3: everything confirmed and still to book: done, with no turn to fill the route (the app finds itself)", async () => {
