@@ -15,7 +15,7 @@ import { loadAuth, socketConfig, type BaileysLib } from "../../skills/whatsapp/s
 const LIB = join(import.meta.dir, "../../tools/whatsapp-bundle/node_modules/@whiskeysockets/baileys/lib");
 const installed = existsSync(LIB);
 const BATCH = 100;
-const GROUP = "1203630001@g.us";
+const GROUPS = ["1203630001@g.us", "1203630002@g.us"];
 const SERVER = "s.whatsapp.net";
 type Node = { tag: string; attrs: Record<string, string>; content?: any };
 
@@ -66,7 +66,7 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
     const start = Math.floor(Date.now() / 1000) - 24 * 3600;
     queue = Array.from({ length: 250 }, (_, i) => ({
       tag: "message",
-      attrs: { id: `W${i}`, from: GROUP, participant: `919822222222@${SERVER}`, t: String(start + i * 60), type: "text", notify: "Ravi", offline: "0" },
+      attrs: { id: `W${i}`, from: GROUPS[i % 2], participant: `919822222222@${SERVER}`, t: String(start + i * 60), type: "text", notify: "Ravi", offline: "0" },
       content: [{ tag: "plaintext", attrs: {}, content: lib.proto.Message.encode({ conversation: `notice ${i}` }).finish() }],
     }));
 
@@ -84,14 +84,16 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
       timings: { catchUpWaitMs: 20_000, settleMs: 300, groupsWaitMs: 100, contactsWaitMs: 100 },
     });
     try {
-      const texts: string[] = [];
-      let r: any = await wa.readChat({ chat: GROUP, count: 30, after: "none" });
-      expect(r.freshness.complete).toBe(true);
-      for (;; r = await wa.readChat({ chat: GROUP, count: 30, after: r.next })) {
-        texts.push(...r.messages.map((m: any) => m.text));
-        if (!r.more) break;
+      for (const [g, chat] of GROUPS.entries()) {
+        const texts: string[] = [];
+        let r: any = await wa.readChat({ chat, count: 30, after: "none" });
+        expect(r.freshness.complete).toBe(true);
+        for (;; r = await wa.readChat({ chat, count: 30, after: r.next })) {
+          texts.push(...r.messages.map((m: any) => m.text));
+          if (!r.more) break;
+        }
+        expect(texts).toEqual(Array.from({ length: 125 }, (_, i) => `notice ${2 * i + g}`));
       }
-      expect(texts).toEqual(Array.from({ length: 250 }, (_, i) => `notice ${i}`));
       expect(asked).toBe(Math.ceil(250 / BATCH));
     } finally { wa.shutdown(); }
   }, 60_000);

@@ -7,7 +7,7 @@ import { createHash } from "crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { WhatsAppService } from "../../skills/whatsapp/server/_whatsapp";
-import { MAX_MESSAGES, MESSAGES_PER_CHAT, Store } from "../../skills/whatsapp/server/_store";
+import { MESSAGES_PER_CHAT, Store } from "../../skills/whatsapp/server/_store";
 import { history, sleep, until, waiting, world, type MockSocket, type World } from "./_mock";
 
 setDefaultTimeout(30_000);
@@ -20,7 +20,7 @@ const GROUP = "School Parents";
 const upsert = (sock: MockSocket, messages: any[], type = "append") => sock.emit("messages.upsert", { type, messages });
 const textsOf = (r: any): string[] => r.messages.map((m: any) => m.text);
 const notices = (count: number, from = 0) => Array.from({ length: count }, (_, i) => `notice ${from + i}`);
-const readPage = (w: World, after: string) => w.wa.readChat({ chat: GROUP, count: 30, after }) as Promise<any>;
+const readPage = (w: World, after: string, chat = GROUP) => w.wa.readChat({ chat, count: 30, after }) as Promise<any>;
 
 /** A linked world whose group is known, before `script` plays each connection. */
 const groupWorld = (script: (sock: MockSocket, n: number) => void, timings = {}) => track(world((sock, n) => {
@@ -36,10 +36,10 @@ async function eventually(done: () => boolean): Promise<void> {
 }
 
 /** Every page after `after` until none is left: the texts, the pages, and where to go on. */
-async function readOn(w: World, after: string): Promise<{ texts: string[]; pages: number; after: string }> {
+async function readOn(w: World, after: string, chat = GROUP): Promise<{ texts: string[]; pages: number; after: string }> {
   const texts: string[] = [];
   for (let pages = 1; ; pages++) {
-    const r = await readPage(w, after);
+    const r = await readPage(w, after, chat);
     texts.push(...textsOf(r));
     after = r.next;
     if (!r.more) return { texts, pages, after };
@@ -47,14 +47,17 @@ async function readOn(w: World, after: string): Promise<{ texts: string[]; pages
 }
 
 describe("a read while WhatsApp still sends what came while away", () => {
-  it("waits for all 250, sent in batches on one connection, and gives every one", async () => {
+  it("waits for all 250, sent in batches on one connection, and gives every one of each group", async () => {
+    const OTHER = "1203630002@g.us";
+    const items = Array.from({ length: 125 }, (_, i) => [...waiting(1, i), ...waiting(1, i, OTHER)]).flat();
     const w = groupWorld((sock) => {
-      [0, 100, 200].forEach((from, i) => setTimeout(() => upsert(sock, waiting(Math.min(100, 250 - from), from)), 20 * (i + 1)));
+      [0, 100, 200].forEach((from, i) => setTimeout(() => upsert(sock, items.slice(from, from + 100)), 20 * (i + 1)));
       setTimeout(() => sock.sentAll(), 80);
     }, { catchUpWaitMs: 10_000, settleMs: 30 });
     const { texts, pages } = await readOn(w, "M3");
-    expect(texts).toEqual(notices(250));
-    expect(pages).toBe(9);
+    expect(texts).toEqual(notices(125));
+    expect(pages).toBe(5);
+    expect((await readOn(w, "none", OTHER)).texts).toEqual(notices(125));
     expect(w.sockets).toHaveLength(1);
   });
 
@@ -193,9 +196,9 @@ describe("reading on from the last message (after)", () => {
   });
 
   it("with no mark, only the last messages: a first read never brings the whole backlog", async () => {
-    const w = groupWorld((sock) => { upsert(sock, waiting(250)); sock.sentAll(); });
+    const w = groupWorld((sock) => { upsert(sock, waiting(140)); sock.sentAll(); });
     const r: any = await w.wa.readChat({ chat: GROUP, count: 30 });
-    expect(textsOf(r).filter((t) => t.startsWith("notice"))).toEqual(notices(28, 222));
+    expect(textsOf(r).filter((t) => t.startsWith("notice"))).toEqual(notices(28, 112));
     expect((await readPage(w, r.next)).messages).toEqual([]);
   });
 
@@ -212,19 +215,13 @@ describe("reading on from the last message (after)", () => {
 });
 
 describe("the store's room", () => {
-  const storeWith = (chats: number, each: number) => {
+  it("keeps each chat's last messages", () => {
     const w = track(world(() => {}));
     const store = new Store(w.dir);
-    for (let c = 0; c < chats; c++) store.addMessages(waiting(each).map((m) => ({ ...m, key: { ...m.key, remoteJid: `${c}@g.us` } })));
+    store.addMessages(waiting(MESSAGES_PER_CHAT + 20));
     store.save();
-    return Object.values(JSON.parse(readFileSync(join(w.dir, "store.json"), "utf8")).chats) as any[];
-  };
-
-  it("keeps each chat's last messages, and at most so many in all", () => {
-    expect(storeWith(1, MESSAGES_PER_CHAT + 20)[0].messages).toHaveLength(MESSAGES_PER_CHAT);
-    const total = storeWith(50, MESSAGES_PER_CHAT).reduce((sum, c) => sum + c.messages.length, 0);
-    expect(total).toBeLessThanOrEqual(MAX_MESSAGES + 50);
-    expect(total).toBeGreaterThan(MAX_MESSAGES - 50);
+    const kept = new Store(w.dir).chatById("1203630001@g.us")!.messages;
+    expect(kept.map((m) => m.text)).toEqual(notices(MESSAGES_PER_CHAT, 20));
   });
 
   it("a store of the version before loads, its messages in order", () => {

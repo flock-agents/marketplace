@@ -1,8 +1,8 @@
 /**
  * WhatsApp: the chats the connector has seen, kept in store.json in the connection's own data folder.
  * Filled from what WhatsApp sends a linked device: the chat list and a few recent messages when it is
- * linked, then the new messages each time it connects. Capped: the newest chats, the last messages of
- * each, and all messages together. A chat's messages are kept in the order they came (each batch by its
+ * linked, then the new messages each time it connects. Capped: the newest chats, and the last messages of
+ * each. A chat's messages are kept in the order they came (each batch by its
  * sent times), so a reader can go on from the last one it had, even when an older one comes late.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "fs";
@@ -10,10 +10,9 @@ import { join } from "path";
 import { clean, isGroupJid, isIgnoredJid, numberOf, toNumber, toStored, chatJidOf, type StoredMessage } from "./_messages";
 
 export const MAX_CHATS = 300;
-/** Room for a busy group's few days, so a long catch-up is still here when its reader comes. */
-export const MESSAGES_PER_CHAT = 500;
-/** All chats together: keeps the file and the memory to a few MB. */
-export const MAX_MESSAGES = 20_000;
+/** A full day of the busiest group seen (prod 2026-12-21: 60 messages in 14 hours, about 100 a day), and half again: what
+ *  came is still here when a reader that missed a day comes. */
+export const MESSAGES_PER_CHAT = 150;
 /** What came is on disk this soon: WhatsApp never sends it again. */
 const SAVE_DELAY_MS = 2_000;
 const STORE_FILE = "store.json";
@@ -66,14 +65,6 @@ export function sameName(a: string, b: string): boolean {
 
 /** When a chat's newest message was sent (0: none). */
 export const newestIn = (c: StoredChat): number => c.messages.reduce((max, m) => Math.max(max, m.at), 0);
-
-/** Past MAX_MESSAGES in all, the messages sent longest ago go, whichever chat they are in. */
-function dropOldest(chats: StoredChat[]): void {
-  const times = chats.flatMap((c) => c.messages.map((m) => m.at));
-  if (times.length <= MAX_MESSAGES) return;
-  const from = times.sort((a, b) => b - a)[MAX_MESSAGES - 1];
-  for (const c of chats) c.messages = c.messages.filter((m) => m.at >= from);
-}
 
 const fold = (s: string) => s.normalize("NFKC").toLowerCase();
 const iso = (at: number): string | null => (at > 0 ? new Date(at).toISOString() : null);
@@ -300,7 +291,6 @@ export class Store {
     const chats = Object.values(this.data.chats).sort((a, b) => b.lastAt - a.lastAt);
     const kept = chats.slice(0, MAX_CHATS);
     for (const c of kept) if (c.messages.length > MESSAGES_PER_CHAT) c.messages = c.messages.slice(-MESSAGES_PER_CHAT);
-    dropOldest(kept);
     this.data.chats = Object.fromEntries(kept.map((c) => [c.jid, c]));
   }
 

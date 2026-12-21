@@ -6,7 +6,7 @@
 - A read says how complete it is (`freshness: {complete, newestAt}`). Only WhatsApp's own end marker makes it complete; before, a 15 second wait that ran out counted as up to date. This is for the agent only: no person is told a read is incomplete, a scheduled run with nothing useful says nothing, and only someone who asks about a chat hears up to when it was read. After a gap, a scheduled run passes on only what is still useful now, never a summary of old messages. Calls wait at most 40 seconds for the rest; the connection then stays open while messages keep coming, at most 9 minutes after the last call. A chat not found meanwhile is `STILL_CATCHING_UP`, not gone.
 - `read-chat` takes `after` (the `next` of an earlier answer): the messages that came since, at most 30 a page, with `more: true` while more wait. A reader goes on in the order messages came, so none is skipped: neither past 30, nor one that comes late with an earlier time. The mark an earlier Flock kept is understood.
 - Each message says when it was `sent` on the family's clock, beside the time `now`, so an old message's "today" is not taken for today.
-- Messages are saved within 2 seconds of coming, and those the library still holds back are taken in when a connection closes or the server stops: WhatsApp never sends them again. 500 messages are kept per chat (was 60), 20,000 in all.
+- Messages are saved within 2 seconds of coming, and those the library still holds back are taken in when a connection closes or the server stops: WhatsApp never sends them again. 150 messages are kept per chat (was 60): over a day of the busiest group seen, so what a reader has not had yet is still here.
 
 ## 2.3.4
 - Release of the betas below as a plain version.

@@ -191,11 +191,11 @@ export function linkedWorld(onSock?: (sock: MockSocket, n: number) => void): Wor
   }, { linked: true });
 }
 
-/** `count` messages of the School Parents group, a minute apart, numbered from `from`: what waited while away. */
-export function waiting(count: number, from = 0, now = Date.now()): any[] {
-  const start = Math.floor(now / 1000) - 24 * 3600;
+/** `count` messages of a group (School Parents), a minute apart, numbered from `from`: what waited while away. */
+export function waiting(count: number, from = 0, group = "1203630001@g.us"): any[] {
+  const start = Math.floor(Date.now() / 1000) - 24 * 3600;
   return Array.from({ length: count }, (_, i) => ({
-    key: { id: `W${from + i}`, remoteJid: "1203630001@g.us", participant: "919822222222@s.whatsapp.net", fromMe: false },
+    key: { id: `W${from + i}`, remoteJid: group, participant: "919822222222@s.whatsapp.net", fromMe: false },
     pushName: "Ravi", message: { conversation: `notice ${from + i}` }, messageTimestamp: start + (from + i) * 60,
   }));
 }
