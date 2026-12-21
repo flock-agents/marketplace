@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-20T00:00:00Z",
+  "updatedAt": "2026-12-21T00:00:00Z",
   "items": [
     {
       "slug": "linear",
@@ -430,8 +430,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.3.2",
-      "latestTag": "email-desk-v3.3.2",
+      "latestVersion": "3.3.3-beta.1",
+      "latestTag": "email-desk-v3.3.3-beta.1",
       "minFlockVersion": "0.32.0",
       "personalAssistant": {
         "always": true,
@@ -441,7 +441,7 @@
         ]
       },
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z",
+      "updatedAt": "2026-12-21T00:00:00Z",
       "onboardingCard": {
         "id": "email",
         "label": "Stay on top of email",
