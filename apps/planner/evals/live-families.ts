@@ -39,7 +39,7 @@ async function runOnce(c: LiveCase): Promise<string[]> {
     c.seed?.(k);
     let r: unknown = null;
     if (c.op === "plan") for (const week_start of c.weeks ?? [c.week ?? c.line.text]) r = await k.op("plan", { week_start });
-    else r = await tellTurn(k, { lines: [{ text: c.line.text, who: c.line.who, ...(c.line.relation ? { relation: c.line.relation } : {}), ...(c.line.id ? { id: c.line.id } : {}) }] });
+    else r = await tellTurn(k, { lines: [{ text: c.line.text, who: c.line.who, ...(c.line.relation ? { relation: c.line.relation } : {}), ...(c.line.id ? { id: c.line.id } : {}) }] }, c.meals ?? []);
     // Weeks planned after the line (what it saved, seen in the next plan); the result stays the line's.
     for (const week_start of c.then ?? []) await k.op("plan", { week_start });
     return c.check(k, r);

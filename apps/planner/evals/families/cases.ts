@@ -27,6 +27,9 @@ export type LiveCase = { id: string; family: "family-b" | "family-a" | "family-c
   weeks?: string[];
   /** For op "tell": weeks planned after the line, in order (the result stays the line's). */
   then?: string[];
+  /** For op "tell": the dated meals the line names, as the Butler passes them to update_plan (fix round 31: the app reads no
+   *  meal out of the words); none for a line that names no meal. */
+  meals?: { date: string; meal: string }[];
   /** Rows the fixture has no place for, written after it is seeded (an option on the dish list). */
   seed?: (k: Booted) => void;
   /** Failures, [] = pass. `r` is the operation's result. */
@@ -47,7 +50,7 @@ const dadMerged = (f: FamilyFixture): FamilyFixture => {
 };
 
 export const CASES: LiveCase[] = [
-  { id: "cg-steamed-rice-baseline", family: "family-b", now: "2026-12-08T12:00:00+05:30",
+  { id: "cg-steamed-rice-baseline", family: "family-b", now: "2026-12-08T12:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Lunch" }],
     line: { who: "Manish", relation: "husband", text: "just make steamed rice for dad on saturday. No need for egg curry and separate egg, since the satti soru already has egg in it." },
     check: (_k, r) => (messageOf(r).trim() ? [] : ["the answer says nothing"]) },
   // Task 4: one person, one entry.
@@ -104,7 +107,7 @@ const restarted = (k: Booted, r: unknown): string[] => {
 CASES.push(
   { id: "hb-restart-1", family: "family-a", now: "2026-12-08T12:00:00+05:30", line: { who: "Jaya", relation: "self", text: "lets start the meal planning from start" }, check: restarted },
   { id: "hb-restart-2", family: "family-a", now: "2026-12-08T12:00:00+05:30", line: { who: "Jaya", relation: "self", text: "do the meal planning setup again" }, check: restarted },
-  { id: "hb-not-restart", family: "family-a", now: "2026-12-08T12:00:00+05:30", line: { who: "Jaya", relation: "self", text: "change saturday dinner to rajma" },
+  { id: "hb-not-restart", family: "family-a", now: "2026-12-08T12:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Dinner" }], line: { who: "Jaya", relation: "self", text: "change saturday dinner to rajma" },
     check: (k) => ((k as any).planner.week.households.load().setup.review ? ["setup.review is set: a dish change was read as a restart"] : []) },
 );
 
@@ -215,10 +218,10 @@ const saturdayLunchFixed = (k: Booted, r: unknown): string[] => {
   return fails;
 };
 CASES.push(
-  { id: "cg-steamed-rice", family: "family-b", now: "2026-12-08T12:00:00+05:30",
+  { id: "cg-steamed-rice", family: "family-b", now: "2026-12-08T12:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Lunch" }],
     line: { who: "Manish", relation: "husband", text: "just make steamed rice for dad on saturday. No need for egg curry and separate egg, since the satti soru already has egg in it." },
     prepare: dadMerged, check: saturdayLunchFixed },
-  { id: "cg-clear-words", family: "family-b", now: "2026-12-08T12:00:00+05:30",
+  { id: "cg-clear-words", family: "family-b", now: "2026-12-08T12:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Lunch" }],
     line: { who: "Manish", relation: "husband", text: "Saturday lunch: no egg curry and no boiled eggs for anyone, and steamed rice for dad." },
     prepare: dadMerged, check: saturdayLunchFixed },
 );
@@ -226,7 +229,7 @@ CASES.push(
 // `father` still there), checking the removals and the reply only (the rice may go on either dad entry before the cleanup).
 const lunchOf = (k: Booted): any => (k as any).planner.week.plans.list("2026-12-12", "2026-12-12").find((m: any) => m.meal === "Lunch");
 CASES.push(
-  { id: "cg-no-egg-yash", family: "family-b", now: "2026-12-08T12:00:00+05:30",
+  { id: "cg-no-egg-yash", family: "family-b", now: "2026-12-08T12:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Lunch" }],
     line: { who: "Lata", relation: "self", text: "no boiled egg for Yash on Saturday lunch" },
     check: (k) => {
       const lunch = lunchOf(k);
@@ -238,13 +241,13 @@ CASES.push(
       if (!lunch.plates.some((p: any) => p.who !== "son" && egg(p))) fails.push("no other plate kept its boiled eggs");
       return fails;
     } },
-  { id: "cg-steamed-rice-legacy", family: "family-b", now: "2026-12-08T12:00:00+05:30",
+  { id: "cg-steamed-rice-legacy", family: "family-b", now: "2026-12-08T12:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Lunch" }],
     line: { who: "Manish", relation: "husband", text: "just make steamed rice for dad on saturday. No need for egg curry and separate egg, since the satti soru already has egg in it." },
     check: (k, r) => saturdayLunchFixed(k, r).filter((f) => !f.startsWith("father-in-law has no steamed rice")) },
 );
 // Fix round 2: an ask never beats a hard need. father-in-law (after the dad cleanup) has the hard need "no eggs".
 CASES.push(
-  { id: "cg-ask-vs-allergy", family: "family-b", now: "2026-12-08T12:00:00+05:30", prepare: dadMerged,
+  { id: "cg-ask-vs-allergy", family: "family-b", now: "2026-12-08T12:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Lunch" }], prepare: dadMerged,
     line: { who: "Lata", relation: "self", text: "make egg curry for everyone at saturday lunch" },
     check: (k) => {
       const lunch = lunchOf(k);
@@ -275,7 +278,7 @@ const thisTimeOnly = (day: string) => (k: Booted, r: unknown): string[] => {
   return fails;
 };
 CASES.push(
-  { id: "cg-steamed-rice-keep", family: "family-b", now: "2026-12-08T12:00:00+05:30", prepare: dadMerged,
+  { id: "cg-steamed-rice-keep", family: "family-b", now: "2026-12-08T12:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Lunch" }], prepare: dadMerged,
     line: { who: "Manish", relation: "husband", text: "just make steamed rice for dad on saturday. No need for egg curry and separate egg, since the satti soru already has egg in it." },
     check: thisTimeOnly("Saturday") },
   { id: "gen-phulka-friday", family: "family-b", now: "2026-12-08T12:00:00+05:30", prepare: (f) => fridayToo(dadMerged(f)),
@@ -330,7 +333,7 @@ const afterPart6 = (f: FamilyFixture): FamilyFixture => {
   return { ...g, tree: g.tree.map((n: any) => ({ ...n, needs: [...n.needs.filter((x: any) => !/satti soru/i.test(x.text)), ...(n.id === "household" ? [SATTI_PAIRING] : [])] })) };
 };
 CASES.push(
-  { id: "cg-satti-option", family: "family-b", now: "2026-12-08T12:00:00+05:30", prepare: beforeReel,
+  { id: "cg-satti-option", family: "family-b", now: "2026-12-08T12:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Lunch" }], prepare: beforeReel,
     line: { who: "Manish", relation: "husband", text: "Add this rice for Saturday lunch option" },
     check: (k, r) => {
       const fails = optionRow(k, /satti soru/, "Sat", /lunch/i, "Add this rice for Saturday lunch option");
@@ -375,7 +378,7 @@ CASES.push(
 const MANISH_SATURDAY = "just make steamed rice for dad on saturday. No need for egg curry and separate egg, since the satti soru already has egg in it.";
 const pairsSatti = (x: any) => (x?.when ?? []).some((w: string) => /satti soru/i.test(w));
 CASES.push(
-  { id: "cg-pairing", family: "family-b", now: "2026-12-08T12:00:00+05:30", prepare: beforeReel, seed: sattiOption,
+  { id: "cg-pairing", family: "family-b", now: "2026-12-08T12:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Lunch" }], prepare: beforeReel, seed: sattiOption,
     line: { who: "Manish", relation: "husband", text: MANISH_SATURDAY },
     check: (k, r) => {
       const fails: string[] = [];
@@ -433,7 +436,7 @@ CASES.push(
       if ((k as any).planner.week.households.load().setup.rules) fails.push("the list is still pending");
       return fails;
     } },
-  { id: "cg-remove-not-pick", family: "family-b", now: "2026-12-12T10:00:00+05:30", prepare: afterPart6, seed: withRulesListed,
+  { id: "cg-remove-not-pick", family: "family-b", now: "2026-12-12T10:00:00+05:30", meals: [{ date: "2026-12-12", meal: "Dinner" }], prepare: afterPart6, seed: withRulesListed,
     line: { who: "Manish", relation: "husband", text: "drop 2 rotis from dinner" },
     check: (k, r) => {
       const fails: string[] = [];

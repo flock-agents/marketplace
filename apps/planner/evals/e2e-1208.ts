@@ -51,8 +51,9 @@ async function home(fn: (k: Kit) => Promise<void>): Promise<void> {
     await fn(k);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-async function tell(k: Kit, who: string, relation: string, text: string, title: string) {
-  const r: any = await tellTurn(k, { lines: [{ text, who, relation }] });
+/** `meals`: the dated meals the line names, as the Butler passes them to update_plan (fix round 31); none by default. */
+async function tell(k: Kit, who: string, relation: string, text: string, title: string, meals: { date: string; meal: string }[] = []) {
+  const r: any = await tellTurn(k, { lines: [{ text, who, relation }] }, meals);
   say(`\n### ${title}\n${who} (${relation}): ${text}\n--- sent ---\n${msg(r)}\n${r?.question ? `\n--- question ---\n${r.question}${r.options ? ` [${r.options.join(" | ")}]` : ""}` : ""}\n--- end (done=${r?.done}) ---${r?.focus ? `\nfocus for the assistant: ${String(r.focus).slice(0, 500)}` : ""}`);
   return r;
 }
@@ -63,9 +64,9 @@ await home(async (k) => {
   say(`setup.review set: ${!!k.planner.week.households.load().setup.review}`);
 });
 await home(async (k) => {
-  await tell(k, "Arun", "husband", "uh hi, it's Arun, so uh, Aarav doesn't like the bottle gourd, and can we do paneer on Friday dinner, ok thanks", "2. A husband's voice-note line");
-  await tell(k, "Arun", "husband", "Add this rice for Saturday lunch option", "3. Saturday option");
-  await tell(k, "Arun", "husband", "since the satti soru already has egg in it, no egg curry or boiled eggs, and steamed rice for dad", "4. Saturday pairing");
+  await tell(k, "Arun", "husband", "uh hi, it's Arun, so uh, Aarav doesn't like the bottle gourd, and can we do paneer on Friday dinner, ok thanks", "2. A husband's voice-note line", [{ date: "2026-12-11", meal: "Dinner" }]);
+  await tell(k, "Arun", "husband", "Add this rice for Saturday lunch option", "3. Saturday option", [{ date: "2026-12-12", meal: "Lunch" }]);
+  await tell(k, "Arun", "husband", "since the satti soru already has egg in it, no egg curry or boiled eggs, and steamed rice for dad", "4. Saturday pairing", [{ date: "2026-12-12", meal: "Lunch" }]);
   await tell(k, "Arun", "husband", "what have you saved for Saturdays?", "4b. Saved rules listed");
   const p: any = await k.op("plan", { week_start: "2026-12-14" });
   say(`\n### 5. A week plan (14 Dec)\n--- sent ---\n${msg(p)}\n--- end ---`);
