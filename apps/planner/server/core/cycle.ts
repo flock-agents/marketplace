@@ -8,7 +8,7 @@ import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import type { ContentsBook } from "./contents";
 import { keepWhatWasSaid } from "./guard";
-import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, holdBack, keepLine, keptFacts, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
+import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, holdBack, keepLine, keptFacts, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type SetupState, type Stored } from "./householdStore";
 import { changeScope, dishKey, plainDislike, planLoop, type LoopResult } from "./loop";
@@ -16,10 +16,11 @@ import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
 import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ID } from "../setupQuestions";
-import { FIRST_PLAN_LEAD_HOURS, firstPlanOpen, MAX_ASKS, firstPlanUnanswered, isOwnQuestionId, setupTold, ownQuestionId, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS } from "./setup";
 import { answerOffers, flockTime, noteSpeakers } from "./grocery";
+import { FIRST_PLAN_LEAD_HOURS, FIRST_PLAN_QUESTION, firstPlanOpen, MAX_ASKS, firstPlanUnanswered, isOwnQuestionId, setupTold, ownQuestionId, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER_QUESTION, SETUP_WEEK_DAYS } from "./setup";
 import { readStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
-import { daysText, inDayOrder, linkLast, mealFacts, mealText, messageText, namedTree, ownerName, rangeTitle, type MealFact } from "./render";
+import { daysText, inDayOrder, mealFacts, mealText, namedTree, ownerName, type MealFact } from "./render";
+import type { OpenQuestion } from "../dailyFacts";
 import { replyStep } from "./reply";
 import { anyFails, failing, type Scorer } from "./score";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
@@ -29,8 +30,8 @@ import { addOwed, clearOwedSeqs, entryMeals, isOwed, joinOwed, type Owed, type O
 /** A line's words as lines are compared for repeats. */
 const textKey = (l: ChatLine): string => `t:${l.text.toLowerCase().replace(/\s+/g, " ").trim()}`;
 
-/** What the family is told only when a model call truly failed: never that it is planned. */
-export const PLAN_LATER = "Your plan is on its way.";
+/** Why there is no plan, as a fact, only when a model call truly failed: never that it is planned. */
+export const PLAN_FAILED = "The plan could not be made just now: nothing new is planned yet.";
 /** How far back the planner sees what was eaten. */
 export const HISTORY_DAYS = 14;
 /** How far back the plan's options look for when a dish was last had (longer than any option's usual gap). */
@@ -67,19 +68,6 @@ const lineAt = (l: ChatLine): number => {
   const t = saidAt(l);
   return Number.isFinite(t) ? t : l.at ? Date.parse(l.at) : Infinity;
 };
-const FILLER = new Set(["that", "this", "with", "what", "when", "does", "have", "your", "from", "they", "them", "there", "which", "about",
-  "would", "could", "should", "anything", "else", "just", "like", "also", "much", "many", "some"]);
-const askWords = (t: string): Set<string> => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !FILLER.has(w)).map((w) => w.replace(/s$/, "")));
-/** How much of a handed-out ask an assistant line carries for it to count as asked (the Butler may word it warmer). */
-export const ASKED_OVERLAP = 0.4;
-/** Did an assistant line carry this ask: most of its words are there. Plumbing, no meaning. */
-export const carriesAsk = (line: string, ask: string): boolean => {
-  const want = askWords(ask);
-  if (!want.size) return true;
-  const have = askWords(line);
-  return [...want].filter((w) => have.has(w)).length / want.size >= ASKED_OVERLAP;
-};
-
 /** The meals whose setup question they skipped and never answered: not planned until they ask for one. A question both
  *  skipped and answered (a home saved before 5.3.0 keeps both) is answered: its meal is planned as before. */
 export const skippedMealsOf = (setup: Pick<Stored["setup"], "skipped" | "answered">): string[] =>
@@ -89,11 +77,12 @@ export const skippedMealsOf = (setup: Pick<Stored["setup"], "skipped" | "answere
  *  needed (the line that named the grocery apps came before the connect offer and never answers it), and it must answer: when
  *  the read says the lines are about something else entirely (`answers` false, answersAsk below: owner, 19 Dec, live "can you
  *  plan my son's birthday party?" closed "anything special?" and the first plan went on top of it), nothing closes and every
- *  question stays open and owed. A bare "no" or "nothing special" is an answer. A setup question asked
- *  before the first plan (its ask kept in handedAsk) is closed only when its ask was really sent (owner, 7 Dec: recall asks were
- *  handed out, the Butler planned instead, and the next reply closed them): an assistant line since the hand-out, in the chat
- *  Flock adds or the Butler's own lines, carries it. When no assistant line since then is in view at all, the reply closes it. */
-export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[], answers = true): { closed: string[]; open: string[] } {
+ *  question stays open and owed. A bare "no" or "nothing special" is an answer. A setup question given
+ *  before the first plan (kept in handedAsk) is closed only when it was really asked (owner, 7 Dec: questions were handed out, the
+ *  Butler planned instead, and the next reply closed them). The agent words it, so its words say nothing here: the read, which
+ *  sees the chat, names by id the ones it did not ask (`notAsked`). When no assistant line since the hand-out is in view at all,
+ *  the reply closes it. */
+export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[], answers = true, notAsked: readonly string[] = []): { closed: string[]; open: string[] } {
   if (!answers) return { closed: [], open: [...(setup.handedOut ?? [])] };
   const family = fresh.filter((l) => l.who !== ASSISTANT).map(saidAt);
   const butler = [...setup.chat, ...fresh].filter((l) => l.who === ASSISTANT);
@@ -101,9 +90,8 @@ export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[
   for (const id of setup.handedOut ?? []) {
     const at = setup.handedAt?.[id] ? Date.parse(setup.handedAt[id]) : NaN;
     const replied = Number.isNaN(at) || family.some((t) => t >= at);
-    const ask = setup.handedAsk?.[id];
-    const since = butler.filter((l) => Number.isNaN(at) || lineAt(l) >= at);
-    const sent = !ask || !since.length || since.some((l) => carriesAsk(l.text, ask));
+    const inView = butler.some((l) => Number.isNaN(at) || lineAt(l) >= at);
+    const sent = !setup.handedAsk?.[id] || !inView || !notAsked.includes(id);
     (replied && sent ? closed : open).push(id);
   }
   return { closed, open };
@@ -222,31 +210,22 @@ export type CycleDeps = {
 };
 
 export type MessageResult = {
-  ok: true; saved: string[]; question: string | null; changed: string[]; meals: { date: string; slot: string }[]; message: string | null;
+  ok: true; saved: string[]; question: string | null; changed: string[]; meals: { date: string; slot: string }[];
   /** What they asked for that the Meal Planner does not have (read.ts cannot): nothing of it saved; the Butler says so. */
   cannot?: string[];
   /** The two options of a pending this-time-or-every-week question (`question` is it). */
   options?: [string, string];
-  /** The lines were about the plan out (planFeedback): only then may the planner's own grocery question follow the reply. */
-  feedback?: boolean;
-  /** Messages that go after `message`, each its own chat message (owner, 10 Dec): the Week page line, sent once, when the rest of the setup week is planned. */
-  then?: string[];
   /** Something they said is saved and the plan still owes it (owed.ts): the meals owed and what they are about in plain words;
    *  the Butler calls update_plan with those meals, which re-plans them. */
   planUpdate?: PlanUpdate;
   /** What this message kept, as facts for the Butler to answer in its own words (owner 18 Dec): never text to send. Left out
    *  before the first plan (the setup's next step follows) and when update_plan is owed (its answer carries it). */
   kept?: Kept;
-  /** After the first plan (afterFirstPlan): what this message did or found, as facts the Butler answers in its own words (owner
-   *  19 Dec: "After the first plan is made, everything is dynamic"); `message` and `then` are then never set. Absent before it. */
-  facts?: PlanFacts;
+  /** What this message did or found, as facts the agent answers from in its own words, if at all (owner, 21 Dec): never text. */
+  facts: PlanFacts;
   /** The family's lines this call read (their ids, else their words). */ applied: string[]; trace: string[];
 } | { ok: false; notRead: true; trace: string[] };
 
-export const WEEK_PAGE_LINE = "The whole week is up on this page. Add it to your home screen and it works like an app.";
-/** The first line of the reply to the first plan's OK when the rolling top-up planned the rest of the week already (owner,
- *  15 Dec): then the saved days, then the Week page line. */
-export const REST_ALREADY_PLANNED = "Great, here's the rest of the week";
 /** After the first plan (owner 19 Dec): the rest of the setup week planned, as a fact for the Butler, who sends the Week page
  *  link with it; its days are never listed. */
 export const restPlanned = (from: string, to: string): string => `The rest of the week is planned: ${weekdayLong(from)}${from === to ? "" : ` to ${weekdayLong(to)}`}.`;
@@ -254,20 +233,15 @@ export const restPlanned = (from: string, to: string): string => `The rest of th
 /** The rolling top-up's answer (cycle.ts topUp): the dates it planned; `skipped` when it planned nothing by rule. */
 export type TopUpResult = { ok: true; filled: string[]; skipped?: "setup" | "nothing_missing" } | { ok: false; code: string; filled: string[] };
 
-/** `facts`: a plan made after the first plan (planRange's `dynamic`): its meals and the Week page link, `message` then empty;
- *  `question`: the reply's one question about a clash of their own rules, asked by the Butler (the answer's `confirm`). */
-export type RangeResult = { ok: true; from: string; to: string; message: string; facts?: PlanFacts; question?: string; trace: string[] } | { ok: false; code: string; say: string; trace: string[] };
+/** `question`: the reply's one question about a clash of their own rules, asked by the agent (the answer's `confirm`). */
+export type RangeResult = { ok: true; from: string; to: string; facts: PlanFacts; question?: string; trace: string[] } | { ok: false; code: string; trace: string[] };
 
-/** After the first plan (owner 19 Dec: "After the first plan is made, everything is dynamic"): the setup's first plan was made
- *  (setup.firstPlan) or setup was closed (doneAt). From then on no answer to a family message carries plan text to send: the
- *  Butler is given what happened as facts (PlanFacts) and answers in its own words. A restart clears both. */
-export const afterFirstPlan = (setup: Pick<Stored["setup"], "firstPlan" | "doneAt">): boolean => !!setup.firstPlan || !!setup.doneAt;
-/** What an answer after the first plan tells the Butler, as facts, never text to send: `changed`, the meals a change made;
+/** What an answer about the plan tells the agent, as facts, never text to send: `changed`, the meals a change made;
  *  `meals`, the meals a question is about, or the days ahead when the whole plan is the subject; `rules`, the saved rules as
- *  numbered, when asked; `notes`, short fact lines (the plan already fits, an option added, the rest of the week planned, the
- *  first plan's close); `failed`, why nothing could be done; `sources`, who said each rule the plan follows (a "why is this in
+ *  numbered, when asked; `notes`, short fact lines (the plan already fits, an option added, the rest of the week
+ *  planned); `open_questions`, what the planner would like to know (dailyFacts.ts OpenQuestion), by id; `failed`, why nothing could be done; `sources`, who said each rule the plan follows (a "why is this in
  *  the plan?"); `week_link`, the Week page, when the whole plan or the rest of the week is the subject. */
-export type PlanFacts = { changed?: MealFact[]; meals?: MealFact[]; rules?: string[]; notes?: string[]; failed?: string; sources?: string; week_link?: string };
+export type PlanFacts = { changed?: MealFact[]; meals?: MealFact[]; rules?: string[]; notes?: string[]; open_questions?: OpenQuestion[]; failed?: string; sources?: string; week_link?: string };
 /** The coming week as the Sunday run gives it to the agent (weekFacts). */
 export type WeekFacts = PlanFacts & { days_without_meals?: { date: string; day: string }[]; days_on_week_page?: { date: string; day: string }[]; prep?: string[]; prep_assumed?: string[] };
 export const hasFacts = (f: PlanFacts | undefined): f is PlanFacts => !!f && Object.values(f).some((v) => (Array.isArray(v) ? v.length > 0 : !!v));
@@ -291,9 +265,8 @@ export type Kept = { facts: string[]; plan: "already fits" | "changed" | null };
 /** A line that only says something was kept ("Saved: ...", "Saved for ..."): never said in chat since owner 18 Dec ("This was to
  *  allow user to confirm what gets saved, but it adds noise"). It becomes a fact of `kept` (keep.ts keptFacts). */
 const SAVED_LINE = /^Saved\b/;
-/** update_plan could not re-plan (a model down): said by the Butler; what is owed stays owed for the next try. */
-export const COULD_NOT_UPDATE = "I couldn't update the plan just now. I'll try again with your next message.";
-/** update_plan's answer (owed.ts): `message` the Butler sends word for word; nothing owed answers an empty message. */
+/** The plan could not be changed (a model down), as a fact; what update_plan owes stays owed for the next try. */
+export const COULD_NOT_UPDATE = "The plan could not be updated just now. What they said is saved, and it is tried again with their next message.";
 /** What tell says the plan update needs (owner, 10 Dec): update_plan's input. */
 export type PlanUpdate = { meals: { date: string; meal: string }[]; about: string };
 
@@ -316,8 +289,8 @@ export function planUpdateOf(o: Owed): PlanUpdate | undefined {
   return { meals, about: parts.join(" and ") };
 }
 
-/** After the first plan (afterFirstPlan) `message` is empty and `facts` says what changed (owner 19 Dec). */
-export type UpdatePlanResult = { ok: true; message: string; changed: string[]; nothing_owed?: true; kept?: Kept; facts?: PlanFacts } | { ok: false; say: string };
+/** update_plan's answer (owed.ts): `facts` says what changed (owner 19 Dec). */
+export type UpdatePlanResult = { ok: true; changed: string[]; nothing_owed?: true; kept?: Kept; facts?: PlanFacts } | { ok: false; facts: PlanFacts };
 /** The meals the generic path never changes: lockedOf's, and today's meals less than FIRST_PLAN_LEAD_HOURS away (as the first
  *  plan starts: setup.ts firstPlanStart). `time`: "HH:MM" local; without it, all of today is kept. */
 export function lockedSoon(meals: StoredMeal[], today: string, time: string | undefined, slots: Household["routine"]["meals"]): Set<string> {
@@ -366,8 +339,8 @@ export function changeShown(all: PlannedMeal[], changed: readonly { date: string
   return hit.length ? hit : all;
 }
 
-/** The days the chat's whole-plan view covers (owner, 10 Dec): today and the six after it, by date (Thursday to next
- *  Wednesday), never a calendar week. The message lists at most MAX_CHAT_DAYS of them (render.ts). */
+/** The days the whole plan's facts cover (owner, 10 Dec): today and the six after it, by date (Thursday to next
+ *  Wednesday), never a calendar week. */
 export const CHAT_PLAN_DAYS = 7;
 /** The meals of `meals` from `today` for CHAT_PLAN_DAYS days; all of them when none falls there. */
 export function weekFrom(meals: readonly PlannedMeal[], today: string): PlannedMeal[] {
@@ -376,7 +349,7 @@ export function weekFrom(meals: readonly PlannedMeal[], today: string): PlannedM
   return hit.length ? hit : [...meals];
 }
 
-/** Whether `shown` is the whole plan ahead (`all`, as saved): every planned meal of it is shown. Only then does the message
+/** Whether `shown` is the whole plan ahead (`all`, as saved): every planned meal of it is shown. Only then do the facts
  *  carry the Week page link (owner, 8 Dec): never under a one-meal answer or a change showing only the changed meals. */
 export function wholePlanShown(shown: readonly PlannedMeal[], all: readonly PlannedMeal[]): boolean {
   const keys = new Set(shown.map(looseKey));
@@ -504,14 +477,15 @@ export function cycle(d: CycleDeps) {
   const view = (stored: Stored) => ({ tree: namedTree(stored.household.tree, ownerName(stored.household.tree, stored.setup.chat)), slots: stored.household.routine.meals });
   /** Every planned meal from `from` on, in day and slot order: the whole plan the family is shown after a change. */
   const planAhead = (stored: Stored, from: string): PlannedMeal[] => inOrder(stored, d.plans.list(from, addDays(from, AHEAD_DAYS - 1)));
-  /** The setup's first plan as it was sent (owner, 10 Dec), from its saved rows: its days in full under its title, `words` (code's
-   *  own lines only) after them, no question and no link. FIRST_PLAN_CLOSE is added last, after what was kept. */
-  const firstPlanAgain = (stored: Stored, words: string): string | null => {
-    const fp = stored.setup.firstPlan;
-    const meals = fp ? inOrder(stored, d.plans.list(fp.from, fp.to)) : [];
-    if (!fp || !meals.length) return null;
-    return messageText({ title: rangeTitle(fp.from, fp.to), meals, ...view(stored), words: words || null, link: null });
-  };
+  /** A plan given to the agent with a question about it (the first plan, a change to it, a quick plan) is kept in the read's chat
+   *  beside the assistant's own lines: its meals and what it is to find out, for the read only, never sent. The family's next line is then read
+   *  as the reply to it (owner, 11 Dec: an "OK" right after the first plan was read with no plan before it, so the rest of the
+   *  week never came), however the agent worded it. */
+  function keepAsGiven(meals: PlannedMeal[], question: OpenQuestion) {
+    const cur = d.households.load(), { tree, slots } = view(cur);
+    const text = `${daysText(meals, tree, slots)}\n\n(The assistant was given this plan to show them, and to find out ${question.find_out}. Its own lines after this say how it asked.)`;
+    d.households.save({ ...cur, setup: { ...cur.setup, chat: [...cur.setup.chat, { who: ASSISTANT, text, at: new Date().toISOString() }].slice(-CHAT_KEPT) } }, "app");
+  }
 
   /** What the reply works from: the family's words, what the read understood of them, and its questions. */
   type Talk = { asked: string[]; understood: string[]; planQuestion: string | null; readQuestion: string | null };
@@ -618,7 +592,7 @@ export function cycle(d: CycleDeps) {
   }
   async function updateOwed(only?: readonly { date: string; meal: string }[]): Promise<UpdatePlanResult> {
     const owed = d.households.owed();
-    if (!isOwed(owed)) return { ok: true, message: "", changed: [], nothing_owed: true };
+    if (!isOwed(owed)) return { ok: true, changed: [], nothing_owed: true };
     // Given meals (tell's plan_update): only the owed entries about them, and only those meals; a given meal not owed is
     // ignored. Not given: everything owed (the fallback).
     const given = only ? new Set(only.map(mealKey)) : null;
@@ -628,7 +602,7 @@ export function cycle(d: CycleDeps) {
       const notOwed = [...given].filter((k) => !owedKeys.has(k));
       if (notOwed.length) d.log(`update_plan: ${notOwed.join(", ")} not owed, ignored`);
     }
-    if (!entries.length) return { ok: true, message: "", changed: [], nothing_owed: true };
+    if (!entries.length) return { ok: true, changed: [], nothing_owed: true };
     const seqs = new Set(entries.map((e) => e.seq));
     const joined = joinOwed(entries);
     const want = given ? { ...joined, targets: joined.targets.filter((t) => given.has(mealKey(t))), meals: joined.meals.filter((k) => given.has(k)) } : joined;
@@ -637,10 +611,8 @@ export function cycle(d: CycleDeps) {
     const ahead = list();
     // Given meals: each entry loses only those (its other meals stay owed); none given, the entries are cleared whole.
     const clear = () => d.households.setOwed(clearOwedSeqs(d.households.owed(), seqs, given ?? undefined), "app");
-    if (!ahead.length) { clear(); d.log("update_plan: no plan ahead, nothing owed any more"); return { ok: true, message: "", changed: [], nothing_owed: true }; }
+    if (!ahead.length) { clear(); d.log("update_plan: no plan ahead, nothing owed any more"); return { ok: true, changed: [], nothing_owed: true }; }
     const stored = d.households.load();
-    // After the first plan the Butler answers from facts (owner 19 Dec): no reply call, no words of the planner's own.
-    const dynamic = afterFirstPlan(stored.setup);
     const keys = new Set(ahead.map(mealKey));
     const locked = lockedOf(ahead, today);
     const targets: Target[] = want.targets.filter((t) => keys.has(mealKey(t)) && !locked.has(mealKey(t)))
@@ -652,24 +624,19 @@ export function cycle(d: CycleDeps) {
     const trace: string[] = [];
     const changed: PlannedMeal[] = [];
     const words: string[] = [];
-    const failed = (code: string): UpdatePlanResult => { d.log(`update_plan failed (${code}): what is owed stays owed`); return { ok: false, say: COULD_NOT_UPDATE }; };
+    const failed = (code: string): UpdatePlanResult => { d.log(`update_plan failed (${code}): what is owed stays owed`); return { ok: false, facts: { failed: COULD_NOT_UPDATE } }; };
     try {
       if (targets.length) {
         const talk: Talk = { asked: targets.map((t) => `${weekdayLong(t.date)} ${t.meal.toLowerCase()}: ${[t.want, ...(t.remove ?? []).map((x) => `not ${x}`)].filter(Boolean).join(", ")}`), understood: [], planQuestion: null, readQuestion: null };
-        // The words are given the meals shown: each changed day in full (changeShown), as tell gave them.
-        const done = await planAndReply({ stored, range: ahead, start: today, targets, talk, trace, newPlan: false, shown: () => planAhead(stored, today), changedNeeds, quiet: dynamic,
-          pick: (c, all) => wholeDays(all, changeShown(all, c, { planQuestion: null, planMeals: [] }), new Set([...c.map((m) => m.date), ...changedDates(before, all)])) });
+        // The agent answers from facts (owner 19 Dec): no reply call.
+        const done = await planAndReply({ stored, range: ahead, start: today, targets, talk, trace, newPlan: false, shown: () => planAhead(stored, today), changedNeeds, quiet: true });
         if (!done.ok) return failed(done.code);
         changed.push(...done.changed);
-        // As tell did: the words only claim what the saved plates show, and a removal still on a plate is said from the rows.
+        // What they asked off and is still on a plate is a fact (from the rows).
         const removed = targets.flatMap((t) => (t.remove ?? []).filter((dish) => removedFrom(before.find((m) => mealKey(m) === mealKey(t)), dish).length).map((dish) => ({ meal: mealKey(t), dish })));
         const after = planAhead(stored, today);
         const kept = removed.filter((x) => removedFrom(after.find((m) => mealKey(m) === x.meal), x.dish).length);
-        const claims = unsavedClaims(done.words.message, removed, after);
-        if (claims.length) d.log(`update_plan: the reply claimed ${andList(claims)} off, but the saved rows still hold it: words built from the rows`);
-        // After the first plan only what is still on a plate they asked off is said, as a fact (from the rows).
-        const said = dynamic ? (kept.length ? rowsWords([], kept) : "") : claims.length ? rowsWords(done.changed, removed) : !done.changed.length && kept.length ? rowsWords([], removed) : done.words.message;
-        if (said) words.push(said);
+        if (kept.length) words.push(rowsWords([], kept));
       }
       // With a meal asked, its pass is the one (tell's specific path): the whole range is scored on the changed needs and a meal
       // that breaks them is fixed there too. Only rules owed: the generic path's re-check of the meals they are about.
@@ -688,29 +655,19 @@ export function cycle(d: CycleDeps) {
     // A day whose meal the change dropped or emptied (a box) is a changed day too (owner, 10 Dec), as tell shows it.
     const days = new Set([...changed.map((m) => m.date), ...changedDates(before, all)]);
     d.log(days.size ? `update_plan: ${changed.map(mealKey).join(", ") || "a meal dropped"} planned again` : "update_plan: the plan already fits");
-    // Nothing changed: what is still on a plate they asked off is said (from the rows), else the plan already fits.
     // What the tells behind these entries kept goes with the answer (owner 18 Dec): the Butler acknowledges it in its own words.
     const facts = [...new Set([...seqs].flatMap((q) => keptOwed.get(q) ?? []))];
     for (const q of seqs) if (!d.households.owed().entries.some((e) => e.seq === q)) keptOwed.delete(q);
-    // Nothing changed: what is still on a plate they asked off is said (from the rows); else no words of the planner's own: the
-    // plan already fits, a fact the Butler says in its own words (owner 18 Dec: no fixed "The plan already fits that.").
     const { tree, slots } = view(stored);
-    if (dynamic) {
-      // Facts only (owner 19 Dec): the meals that changed, what is still on a plate they asked off (from the rows), the plan
-      // fitting already; the days ahead and the Week page link only when most of the plan changed (changeShown's whole plan).
-      const moved = changedMeals(before, all, tree);
-      const whole = moved.length > 0 && wholePlanShown(wholeDays(all, changeShown(all, changed, { planQuestion: null, planMeals: [] }), days), all);
-      // Fits already: nothing the family would see changed (a meal planned again as it was counts as no change).
-      const notes = [...words, ...(moved.length ? [] : [PLAN_FITS])];
-      const out: PlanFacts = { ...(moved.length ? { changed: mealFacts(moved, tree, slots) } : {}), ...(whole ? { meals: mealFacts(weekFrom(all, today), tree, slots), week_link: d.link(mondayOf(today)) } : {}),
-        ...(notes.length ? { notes } : {}) };
-      return { ok: true, message: "", changed: changed.map(mealLine), facts: out, ...(facts.length ? { kept: { facts, plan: moved.length ? "changed" as const : "already fits" as const } } : {}) };
-    }
-    if (!days.size) { const w = words.join("\n\n"); return { ok: true, message: w, changed: [], kept: { facts, plan: "already fits" } }; }
-    const shown = wholeDays(all, changeShown(all, changed, { planQuestion: null, planMeals: [] }), days);
-    const message = messageText({ title: "Updated the plan:", meals: wholePlanShown(shown, all) ? weekFrom(shown, today) : shown, tree, slots, words: words.join("\n\n"),
-      question: null, link: wholePlanShown(shown, all) ? d.link(mondayOf(today)) : null, weekLink: d.link(mondayOf(today)) }).replace(/^\n+/, "");
-    return { ok: true, message: linkLast(message), changed: changed.map(mealLine), ...(facts.length ? { kept: { facts, plan: "changed" as const } } : {}) };
+    // Facts only (owner 19 Dec): the meals that changed, what is still on a plate they asked off (from the rows), the plan
+    // fitting already; the days ahead and the Week page link only when most of the plan changed (changeShown's whole plan).
+    const moved = changedMeals(before, all, tree);
+    const whole = moved.length > 0 && wholePlanShown(wholeDays(all, changeShown(all, changed, { planQuestion: null, planMeals: [] }), days), all);
+    // Fits already: nothing the family would see changed (a meal planned again as it was counts as no change).
+    const notes = [...words, ...(moved.length ? [] : [PLAN_FITS])];
+    const out: PlanFacts = { ...(moved.length ? { changed: mealFacts(moved, tree, slots) } : {}), ...(whole ? { meals: mealFacts(weekFrom(all, today), tree, slots), week_link: d.link(mondayOf(today)) } : {}),
+      ...(notes.length ? { notes } : {}) };
+    return { ok: true, changed: changed.map(mealLine), facts: out, ...(facts.length ? { kept: { facts, plan: moved.length ? "changed" as const : "already fits" as const } } : {}) };
   }
 
   async function message(lines: ChatLine[], opts: { by: string }): Promise<MessageResult> {
@@ -720,7 +677,7 @@ export function cycle(d: CycleDeps) {
     const seen = new Set(stored.setup.read);
     const fresh = lines.filter((l, n) => !(l.id && seen.has(l.id)) && !seen.has(textKey(l)) && lines.findIndex((x) => textKey(x) === textKey(l)) === n);
     const readKeys = [...stored.setup.read, ...fresh.flatMap((l) => [...(l.id ? [l.id] : []), textKey(l)])].slice(-1000);
-    const none = { ok: true as const, saved: [], question: null, changed: [], meals: [], message: null, applied: [], trace };
+    const none = { ok: true as const, saved: [], question: null, changed: [], meals: [], facts: {} as PlanFacts, applied: [], trace };
     if (!fresh.length) return none;
     if (!fresh.some((l) => l.who !== ASSISTANT)) {
       // Only the Butler's own lines: kept as context for the next read, nothing to read.
@@ -734,25 +691,23 @@ export function cycle(d: CycleDeps) {
     const listed = stored.setup.rules ?? null;
     const pick = listed ? pickRule(listed, fresh) : null;
     if (listed && pick) {
-      let household = stored.household, message: string;
-      if ("ambiguous" in pick) message = "Which one? Say its number.";
+      let household = stored.household, removed: string;
+      if ("ambiguous" in pick) removed = "It is not clear which saved rule they mean: they can say its number.";
       else if (pick.item.kind === "need") {
         const id = pick.item.id, had = allNeeds(household).find((n) => n.id === id);
         if (had) household = applyChanges(household, { needs: { remove: [id] } }, today);
-        message = had ? removedLine(pick.item, had.text) : "That one is not saved any more.";
+        removed = had ? removedLine(pick.item, had.text) : "That one is not saved any more.";
       } else if (pick.item.kind === "one_meal") {
         // Back to the default: someone who can't eat the meal's dish gets one more easy dish on their plate.
         const had = !!household.routine.oneMeal;
         if (had) household = applyChanges(household, { routine: { oneMeal: { on: false } } }, today);
-        message = had ? removedLine(pick.item, "") : "That one is not saved any more.";
-      } else message = d.removeOption?.(pick.item.key, pick.item.meal, opts.by) ? removedLine(pick.item, "") : "That one is not on your options any more.";
+        removed = had ? removedLine(pick.item, "") : "That one is not saved any more.";
+      } else removed = d.removeOption?.(pick.item.key, pick.item.meal, opts.by) ? removedLine(pick.item, "") : "That one is not on your options any more.";
       d.log(`saved rules: ${"ambiguous" in pick ? "pick not clear, asked by number" : `removed ${pick.item.label}`}`);
       const at = new Date().toISOString();
       d.households.save({ household, setup: { ...stored.setup, read: readKeys, chat: [...stored.setup.chat, ...fresh.map((l) => ({ ...l, at }))].slice(-CHAT_KEPT),
         rules: "ambiguous" in pick ? listed : null } }, opts.by);
-      // After the first plan it is a fact for the Butler's own words (owner 19 Dec), never a line to send.
-      const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
-      return afterFirstPlan(stored.setup) ? { ...none, facts: { notes: [message] }, applied } : { ...none, message, applied };
+      return { ...none, facts: { notes: [removed] }, applied: fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text) };
     }
     let ahead = d.plans.list(today, addDays(today, AHEAD_DAYS - 1));
     const hadPlan = ahead.length > 0;
@@ -760,7 +715,8 @@ export function cycle(d: CycleDeps) {
     // A speaker Flock names with their relation takes the node known only by that relation ("husband"), never a new one.
     let known = nameSpeakers(stored.household, fresh, ASSISTANT);
     if (known !== stored.household) d.log(`speakers named: ${known.tree.filter((n, i) => n.name !== stored.household.tree[i]?.name).map((n) => `${n.id} = ${n.name}`).join(", ")}`);
-    const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored) });
+    const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored),
+      given: (stored.setup.handedOut ?? []).flatMap((id) => (stored.setup.handedAsk?.[id] ? [{ id, ask: stored.setup.handedAsk[id] }] : [])) });
     // The read takes a while, and short writes (a question marked as asked, refill reminders, a status read's marks) never wait for
     // it: what they saved meanwhile is loaded now, and only what the read changes goes on top.
     const put = stored.setup;
@@ -905,8 +861,6 @@ export function cycle(d: CycleDeps) {
     // among them): every removal of the read and of its check is dropped, upserts stay. Nothing is planned on that turn either:
     // the first plan comes after the review.
     const restart = asRead0.setupRestart;
-    /** After the first plan (owner 19 Dec): the answer is facts for the Butler's own words (`facts`), never plan text to send. */
-    const dynamic = !restart && afterFirstPlan(stored.setup);
     const found: PlanFacts = {};
     const note = (line: string) => { if (line && !(found.notes ?? []).includes(line)) found.notes = [...(found.notes ?? []), line]; };
     const keepAll = (c: Changes, whose: string): Changes => {
@@ -935,7 +889,7 @@ export function cycle(d: CycleDeps) {
     // A handed-out question closes only on a reply that answers it (answersAsk): lines about something else leave it open.
     const answering = answersAsk(r);
     if (!answering && (stored.setup.handedOut ?? []).length) d.log(`not an answer: ${stored.setup.handedOut!.join(", ")} stay open`);
-    const closing = closeHandedOut(repliedTo, fresh, answering), handed = { ...closing, open: [...closing.open, ...late] };
+    const closing = closeHandedOut(repliedTo, fresh, answering, r.notAsked), handed = { ...closing, open: [...closing.open, ...late] };
     const offer = offerAnswer(stored.setup, fresh, r);
     // Feedback on the first plan is only what is about the plan (owner, 8 Dec: a snack question for the movies counted, and
     // the grocery question never went): a change to a planned meal, a yes to the plan, a question about it, how a dish went.
@@ -1036,7 +990,7 @@ export function cycle(d: CycleDeps) {
     d.log(`read changes: ${JSON.stringify(r.changes).slice(0, 6000)}`);
     const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
     const asking = !!choice && choice !== pending;
-    const base = { ok: true as const, saved: r.saved, ...(r.cannot?.length ? { cannot: r.cannot } : {}), feedback: hadPlan && aboutPlan, ...(asking ? { options: choice!.options } : {}), question: asking ? choice!.question : r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, then: undefined as string[] | undefined, applied, trace };
+    const base = { ok: true as const, saved: r.saved, ...(r.cannot?.length ? { cannot: r.cannot } : {}), ...(asking ? { options: choice!.options } : {}), question: asking ? choice!.question : r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], facts: found, applied, trace };
     // The needs this message saved, changed or removed (the read's and the check's alike, new ones by their saved ids).
     const changedNeeds = changedNeedIds(known, household, r.changes);
     // The household as saved differs from before this message (tree, needs, routine, slots, cooks, words): the generic path below.
@@ -1047,8 +1001,8 @@ export function cycle(d: CycleDeps) {
     const lockedNow = lockedOf(ahead, today);
     const optionTargets = withOptions(r.touches.filter((t) => t.keep === "option" && ahead.some((m) => mealKey(m) === mealKey(t)) && !lockedNow.has(mealKey(t)))
       .map((t) => ({ date: t.date, meal: t.meal })), ahead).filter((t) => t.options?.length && !has(t));
-    /** The setup's first plan is out and not yet OK'd, its week not over (owner, 10 Dec): a change to it shows the first plan's
-     *  days again, closed by FIRST_PLAN_CLOSE; only an OK plans (or, once the top-up planned them, shows) the rest of the week.
+    /** The setup's first plan is out and not yet OK'd, its week not over (owner, 10 Dec): a change to it goes with
+     *  FIRST_PLAN_QUESTION again; only an OK plans (or, once the top-up planned them, shows) the rest of the week.
      *  Open even when the rolling top-up has planned the rest of its week already (owner, 15 Dec). */
     const firstOpen = !restart && !r.planOk && firstPlanOpen(next.setup, today);
     // Butler-driven plan updates (owner, 10 Dec; owed.ts): with a plan ahead and the setup week planned, a change is saved here
@@ -1089,29 +1043,20 @@ export function cycle(d: CycleDeps) {
     const toPlan = !restart && !owing && (r.touches.some((t) => t.keep !== "option") || optionTargets.length > 0 || changesAnything(r.changes, known));
     const talk: Talk = { asked: fresh.map((l) => `${l.who}: ${l.text}`), understood: r.saved, planQuestion: r.planQuestion, readQuestion: r.question };
     const { tree, slots } = view(next);
-    /** `whole`: the whole plan is shown, so the Week page link goes with it (owner, 8 Dec); else no link. */
-    const text = (title: string, meals: PlannedMeal[], words: { message: string; question: string | null }, whole: boolean) =>
-      messageText({ title, meals: whole ? weekFrom(meals, today) : meals, tree, slots, words: words.message, question: words.question, link: whole && !pageLink ? d.link(mondayOf(today)) : null, weekLink: pageLink ? null : d.link(mondayOf(today)) }).replace(/^\n+/, "");
-    /** Set when this turn plans the rest of the setup week: the Week page link then goes as its own message after this one. */
-    let pageLink: string | null = null;
-    type Words = { message: string; question: string | null };
     let out = base;
-    let lastWords: Words | null = null;
     let steps = 0;
     let changedAny = false;
     let rangeRan = false;
-    /** What step 1 answered to a question about the plan: kept in the joined message, as later steps' words are made without it. */
-    let answer = "";
     /** The one plain line per request that says what was kept, worded here (keep.ts), never by the model. */
     const keepLines: string[] = [...new Set([...optionLines, ...contentsLines])];
     /** A scope-only line ("Saved for this Friday only.") with the facts it is about, for the Butler's `kept`. */
     const scoped = new Map<string, string[]>();
     /** Each "Changed this <weekday> only." line with its meal and that meal's dishes (before and after). */
     const touchesSaid: { line: string; meal: string; dishes: string[] }[] = [];
-    /** What a later step planned joins the turn's changed meals; its message stands until the turn's one message is made. */
-    const absorb = (o: typeof base, p: { message: string; words: Words; planned: PlannedMeal[] }) => ({ ...o, message: p.message, question: o.question ?? p.words.question,
+    /** What a later step planned joins the turn's changed meals. */
+    const absorb = (o: typeof base, p: { question: string | null; planned: PlannedMeal[] }) => ({ ...o, question: o.question ?? p.question,
       changed: [...o.changed, ...p.planned.map(mealLine)], meals: [...o.meals, ...p.planned.map((m) => ({ date: m.date, slot: m.meal }))] });
-    /** Set when this turn changed the open first plan: its days are shown again, closed by FIRST_PLAN_CLOSE. */
+    /** Set when this turn changed the open first plan: whether it looks right now is asked again (FIRST_PLAN_QUESTION). */
     let firstAgain = false;
     /** The generic path (owner, 10 Dec) ran and nothing had to change: "The plan already fits that." after the saved lines. */
     let recheckFits = false;
@@ -1124,17 +1069,11 @@ export function cycle(d: CycleDeps) {
         // plan?" is answered with where it came from (from the whole plan), never with the plan sent again.
         const all = planAhead(next, today);
         const shown = r.planWhy ? all : askedMeals(all, r.planMeals);
-        if (dynamic) {
-          // After the first plan the Butler answers it from the meals (owner 19 Dec): no reply call. The meals it is about, or the
-          // days ahead and the Week page link when it is about the whole plan; a "why" gets who said each rule.
-          if (r.planWhy) found.sources = sourcesText(next.household);
-          else if (wholePlanShown(shown, all)) { found.meals = mealFacts(weekFrom(all, today), tree, slots); found.week_link = d.link(mondayOf(today)); }
-          else found.meals = mealFacts(shown, tree, slots);
-        }
-        const words = dynamic ? { message: "", question: talk.readQuestion } : await replyWords(next, talk, [], shown, all, [], trace);
-        out = { ...base, question: words.question, message: r.planWhy ? [words.message, words.question].filter(Boolean).join("\n\n") : text("", shown, words, wholePlanShown(shown, all)) };
-        lastWords = words;
-        answer = words.message;
+        // The agent answers it from the meals (owner 19 Dec): no reply call. The meals it is about, or the days ahead and the Week
+        // page link when it is about the whole plan; a "why" gets who said each rule.
+        if (r.planWhy) found.sources = sourcesText(next.household);
+        else if (wholePlanShown(shown, all)) { found.meals = mealFacts(weekFrom(all, today), tree, slots); found.week_link = d.link(mondayOf(today)); }
+        else found.meals = mealFacts(shown, tree, slots);
       } else {
         const locked = lockedOf(ahead, today);
         const inRange = (t: Touch) => ahead.some((m) => mealKey(m) === mealKey(t)) && !locked.has(mealKey(t));
@@ -1171,35 +1110,21 @@ export function cycle(d: CycleDeps) {
             dropped = changedDates(before, all);
             return wholeDays(all, changeShown(all, changed, r), new Set([...changed.map((m) => m.date), ...dropped]));
           } });
-        if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); keepQuestion(base.question, now); return base; }
-        // The reply only claims what the saved plates show: a removal it names that is still on a plate words it from the rows.
+        if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); keepQuestion(base.question, now); return { ...base, facts: { failed: COULD_NOT_UPDATE } }; }
+        // The reply's words are a note only when they claim nothing the saved plates do not show.
         const claims = unsavedClaims(done.words.message, removed, planAhead(next, today));
-        if (claims.length) {
-          d.log(`reply claimed ${andList(claims)} off, but the saved rows still hold ${claims.length > 1 ? "them" : "it"}: words built from the rows`);
-          done.words = { ...done.words, message: rowsWords(done.changed, removed) };
-        }
+        if (claims.length) d.log(`reply claimed ${andList(claims)} off, but the saved rows still hold ${claims.length > 1 ? "them" : "it"}: words left out`);
         // What they asked stays on the meal (owner 8 Dec): a later plan of it keeps it, until they ask something else there.
         d.plans.saveAsked(asks.filter((t) => t.want).map((t) => ({ date: t.date, meal: t.meal, want: t.want! })), "app");
         const updated = done.changed.length > 0 || dropped.size > 0;
-        const whole = updated || !!r.planQuestion;
-        // Nothing changed but a removal they asked for is still on the rows: they are told so, from the rows (never silence).
-        const kept = removed.filter((x) => removedFrom(planAhead(next, today).find((m) => mealKey(m) === x.meal), x.dish).length);
-        if (!whole && kept.length && !claims.length) {
-          d.log(`nothing changed and ${andList(kept.map((x) => x.dish))} still on the rows: words built from the rows`);
-          done.words = { ...done.words, message: rowsWords([], removed) };
-        }
-        const honest = !whole && kept.length > 0;
         changedAny = updated;
         recheckRan = recheck;
         // Nothing had to change: no revise was needed (one tried and not kept claims no fit).
         // A change about no planned meal leaves the plan fitting it, with no check at all.
         recheckFits = (recheck && !updated && !done.trace.includes("revise")) || (householdChanged && !targets.length && !r.planQuestion && !scope.meals.size);
         if (recheck) d.log(updated ? `household change: ${done.changed.map(mealKey).join(", ") || "a meal dropped"} planned again` : recheckFits ? "household change: the plan already fits" : "household change: a meal fails, no better one kept");
-        // A change to the open first plan: its days again, in full and as it was sent (its title, no words of the reply's, no
-        // question, no link), closed by FIRST_PLAN_CLOSE below (owner, 10 Dec).
+        // A change to the open first plan: whether it looks right now is asked again below (owner, 10 Dec), and nothing else is.
         firstAgain = firstOpen && (updated || asks.length > 0);
-        const message = firstAgain ? firstPlanAgain(next, honest ? done.words.message : "")
-          : whole || done.words.question || honest ? text(updated ? "Updated the plan:" : "", done.shown, done.words, wholePlanShown(done.shown, planAhead(next, today))) : null;
         for (const t of touches) {
           const weekday = weekdayLong(t.date);
           // A touch whose standing need is asked about (held: unclear, or what goes with its dish) says nothing until they answer.
@@ -1212,23 +1137,19 @@ export function cycle(d: CycleDeps) {
           if (line && !keepLines.includes(line)) keepLines.push(line);
           if (line) touchesSaid.push({ line, meal: t.meal, dishes: [...(ahead.find((m) => mealKey(m) === mealKey(t))?.dishes ?? []), ...(done.changed.find((m) => mealKey(m) === mealKey(t))?.dishes ?? [])] });
         }
-        out = { ...base, question: firstAgain ? null : done.words.question, changed: done.changed.map(mealLine), meals: done.changed.map((m) => ({ date: m.date, slot: m.meal })), message };
-        if (dynamic) {
-          // After the first plan (owner 19 Dec): what changed, as facts; the days ahead and the Week page link only when the whole
-          // plan is the subject (most of it changed, or they asked to see it: changeShown). A removal still on a plate is said from
-          // the rows. The reply's words are never sent: only its question (a clash, or a dish that needs the night before) goes, as
-          // `confirm`, with its words beside it as the reason.
-          const after = planAhead(next, today);
-          const moved = changedMeals(before, after, tree);
-          if (moved.length) found.changed = mealFacts(moved, tree, slots);
-          if ((moved.length > 0 || !!r.planQuestion) && wholePlanShown(done.shown, after)) { found.meals = mealFacts(weekFrom(after, today), tree, slots); found.week_link = d.link(mondayOf(today)); }
-          else if (r.planQuestion && r.planMeals.length) found.meals = mealFacts(askedMeals(after, r.planMeals), tree, slots);
-          const still = removed.filter((x) => removedFrom(after.find((m) => mealKey(m) === x.meal), x.dish).length);
-          if (still.length) note(rowsWords([], still));
-          if (out.question && done.words.message && !claims.length && !honest) note(done.words.message);
-        }
-        lastWords = done.words;
-        if (r.planQuestion) answer = done.words.message;
+        out = { ...base, question: firstAgain ? null : done.words.question, changed: done.changed.map(mealLine), meals: done.changed.map((m) => ({ date: m.date, slot: m.meal })) };
+        // What changed, as facts (owner 19 Dec); the days ahead and the Week page link only when the whole plan is the subject (most
+        // of it changed, or they asked to see it: changeShown). A removal still on a plate is said from the rows. The reply's words
+        // are never sent: only its question (a clash, or a dish that needs the night before) goes, as `confirm`, with its words
+        // beside it as the reason.
+        const after = planAhead(next, today);
+        const moved = changedMeals(before, after, tree);
+        if (moved.length) found.changed = mealFacts(moved, tree, slots);
+        if ((moved.length > 0 || !!r.planQuestion) && wholePlanShown(done.shown, after)) { found.meals = mealFacts(weekFrom(after, today), tree, slots); found.week_link = d.link(mondayOf(today)); }
+        else if (r.planQuestion && r.planMeals.length) found.meals = mealFacts(askedMeals(after, r.planMeals), tree, slots);
+        const still = removed.filter((x) => removedFrom(after.find((m) => mealKey(m) === x.meal), x.dish).length);
+        if (still.length) note(rowsWords([], still));
+        if (out.question && done.words.message && !claims.length && (updated || !still.length)) note(done.words.message);
       }
       steps++;
     }
@@ -1254,25 +1175,22 @@ export function cycle(d: CycleDeps) {
       && (changedAny || r.touches.some((t) => t.keep !== "option") || (!toPlan && !r.planQuestion)));
     const rest = !restart && answeredPlan ? restOfSetupWeek(next, today) : null;
     if (rest) {
-      const planned = await rangeRun(rest.from, rest.days, { fillOnly: true, talk, noLink: true, dynamic });
-      if (planned.ok) { pageLink = d.link(mondayOf(next.setup.firstPlan!.from)); steps++; lastWords = planned.words; out = absorb(out, planned); }
-      else if (!steps && planned.code !== "nothing_to_fill") out = { ...out, message: planned.say };
-      // After the first plan (owner 19 Dec): the rest of the week is a fact and the Week page link, never its days listed.
-      if (dynamic && planned.ok) { note(restPlanned(planned.from, planned.to)); found.week_link = pageLink!; }
-      else if (dynamic && !steps && !planned.ok && planned.code !== "nothing_to_fill") found.failed = planned.say;
+      const planned = await rangeRun(rest.from, rest.days, { fillOnly: true, talk });
+      // The rest of the week is a fact and the Week page link, never its days listed (owner 19 Dec).
+      if (planned.ok) { steps++; out = absorb(out, planned); note(restPlanned(planned.from, planned.to)); found.week_link = d.link(mondayOf(next.setup.firstPlan!.from)); }
+      else if (!steps && planned.code !== "nothing_to_fill") found.failed = PLAN_FAILED;
     } else if (!restart && r.planOk && !stored.setup.settledAt && next.setup.firstPlan) {
       // The rolling top-up planned the rest of the setup week before their first OK (owner, 15 Dec): nothing is planned again;
-      // those days, as saved from today on, are shown as the rest of the week would be, and the Week page line follows.
+      // it is said to be planned, with the Week page link, as when it is planned now.
       const fp = next.setup.firstPlan;
       const after = addDays(fp.to, 1);
       const restDays = inOrder(next, d.plans.list(after > today ? after : today, addDays(fp.from, SETUP_WEEK_DAYS - 1)));
       if (restDays.length) {
         const dates = restDays.map((m) => m.date);
-        pageLink = d.link(mondayOf(fp.from));
         steps++;
-        out = { ...out, message: `${REST_ALREADY_PLANNED}\n\n${messageText({ title: rangeTitle(dates[0], dates[dates.length - 1]), meals: restDays, ...view(next), words: null, link: null })}` };
-        if (dynamic) { note(restPlanned(dates[0], dates[dates.length - 1])); found.week_link = pageLink; }
-        d.log(`first plan OK'd: the rest of its week was planned already (${dates[0]} to ${dates[dates.length - 1]}), shown`);
+        note(restPlanned(dates[0], dates[dates.length - 1]));
+        found.week_link = d.link(mondayOf(fp.from));
+        d.log(`first plan OK'd: the rest of its week was planned already (${dates[0]} to ${dates[dates.length - 1]})`);
       }
     }
     // Step 3: the days they asked for, only where nothing is planned yet.
@@ -1283,26 +1201,17 @@ export function cycle(d: CycleDeps) {
     const quickOpen = !!opened && !!(await d.interviewOpen?.(d.households.load()));
     if (opening && quickOpen) d.log("the setup's opening ask: no quick plan, the first question is asked");
     const asked = opening && quickOpen ? null : opened;
-    // Days asked for during the setup questions are a quick answer: never the first plan, and the message offers to go on.
+    // Days asked for during the setup questions are a quick answer: never the first plan, and whether to go on with the questions is asked with it.
     const quick = !!asked && quickOpen;
     if (asked) {
-      const planned = await rangeRun(asked.from, asked.days, { fillOnly: true, talk, quick, dynamic: dynamic && !quick });
-      if (planned.ok) { steps++; rangeRan = true; lastWords = planned.words; out = absorb(out, planned); }
-      else if (!steps && planned.code !== "nothing_to_fill") out = { ...out, message: planned.say };
-      // After the first plan (owner 19 Dec): the days they asked for, as facts, with the Week page link.
-      if (dynamic && !quick && planned.ok) { found.meals = mealFacts(planned.shown, tree, slots); found.week_link = d.link(mondayOf(planned.from)); }
-      else if (dynamic && !quick && !steps && !planned.ok && planned.code !== "nothing_to_fill") found.failed = planned.say;
-    }
-    // More than one step, or an asked range, is one message: the whole plan from today, in the last step's words (a question an
-    // earlier step asked stays when the last has none).
-    if ((steps > 1 || rangeRan) && lastWords && !(dynamic && !quick)) {
-      const question = lastWords.question ?? out.question;
-      // The whole plan from today goes with the link; a quick plan during the setup questions is no week plan and goes without.
-      out = { ...out, question, message: text(changedAny ? "Updated the plan:" : "", planAhead(next, today), { message: [answer, lastWords.message].filter((w, n, all) => w && all.indexOf(w) === n).join("\n\n"), question }, !quick) };
-    }
-    if (quick && rangeRan && out.message) {
-      out = { ...out, question: null, message: `${out.message}\n\n${SETUP_OFFER}` };
-      offerSent();
+      const planned = await rangeRun(asked.from, asked.days, { fillOnly: true, talk, quick });
+      // The days they asked for, as facts, with the Week page link; a quick plan is no week plan and goes without.
+      if (planned.ok) {
+        steps++; rangeRan = true; out = absorb(out, planned);
+        found.meals = mealFacts(planned.shown, tree, slots);
+        if (!quick) found.week_link = d.link(mondayOf(planned.from));
+      } else if (!steps && planned.code !== "nothing_to_fill") found.failed = PLAN_FAILED;
+      if (quick && planned.ok) { out = { ...out, question: null }; found.open_questions = [SETUP_OFFER_QUESTION]; offerSent(planned.shown); }
     }
     // Each standing need this message saved for one weekday (as saved, after the check; a choice answered "Every …" too) is said
     // in one line, worded from the saved need: while a plan is out, or when it answers the choice.
@@ -1372,8 +1281,8 @@ export function cycle(d: CycleDeps) {
     // A line that adds nothing new (fix, 10 Dec): the read sent back needs exactly as saved, so nothing was kept, said or owed and the
     // Butler would send no reply. It is answered from the saved rows (never the model's words): "Already noted: <need>." The plan is
     // claimed to fit only when a plan is out and nothing is owed for these needs (what was saved earlier was planned for, or
-    // checked, when it was kept); an open first plan is closed by its one line, as when a saved change is shown again.
-    if (!out.message && !out.question && !keepLines.length && !changedNeeds.size && !changedAny && !rangeRan && !pageLink && !(owing && planUpdateOf(d.households.owed()))) {
+    // checked, when it was kept); an open first plan is asked about again, as with a change to it.
+    if (!hasFacts(found) && !out.question && !keepLines.length && !changedNeeds.size && !changedAny && !rangeRan && !(owing && planUpdateOf(d.households.owed()))) {
       const sameNode = (a: string, b: string) => a === b || a.toLowerCase() === b.toLowerCase();
       const said = allNeeds(household).filter((x) => allNeeds(known).some((k) => k.id === x.id)
         && (r.changes.needs?.upsert ?? []).some((u) => (u.id && u.id === x.id) || (typeof u.text === "string" && quoteWords(u.text) === quoteWords(x.text) && sameNode(String(u.node ?? x.node), x.node))));
@@ -1389,7 +1298,7 @@ export function cycle(d: CycleDeps) {
     }
     // "The plan already fits that." only ever follows a line saying what was saved: never a reply of its own (live 10 Dec: it
     // answered setup questions, "We have a cook", and a grocery ask by itself).
-    if (recheckFits && !rangeRan && !pageLink && keepLines.length && !keepLines.includes(PLAN_FITS)) keepLines.push(PLAN_FITS);
+    if (recheckFits && !rangeRan && !found.week_link && keepLines.length && !keepLines.includes(PLAN_FITS)) keepLines.push(PLAN_FITS);
     // No line that only says something was kept is said (owner 18 Dec: "remove the saved line everywhere"), and none is put in
     // its place (owner 18 Dec: "Why are we hardcoding these things. Planner should send to Butler and Butler can use its judgement
     // to answer in its own words"): what was kept goes to the Butler as facts (`kept`), never as text to send. Whatever else the
@@ -1402,8 +1311,7 @@ export function cycle(d: CycleDeps) {
     const facts = [...new Set([...unsaid.flatMap((l) => scoped.get(l) ?? keptFacts(l)), ...owedFacts])];
     let fits = false;
     if (unsaid.length && told.length && told.every((l) => l === PLAN_FITS)) { told = []; fits = true; }
-    if (told.length) out = { ...out, message: [out.message, told.join(" ")].filter(Boolean).join("\n\n") };
-    if (dynamic) told.forEach(note);
+    told.forEach(note);
     const setupNext = !next.setup.firstPlan && !next.setup.doneAt && !next.setup.offer && !next.setup.paused;
     const owedNow = owing ? planUpdateOf(d.households.owed()) : undefined;
     let kept: Kept | undefined;
@@ -1418,35 +1326,24 @@ export function cycle(d: CycleDeps) {
     if (rulesAsked) {
       const items = savedRules(d.households.load().household, d.options?.() ?? [], rulesAsked);
       if (items.length) { const cur = d.households.load(); d.households.save({ ...cur, setup: { ...cur.setup, rules: { items, asked: now } } }, "app"); }
-      out = { ...out, message: [out.message, rulesText(items, rulesAsked)].filter(Boolean).join("\n\n") };
-      // After the first plan the list is data (owner 19 Dec), numbered as kept, so "remove 2" still picks the right one.
-      if (dynamic) {
-        if (items.length) { found.rules = items.map((x, n) => `${n + 1}. ${x.label}`); note("They can say which to remove, by its number."); }
-        else note(rulesText(items, rulesAsked));
-      }
+      // The list is data (owner 19 Dec), numbered as kept, so "remove 2" still picks the right one.
+      if (items.length) { found.rules = items.map((x, n) => `${n + 1}. ${x.label}`); note("They can say which to remove, by its number."); }
+      else note(rulesText(items, rulesAsked));
     }
-    // The open first plan, changed and shown again: closed by its one line, after what was kept (owner, 10 Dec). The change is
-    // marked on the first plan: the grocery question goes with this reply, after its close line (setup.ts groceryStep).
-    if ((firstAgain || (recheckRan && firstOpen)) && !rangeRan && (out.message || kept || (dynamic && hasFacts(found)))) {
-      out = { ...out, feedback: false, question: null, message: [out.message, FIRST_PLAN_CLOSE].filter(Boolean).join("\n\n") };
-      if (dynamic) note(FIRST_PLAN_CLOSE);
-      const cur = d.households.load();
-      if (cur.setup.firstPlan && !cur.setup.firstPlan.changed) d.households.save({ ...cur, setup: { ...cur.setup, firstPlan: { ...cur.setup.firstPlan, changed: now } } }, "app");
+    // The open first plan, changed: whether it looks right now is asked again (owner, 10 Dec). The change is marked on the first
+    // plan: the grocery question goes with this answer too (setup.ts groceryStep).
+    if (!rangeRan && (firstAgain || (recheckRan && firstOpen && (kept || hasFacts(found))))) {
+      out = { ...out, question: null };
+      found.open_questions = [FIRST_PLAN_QUESTION];
+      const cur = d.households.load(), fp = cur.setup.firstPlan!;
+      if (!fp.changed) d.households.save({ ...cur, setup: { ...cur.setup, firstPlan: { ...fp, changed: now } } }, "app");
+      keepAsGiven(inOrder(cur, d.plans.list(fp.from, fp.to)), FIRST_PLAN_QUESTION);
     }
     // An unclear request: one question with two options; the meal changed now, the need waits for the answer.
     if (choice && choice !== pending) out = { ...out, question: choice.question, options: choice.options };
     // Only the question actually sent is kept, the read's own included.
     keepQuestion(out.question, now);
-    // The link is always the message's last line (owner, 10 Dec): what was added after the plan goes above it.
-    if (out.message) out = { ...out, message: linkLast(out.message) };
-    if (pageLink) out = { ...out, then: [`${WEEK_PAGE_LINE}\n\n[Week page](${pageLink})`] };
-    const planUpdate = owedNow;
-    // After the first plan nothing goes as the planner's own text (owner 19 Dec): the facts gathered above are the answer.
-    if (dynamic) {
-      if (out.message) d.log(`after the first plan: message not sent, facts given (${JSON.stringify(found).slice(0, 400)})`);
-      out = { ...out, message: null, then: undefined };
-    }
-    return { ...out, ...(kept ? { kept } : {}), ...(planUpdate ? { planUpdate } : {}), ...(dynamic ? { facts: found } : {}) };
+    return { ...out, ...(kept ? { kept } : {}), ...(owedNow ? { planUpdate: owedNow } : {}) };
   }
 
   /** The days a `plan_range` asks for: valid ISO dates, from not after to, ending today or later, starting no earlier than today. */
@@ -1458,10 +1355,9 @@ export function cycle(d: CycleDeps) {
   };
 
   /** Plan `days` days from `from`: every meal of the routine on each date, the family's own edits kept. `fillOnly`: only the
-   *  slot-days with no saved plan. The reply's words come back too, for a turn that joins steps into one message. */
-  /** `dynamic`: after the first plan (owner 19 Dec): its message is never sent, so it is not kept as sent; the caller gives the
-   *  Butler the meals (`shown`) as facts. The reply is still called unless `quiet`: a tell keeps its question (`confirm`). */
-  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; talk?: Talk; first?: boolean; quick?: boolean; fromMinute?: number | null; noLink?: boolean; quiet?: boolean; dynamic?: boolean } = {}): Promise<(RangeResult & { ok: true; words: { message: string; question: string | null }; planned: PlannedMeal[]; shown: PlannedMeal[] }) | Extract<RangeResult, { ok: false }>> {
+   *  slot-days with no saved plan. The reply is called only for its question about a clash of their own rules, and not at all for
+   *  the setup's first plan and a quick plan (each has the planner's own question instead) nor when `quiet`. */
+  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; talk?: Talk; first?: boolean; quick?: boolean; fromMinute?: number | null; quiet?: boolean } = {}): Promise<{ ok: true; from: string; to: string; question: string | null; planned: PlannedMeal[]; shown: PlannedMeal[]; trace: string[] } | Extract<RangeResult, { ok: false }>> {
     const trace: string[] = [];
     const stored = d.households.load();
     const to = addDays(from, days - 1);
@@ -1475,43 +1371,26 @@ export function cycle(d: CycleDeps) {
     // A first plan made today starts at the first meal still FIRST_PLAN_LEAD_HOURS away: nearer ones are already decided.
     const all = slotDays(stored.household.routine.meals, from, days).filter((t) => !locked.has(mealKey(t)) && !(opts.fillOnly && savedKeys.has(mealKey(t)))
       && !skippedMeals.has(t.meal.trim().toLowerCase()) && !(opts.fromMinute != null && t.date === from && mealMinutes(stored.household.routine.meals, t.meal) < opts.fromMinute));
-    if (opts.fillOnly && !all.length) return { ok: false, code: "nothing_to_fill", say: "", trace };
+    if (opts.fillOnly && !all.length) return { ok: false, code: "nothing_to_fill", trace };
     const off = all.filter((t) => t.off).map((t): PlannedMeal => ({ date: t.date, meal: t.meal, status: t.off!, dishes: [], plates: [] }));
     if (off.length) d.plans.save(off, "app");
     const targets: Target[] = all.filter((t) => !t.off).map(({ date, meal }) => ({ date, meal }));
     const talk: Talk = opts.talk ? { ...opts.talk, planQuestion: null } : { asked: [], understood: [], planQuestion: null, readQuestion: null };
     const done = await planAndReply({ stored, range: off.length ? d.plans.list(from, to) : range, start: from, targets, talk, trace, newPlan: true, changedNeeds: null,
-      shown: () => inOrder(stored, d.plans.list(from, to)), ...(opts.quiet ? { quiet: true } : {}) });
-    // The message is built only from what was saved: with no meal saved there is no plan to claim.
+      shown: () => inOrder(stored, d.plans.list(from, to)), quiet: !!(opts.quiet || opts.first || opts.quick) });
+    // The facts are only what was saved: with no meal saved there is no plan to claim.
     const shown = done.ok ? done.shown : [];
-    if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, say: PLAN_LATER, trace };
-    // Only the setup's first plan is kept as it (loaded again: the reply may have stored its question since `stored` was read).
-    if (opts.first) markFirst(from, to);
-    // A quick plan during the setup questions asks nothing of its own: its message ends with the offer to go on. The setup's
-    // first plan is the plan only, closed by code's one short line (firstPlanMessage): no words or question of the reply's.
-    const firstNow = !!opts.first && !stored.setup.firstPlan;
-    const words = firstNow ? { message: "", question: null } : opts.quick ? { ...done.words, question: null } : done.words;
-    if (firstNow && (done.words.message || done.words.question)) d.log(`first plan: the reply's words left out (${JSON.stringify(done.words)})`);
-    const plan = messageText({ title: rangeTitle(from, to), meals: shown, ...view(stored), words: words.message, question: words.question,
-      // A planned range is a week plan (the first, the weekly) and carries the Week page link; a quick plan during the setup
-      // questions does not (owner, 8 Dec).
-      link: opts.quick || opts.noLink ? null : opts.first ? null : d.link(mondayOf(from)) });
-    const message = firstPlanMessage(plan, !!opts.first, !!stored.setup.firstPlan);
-    // A plan sent during the setup (the first plan, before their feedback), as sent, is kept in the read's chat (owner, 11 Dec: an "OK" right after it was read with no plan before
-    // it, so the rest of the week never came): the family's next line is read as the reply to it.
-    if ((firstNow || !stored.setup.feedbackAt) && message && !opts.dynamic) {
-      const cur = d.households.load();
-      d.households.save({ ...cur, setup: { ...cur.setup, chat: [...cur.setup.chat, { who: ASSISTANT, text: message, at: new Date().toISOString() }].slice(-CHAT_KEPT) } }, "app");
-    }
-    return { ok: true, from, to, message, trace, words, planned: done.changed, shown };
+    if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, trace };
+    return { ok: true, from, to, question: done.words.question, planned: done.changed, shown, trace };
   }
   /** The setup's first plan, from `from` to `to`. */
   function markFirst(from: string, to: string) {
     const cur = d.households.load();
     if (!cur.setup.firstPlan) d.households.save({ ...cur, setup: { ...cur.setup, firstPlan: { from, to, sent: d.today(), sentAt: (d.now?.() ?? new Date()).toISOString() } } }, "app");
   }
-  /** The offer to go on with the setup questions was sent: the next family reply answers it. */
-  function offerSent() {
+  /** A quick plan (`meals`) went with whether to go on with the setup questions: the next family reply answers it. */
+  function offerSent(meals: PlannedMeal[]) {
+    keepAsGiven(meals, SETUP_OFFER_QUESTION);
     const cur = d.households.load();
     // The questions handed out before it were not asked (a plan went out in their place): handed out again on their yes.
     const kept = (cur.setup.handedOut ?? []).filter((id) => AFTER_PLAN.has(id));
@@ -1519,27 +1398,26 @@ export function cycle(d: CycleDeps) {
     d.households.save({ ...cur, setup: { ...cur.setup, offer: new Date().toISOString(), paused: false,
       handedOut: kept, handedAt: only(cur.setup.handedAt), handedAsk: only(cur.setup.handedAsk) } }, "app");
   }
-  /** Plan some days. `first`: the setup's first plan (kept as setup.firstPlan). `quick`: asked for during the setup questions:
-   *  its message ends with the offer to go on with them (SETUP_OFFER). `fromMinute`: the first day only from the meals eaten at or after it. */
-  /** `dynamic`: a plan asked for after the first plan (owner 19 Dec): no reply call, and the answer is facts (its meals, the Week
-   *  page link), `message` empty. */
-  async function planRange(from: string, days: number, opts?: { fillOnly?: boolean; first?: boolean; quick?: boolean; fromMinute?: number | null; dynamic?: boolean }): Promise<RangeResult> {
-    const dynamic = !!opts?.dynamic && !opts.first && !opts.quick;
-    // The reply is still called for its question (a clash of their own rules: the answer's `confirm`); its words are never sent.
-    const r = await rangeRun(from, days, { ...opts, dynamic });
-    if (!r.ok) {
-      // A first plan whose days were all planned already (a quick plan before it covered them) is still the first plan.
-      if (opts?.first && r.code === "nothing_to_fill") markFirst(from, addDays(from, days - 1));
-      return r;
+  /** Plan some days, answered as facts (its meals, never text). `first`: the setup's first plan (kept as setup.firstPlan), with
+   *  FIRST_PLAN_QUESTION. `quick`: asked for during the setup questions, with SETUP_OFFER_QUESTION. Any other plan comes with the
+   *  Week page link. `fromMinute`: the first day only from the meals eaten at or after it. */
+  async function planRange(from: string, days: number, opts?: { fillOnly?: boolean; first?: boolean; quick?: boolean; fromMinute?: number | null }): Promise<RangeResult> {
+    const r = await rangeRun(from, days, opts);
+    const to = addDays(from, days - 1);
+    // A first plan whose days were all planned already (a quick plan before it covered them) is still the first plan.
+    if (!r.ok && !(opts?.first && r.code === "nothing_to_fill")) return r;
+    const stored = d.households.load(), { tree, slots } = view(stored);
+    const shown = r.ok ? r.shown : inOrder(stored, d.plans.list(from, to));
+    const meals = mealFacts(shown, tree, slots);
+    if (opts?.first) {
+      markFirst(from, to);
+      keepAsGiven(shown, FIRST_PLAN_QUESTION);
+      return { ok: true, from, to, facts: { meals, open_questions: [FIRST_PLAN_QUESTION] }, trace: r.trace };
     }
-    if (opts?.quick) { offerSent(); return { ok: true, from: r.from, to: r.to, message: `${r.message}\n\n${SETUP_OFFER}`, trace: r.trace }; }
-    keepQuestion(r.words.question, new Date().toISOString());
-    if (dynamic) {
-      const stored = d.households.load();
-      return { ok: true, from: r.from, to: r.to, message: "", facts: { meals: mealFacts(r.shown, view(stored).tree, stored.household.routine.meals), week_link: d.link(mondayOf(r.from)) },
-        ...(r.words.question ? { question: r.words.question } : {}), trace: r.trace };
-    }
-    return { ok: true, from: r.from, to: r.to, message: r.message, trace: r.trace };
+    if (opts?.quick) { offerSent(shown); return { ok: true, from, to, facts: { meals, open_questions: [SETUP_OFFER_QUESTION] }, trace: r.trace }; }
+    const question = r.ok ? r.question : null;
+    keepQuestion(question, new Date().toISOString());
+    return { ok: true, from, to, facts: { meals, week_link: d.link(mondayOf(from)) }, ...(question ? { question } : {}), trace: r.trace };
   }
 
   /** The rolling plan (owner, 11 Dec: "we need to have meals planned for next 7 days"): the days from `from` for `days` days

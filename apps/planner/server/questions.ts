@@ -9,7 +9,7 @@ import { house } from "./db/schema";
 import { householdClock, mondayOf, todayStr } from "./dates";
 import { getHouse, houseAppNames, namedApps, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
 import type { OpenQuestion } from "./dailyFacts";
-import { adultOf, GROCERY_QUESTION, planningAdults, spouseAskDue, type GroceryState } from "./core/grocery";
+import { adultOf, GROCERY_QUESTION, ownAccountId, planningAdults, spouseAskDue, type Adult, type GroceryState } from "./core/grocery";
 import type { ChatLine, HouseholdStore, SetupState, Stored } from "./core/householdStore";
 import { sendTo } from "./core/sendTo";
 import { givenOut, groceryMorningDue, groceryToCome, setupTold } from "./core/setup";
@@ -37,7 +37,8 @@ export function dueQuestion(db: Db, stored: Stored, o: { today: string; own: Ope
   return question ? { question } : null;
 }
 
-/** The question a morning message was given with: that morning counts once, however often its message is built. */
+/** The questions given on `day`, with a morning message or an own-account question in a tell's focus: that day counts once,
+ *  however often they are given on it. */
 export function keepGiven(households: HouseholdStore, questions: readonly OpenQuestion[] | undefined, day: string): void {
   const stored = households.load(), given = stored.setup.given ?? {};
   const fresh = (questions ?? []).filter((q) => !given[q.id]?.days.includes(day));
@@ -51,9 +52,27 @@ export function keepGiven(households: HouseholdStore, questions: readonly OpenQu
 type Kept = { about: string; waits: (stored: Stored) => boolean; from?: (stored: Stored, lines: readonly ChatLine[]) => boolean; asked: (stored: Stored, at: string) => SetupState; answered?: (stored: Stored, at: string) => SetupState };
 const inGrocery = (setup: SetupState, set: (g: GroceryState) => GroceryState): SetupState => ({ ...setup, grocery: set(setup.grocery ?? {}) });
 const wasGiven = (stored: Stored, id: string): boolean => !!stored.setup.given?.[id];
+const OWN_ACCOUNT = "own_account";
 const GROCERY_IDS = ["apps", "connectLater"];
 const TIME_ID = timeQuestion(null).id;
-const kept = (db: Db): Record<string, Kept> => ({
+/** An adult's own account (`id`: the question's, as given). Their reply is kept, still open, so a yes connects in this same turn;
+ *  their next line settles it (grocery.ts answerOffers). */
+const ownAccount = (id: string, about: string, adult: Adult | undefined): Record<string, Kept> => (!adult ? {} : { [id]: { about,
+  // One asked by an earlier version was never kept as given: a reply still answers it.
+  waits: (s) => (wasGiven(s, id) || (id === ownAccountId(adult.id) && !!s.setup.grocery?.offered?.[adult.id])) && !s.setup.grocery?.replied?.[adult.id] && !(s.setup.grocery?.declined ?? []).includes(adult.id),
+  from: (s, lines) => lines.some((l) => adultOf(s, { name: l.who, relation: l.relation })?.id === adult.id),
+  asked: ({ setup }, at) => inGrocery(setup, (g) => ({ ...g, offered: { ...g.offered, [adult.id]: g.offered?.[adult.id] ?? at } })),
+  answered: ({ setup }, at) => {
+    if (setup.grocery?.replied?.[adult.id]) return setup;
+    const { [adult.id]: _asked, ...offered } = setup.grocery?.offered ?? {};
+    return inGrocery(setup, (g) => ({ ...g, offered, replied: { ...g.replied, [adult.id]: at } }));
+  } } });
+const ownAccounts = (stored: Stored): Record<string, Kept> => {
+  const adults = planningAdults(stored);
+  return Object.assign(ownAccount(OWN_ACCOUNT, "from the owner's spouse: whether to connect a grocery account of their own", adults[1]),
+    ...adults.map((a) => ownAccount(ownAccountId(a.id), `from ${a.name || "the home's owner"}: whether to connect a grocery account of their own`, a)));
+};
+const kept = (db: Db, stored: Stored): Record<string, Kept> => ({
   // Handed out too, so a reply after it that answers it closes it, and the home's connect offer with it (cycle.ts closeHandedOut).
   [GROCERY_QUESTION.id]: { about: GROCERY_QUESTION.find_out,
     waits: ({ setup }) => ![...setup.answered, ...setup.skipped].includes("apps") && !namedApps(db).length && !shoppingApps(db).connected.length
@@ -66,20 +85,7 @@ const kept = (db: Db): Record<string, Kept> => ({
   refill_reminders: { about: "whether they want to be reminded when things might be running out",
     waits: (s) => wasGiven(s, "refill_reminders") && !s.setup.grocery?.refillAskedAt && s.setup.grocery?.refill === undefined,
     asked: ({ setup }, at) => inGrocery(setup, (g) => ({ ...g, refillAskDue: false, refillAskedAt: g.refillAskedAt ?? at })) },
-  // The spouse's reply is kept, still open, so a yes connects in this same turn (grocery.ts answerOffers).
-  own_account: { about: "from the owner's spouse: whether to connect a grocery account of their own",
-    waits: (s) => { const spouse = planningAdults(s)[1], g = s.setup.grocery; return !!spouse && wasGiven(s, "own_account") && !g?.replied?.[spouse.id] && !(g?.declined ?? []).includes(spouse.id); },
-    from: (s, lines) => { const spouse = planningAdults(s)[1]; return lines.some((l) => adultOf(s, { name: l.who, relation: l.relation })?.id === spouse?.id); },
-    asked: (stored, at) => {
-      const spouse = planningAdults(stored)[1];
-      return spouse ? inGrocery(stored.setup, (g) => ({ ...g, offered: { ...g.offered, [spouse.id]: g.offered?.[spouse.id] ?? at } })) : stored.setup;
-    },
-    answered: (stored, at) => {
-      const spouse = planningAdults(stored)[1];
-      if (!spouse || stored.setup.grocery?.replied?.[spouse.id]) return stored.setup;
-      const { [spouse.id]: _asked, ...offered } = stored.setup.grocery?.offered ?? {};
-      return inGrocery(stored.setup, (g) => ({ ...g, offered, replied: { ...g.replied, [spouse.id]: at } }));
-    } },
+  ...ownAccounts(stored),
   [CONNECT_QUESTION.id]: { about: CONNECT_QUESTION.find_out,
     waits: (s) => wasGiven(s, CONNECT_QUESTION.id) && !s.setup.grocery?.reofferedAt,
     asked: ({ setup }, at) => inGrocery(setup, (g) => ({ ...g, reofferedAt: g.reofferedAt ?? at })) },
@@ -89,13 +95,13 @@ const kept = (db: Db): Record<string, Kept> => ({
 
 /** The questions a reply may still answer, for the read of their lines (read.ts "Open setup questions"): what the agent really
  *  asked is in the chat, in its own words, marked by it or not. */
-export const waitingQuestions = (db: Db, stored: Stored): { id: string; ask: string }[] => Object.entries(kept(db)).filter(([, q]) => q.waits(stored))
+export const waitingQuestions = (db: Db, stored: Stored): { id: string; ask: string }[] => Object.entries(kept(db, stored)).filter(([, q]) => q.waits(stored))
   .map(([id, q]) => ({ id, ask: `${q.about} (list this id in answered only when the assistant asked this, in its own words, and the new lines reply to it: a yes, a no or a later alike)` }));
 
 /** The read said the family's `lines` answer these questions: `setup` with each still waiting for one closed, asked or not. `at`:
  *  when they replied. */
 export function answerQuestions(db: Db, emit: Emit, stored: Stored, ids: readonly string[], lines: readonly ChatLine[], at: string, by: string): SetupState {
-  const all = kept(db);
+  const all = kept(db, stored);
   return ids.reduce((setup, id) => {
     const question = all[id], now = { ...stored, setup };
     if (!question?.waits(now) || question.from?.(now, lines) === false) return setup;
@@ -103,11 +109,11 @@ export function answerQuestions(db: Db, emit: Emit, stored: Stored, ids: readonl
     return (question.answered ?? question.asked)(now, at);
   }, stored.setup);
 }
-export const isQuestionId = (id: string): boolean => QUESTION_IDS.includes(id);
-export const QUESTION_IDS: readonly string[] = [GROCERY_QUESTION.id, "refill_reminders", "own_account", CONNECT_QUESTION.id, TIME_ID];
+export const isQuestionId = (id: string): boolean => QUESTION_IDS.includes(id) || id.startsWith(ownAccountId(""));
+export const QUESTION_IDS: readonly string[] = [GROCERY_QUESTION.id, "refill_reminders", OWN_ACCOUNT, CONNECT_QUESTION.id, TIME_ID];
 
 /** question_asked { id }: the agent asked the open question `id`; it is not given again. Only for a question it was given: with a
- *  morning message, or the grocery question by the focus while it may still go. Said late, for one closed already: ok, nothing is
+ *  morning message, or by a focus (the writer's own account; the grocery question while it may still go). Said late, for one closed already: ok, nothing is
  *  kept. */
 export function mountQuestionRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: { households: HouseholdStore; now: () => Date }) {
   writeRoutes(hono)("/api/questions/asked", (b, by) => {
@@ -115,9 +121,9 @@ export function mountQuestionRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: {
     if (!isQuestionId(id)) refuse(`id must be one of: ${QUESTION_IDS.join(", ")}`);
     const stored = deps.households.load();
     const inFocus = id === GROCERY_QUESTION.id && groceryToCome(stored.setup, todayStr(householdClock(deps.now())));
-    const question = kept(db)[id], waits = question.waits(stored) || inFocus;
+    const question: Kept | undefined = kept(db, stored)[id], waits = !!question?.waits(stored) || inFocus;
     const closed = wasGiven(stored, id) || (id === GROCERY_QUESTION.id && stored.setup.answered.includes("apps"));
-    if (!waits && !closed) refuse(`${id} was not given to you to ask: nothing is kept. Ask only a question the Meal Planner gave you`);
+    if (!question || (!waits && !closed)) refuse(`${id} was not given to you to ask: nothing is kept. Ask only a question the Meal Planner gave you`);
     if (waits && id === TIME_ID) keepTimeAsked(db, emit, at, by);
     else if (waits) deps.households.save({ ...stored, setup: question.asked(stored, at) }, by);
     return { body: { ok: true, id } };

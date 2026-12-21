@@ -39,6 +39,9 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
    *  "no", "nothing special" or "ok" counts. False only for lines wholly about something else (a birthday party, a bill
    *  reminder): a handed-out question stays open (cycle.ts closeHandedOut). True when the read leaves it out. */
   answersAsk: boolean;
+  /** The questions given to the assistant to ask (ReadInput.given) that its lines do not show it asking, in any words, by id: each
+   *  stays open (cycle.ts closeHandedOut). [] when the read leaves it out. */
+  notAsked: string[];
   /** Dishes they put on their options for a meal ("as an option", "sometimes"): the dish list, never a need. */
   options: OptionAsked[];
   /** They asked what is saved (rules and options), for a day and meal (null for any): code lists it (keep.ts savedRulesText). */
@@ -440,8 +443,9 @@ separate food?", "who gave you this instruction?"); then plan_question holds it.
 planned (the dish should not be there, or is there too often) is a complaint: its touches are listed as above.
 "plan_ok": true when the new lines accept the planned meals as they are, also when they come with a question or ask that is not
 about the meals ("looks good to go", "this looks good, what next?", "the meal plan is good, can I share this with my wife?").
-A short approval sent right after the assistant's last line was a plan (it may end with a question, or with the meals and no
-question at all) is plan_ok true, however short: "ok", "okay", "OK", "looks good", "fine", "go ahead", "yes", "👍", "ok plan the
+A short approval that replies to the plan is plan_ok true, however short, when the assistant's last line is the plan, or asks in any
+words whether it is fine (it may end with a question, or with the meals and no question at all); when its last line asks about
+something else (an order, a grocery app), the approval is that question's answer, never plan_ok. So: "ok", "okay", "OK", "looks good", "fine", "go ahead", "yes", "👍", "ok plan the
 rest". Examples, with a plan ("Tomorrow's meal plan:\nBreakfast: poha\nLunch: rajma chawal") as the assistant's last line earlier
 in the chat: new line "OK":
 plan_ok true; new line "ok plan the rest": plan_ok true; new line "👍": plan_ok true; new line "ok but no rajma on Friday": plan_ok
@@ -466,8 +470,8 @@ later", "leave breakfast", "first help with lunch and dinner" skip every open qu
 a partly. A meal they leave is not planned: never add a slot for it from those lines. Someone saying what they themselves eat
 at that meal ("I just have dry fruits before my workout") is their own fact, never an answer that brings the meal back. A
 skipped question listed below goes in "answered" only when they ask for that meal to be planned.
-"setup_continue": when the assistant offered to go on with the setup questions ("I have a few more questions ... Shall I continue
-with them?") and the new lines answer it, true for a yes ("yes", "ok", "sure, ask", "go on") and false for a no or not now ("not
+"setup_continue": when the assistant offered, in any words, to go on with the setup questions ("a few more questions and I can plan
+your whole week, shall we?") and the new lines answer it, true for a yes ("yes", "ok", "sure, ask", "go on") and false for a no or not now ("not
 now", "later", "no", "just the plan for now"); also true whenever they say to go on with the questions. Otherwise null: a
 "later", "not now" or "skip" that answers the question just asked is that question in "skipped", never false here. Their
 yes or no is never a fact of the household.
@@ -483,6 +487,9 @@ the household's meals, food or groceries. A short reply is an answer, whatever i
 special", "none", "nope that's it", "all good", "skip", "later", "ok", "yes", a name, the apps they order on. False only when
 every new line is about something else entirely and leaves the question unanswered: planning a birthday party or another event,
 a bill or other reminder, a trip, what this group or chat is for, a question about something other than meals.
+"not_asked": of the "Questions given to the assistant to ask", the ids of those no assistant line in the chat (earlier or new) asks,
+in any words: the assistant words them itself, so go by what a line asks, never by its wording ("does anyone avoid anything?" asks
+about what someone doesn't eat). [] when it asked them all, or when no list is given.
 
 Dishes: "ratings" when they say how a planned or past dish went (an answer to "did you make it, did you like it?"): { dish, date
 when known, rating good, okay or didnt_work, note in their words, again false when they don't want it again }. A dish they never
@@ -566,17 +573,19 @@ export const READ_SCHEMA = {
     setup_stop: { type: "boolean" },
     setup_restart: { type: "boolean" },
     answers_ask: { type: "boolean", description: "The new lines reply to the assistant's question (a bare \"no\", \"nothing special\", \"ok\" too) or are about the household's meals, food or groceries; false only when they are wholly about something else." },
+    not_asked: { ...STRS, description: "Ids of the questions given to the assistant that no assistant line asks, in any words; [] when it asked them all or none is given." },
   },
 };
 
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; setup_stop?: boolean; setup_restart?: boolean; answers_ask?: boolean;
+  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; setup_stop?: boolean; setup_restart?: boolean; answers_ask?: boolean; not_asked?: unknown[];
   options?: Partial<OptionAsked>[]; rules_asked?: { weekday?: unknown; meal?: unknown } | null; one_meal?: { on?: unknown; quote?: unknown; by?: unknown } | null;
   dish_contents?: { dish?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[];
   prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; cannot?: unknown[]; };
 
 /** `time`: the local time now, "HH:MM", so a meal named with no day is the next one still ahead. */
-export type ReadInput = { household: Household; today: string; time?: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
+export type ReadInput = { household: Household; today: string; time?: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[];
+  /** The questions given to the assistant to ask in its own words, still open (setup.handedOut). */ given?: OpenSetupQuestion[] };
 
 export function readPrompt(i: ReadInput): { system: string; user: string; schema: object } {
   const line = (l: ChatLine) => `${l.who}${l.relation ? ` (${l.relation})` : ""}: ${l.text}`;
@@ -585,6 +594,7 @@ export function readPrompt(i: ReadInput): { system: string; user: string; schema
     "Household model now:", householdText(i.household), "",
     "Planned meals from today:", mealsText(i.planned), "",
     "Open setup questions:", i.open.length ? i.open.map((q) => `- ${q.id}: ${q.ask}`).join("\n") : "(none)", "",
+    ...(i.given?.length ? ["Questions given to the assistant to ask, in its own words:", ...i.given.map((q) => `- ${q.id}: ${q.ask}`), ""] : []),
     ...(i.recent.length ? ["Earlier in the chat (already read, for context):", ...i.recent.map(line), ""] : []),
     "New lines to read:", ...i.lines.map(line),
   ].join("\n");
@@ -687,6 +697,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     setupRestart: j.setup_restart === true,
     // Left out, the lines count as an answer (the closing rule before 5.6.1-beta.7's fix): only an explicit false holds it open.
     answersAsk: j.answers_ask !== false,
+    notAsked: (Array.isArray(j.not_asked) ? j.not_asked : []).map(str).filter(Boolean),
     options: (Array.isArray(j.options) ? j.options : []).filter((o) => str(o?.dish) && str(o?.meal)).map((o) => ({ dish: str(o.dish), meal: str(o.meal),
       weekdays: (Array.isArray(o.weekdays) ? o.weekdays : []).map(str).filter(Boolean),
       every_days: typeof o.every_days === "number" && o.every_days > 0 ? Math.round(o.every_days) : null, quote: str(o.quote) })),

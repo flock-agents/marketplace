@@ -58,7 +58,7 @@ describe("the decision scorer", () => {
     const k = await home(model, decide);
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
     expect(r.ok).not.toBe(false);
-    expect(model.purposes()).toEqual(["plan", "reply"]);
+    expect(model.purposes()).toEqual(["plan"]);
     // One call for the meal, one for the range.
     expect(decide.calls).toHaveLength(2);
     const [meals, range] = decide.calls.map((c) => Object.values(c.questions));
@@ -112,7 +112,7 @@ describe("the decision scorer", () => {
     });
     const k = await home(model, decide);
     await k.op("plan", { from: "2026-12-03", days: 1 });
-    expect(model.purposes()).toEqual(["plan", "reasons", "revise", "reply"]);
+    expect(model.purposes()).toEqual(["plan", "reasons", "revise"]);
     const reasons = model.calls[1];
     expect(reasons.tier).toBe("fast");
     const failed = reasons.user.split("Failed items")[1];
@@ -129,7 +129,7 @@ describe("the decision scorer", () => {
     const level = () => 2.5;
     const loose = fakeModel({ plan: [{ meals: day("2026-12-03") }], reply: [REPLY] });
     await (await home(loose, fakeDecider(level))).op("plan", { from: "2026-12-03", days: 1 });
-    expect(loose.purposes()).toEqual(["plan", "reply"]);
+    expect(loose.purposes()).toEqual(["plan"]);
     const strict = fakeModel({ plan: [{ meals: day("2026-12-03") }], reasons: [{ items: [] }], revise: [{ meals: [] }], reply: [REPLY] });
     await (await home(strict, fakeDecider(level), "decide", { plate: 3 })).op("plan", { from: "2026-12-03", days: 1 });
     expect(strict.purposes()[1]).toBe("reasons");
@@ -167,7 +167,7 @@ describe("the decision scorer", () => {
     const model = fakeModel({ plan: [{ meals: day("2026-12-03") }], score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] }], reply: [REPLY] });
     const k = await home(model, decide, "llm");
     await k.op("plan", { from: "2026-12-03", days: 1 });
-    expect(model.purposes()).toEqual(["plan", "score", "reply"]);
+    expect(model.purposes()).toEqual(["plan", "score"]);
     expect(decide.calls).toHaveLength(0);
   });
 

@@ -6,7 +6,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
-import { FIRST_PLAN_CLOSE } from "./keep";
+import { FIRST_PLAN_QUESTION } from "./setup";
 import { GROCERY_DUE } from "../setupFocus";
 import { PLAN_FITS, lockedSoon } from "./cycle";
 
@@ -57,7 +57,7 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     expect(model.purposes()).toEqual(["read", "score"]);
   });
 
-  it("first plan open, a routine change breaks one dinner: only it is planned again; the first plan again, closed by its line", async () => {
+  it("first plan open, a routine change breaks one dinner: only it is planned again; whether the first plan looks right now is asked again", async () => {
     const pasta = meal("2026-12-04", "Dinner", ["Airfryer veg pasta"]);
     const after = WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Dinner" ? pasta : m));
     const model = fakeModel({ read: [READ], score: [failing(WEEK, ["2026-12-04 Dinner"]), allPass(after, ["veg"])], revise: [{ meals: [pasta], new_to_family: [] }] });
@@ -71,15 +71,15 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     expect(dinner(k, "2026-12-04")).toEqual(["Airfryer veg pasta"]);
     expect(dinner(k, "2026-12-03")).toEqual(["Roti", "Aloo gobi"]);
     expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
-    // After the first plan (owner 19 Dec): the changed dinner and the first plan's close as facts, no link; the grocery
-    // question in the focus.
+    // After the first plan (owner 19 Dec): the changed dinner and the first plan's own question as facts, no link.
     expect(r.facts.changed).toEqual([{ date: "2026-12-04", day: "Friday", meal: "Dinner", dishes: "Airfryer veg pasta" }]);
-    expect(r.facts.notes).toEqual([FIRST_PLAN_CLOSE]);
+    expect([r.facts.notes, r.facts.open_questions]).toEqual([undefined, [FIRST_PLAN_QUESTION]]);
     expect(r.facts.week_link).toBeUndefined();
     expect(JSON.stringify(r.facts)).not.toMatch(/Saved/);
     expect(r.post_message).toBeUndefined();
     expect(r.message).toBeUndefined();
-    expect(r.focus).toContain(GROCERY_DUE);
+    // One question at a time: beside whether the first plan looks right now, the grocery question waits for the next answer.
+    expect(r.focus).not.toContain(GROCERY_DUE);
     expect(r.then ?? null).toBeNull();
     expect(r.messages).toBeUndefined();
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
@@ -106,19 +106,21 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     const r = await tellAndUpdate(k, { lines: [{ text: quote, who: "Yogesh" }] });
     expect(String(r.message)).not.toMatch(/Saved/);
     expect(r.message).toBeUndefined();
-    expect(r.focus).toContain(GROCERY_DUE);
-    expect(r.facts.notes).toEqual([FIRST_PLAN_CLOSE]);
+    // One question at a time: beside whether the first plan looks right now, the grocery question waits for the next answer.
+    expect(r.focus).not.toContain(GROCERY_DUE);
+    expect([r.facts.notes, r.facts.open_questions]).toEqual([undefined, [FIRST_PLAN_QUESTION]]);
     expect(r.kept).toEqual({ facts: ["fancy dinner now and then"], plan: "already fits" });
   });
 
-  it("the same change when the plan already fits it: no revise, no reply; the first plan's close and the grocery question, what was kept for the Butler", async () => {
+  it("the same change when the plan already fits it: no revise, no reply; the first plan's own question, what was kept for the Butler", async () => {
     const model = fakeModel({ read: [READ], score: [allPass(WEEK, ["veg"])] });
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "score"]);
     expect(r.message).toBeUndefined();
-    expect(r.focus).toContain(GROCERY_DUE);
-    expect(r.facts.notes).toEqual([FIRST_PLAN_CLOSE]);
+    // One question at a time: beside whether the first plan looks right now, the grocery question waits for the next answer.
+    expect(r.focus).not.toContain(GROCERY_DUE);
+    expect([r.facts.notes, r.facts.open_questions]).toEqual([undefined, [FIRST_PLAN_QUESTION]]);
     expect(r.kept).toEqual({ facts: ["dinner: a little fancy like pasta, burger, rolls, made in the airfryer"], plan: "already fits" });
     expect(r.post_message).toBeUndefined();
     expect(dinner(k, "2026-12-04")).toEqual(["Roti", "Matar masala"]);
@@ -137,12 +139,12 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
     expect(dinner(k, "2026-12-03")).toEqual(["Paneer kathi roll"]);
     // After the first plan (owner 19 Dec): only the changed meal, as a fact; never its whole day, never a message.
-    expect(r.message).toBe("");
+    expect(r.update.message).toBeUndefined();
     expect(r.facts.changed).toEqual([{ date: "2026-12-03", day: "Thursday", meal: "Dinner", dishes: "Paneer kathi roll" }]);
     expect(r.facts.meals).toBeUndefined();
     expect(JSON.stringify(r.facts)).not.toMatch(/Saved/);
     expect(JSON.stringify(r.facts)).not.toContain(PLAN_FITS);
-    expect(JSON.stringify(r.facts)).not.toContain(FIRST_PLAN_CLOSE);
+    expect(r.facts.open_questions).toBeUndefined();
   });
 
   it("no plan ahead: the change is saved only, nothing is scored", async () => {

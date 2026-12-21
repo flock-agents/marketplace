@@ -1,8 +1,9 @@
 // M2, the first plan: plan, score and revise with fake model answers. A category ("Dal") or a plate that breaks someone's needs
 // (a vegetarian's chicken, a child's box that leaks) fails at the scorer and is replaced in a revise round; a round that is no
-// better is not kept; the reply never carries the scorer's internal reasons.
+// better is not kept; the facts never carry the scorer's internal reasons.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
+import { PLAN_FAILED } from "./cycle";
 import { allPass, fakeModel } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 
@@ -66,15 +67,14 @@ async function setup(model: ReturnType<typeof fakeModel>) {
 }
 
 describe("M2: the first plan", () => {
-  it("plan, score, revise the failing meals, score again, reply: categories and a leaky box never reach the saved plan", async () => {
+  it("plan, score, revise the failing meals, score again: categories and a leaky box never reach the saved plan", async () => {
     const model = fakeModel({ plan: [FIRST], score: [FAILS, allPass([...FIRST.meals, ...REVISED.meals], NEEDS)], revise: [REVISED], reply: [REPLY] });
     const k = await setup(model);
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(r.ok).toBe(true);
-    // Flock posts the plan word for word (owner, 10 Dec): the Butler retyping it dropped the first day's header.
-    expect(r.post_message).toBe(true);
-    expect(r.message).toMatch(/is planned\.\n\n\*[A-Z][a-z]+day\*\n• /);
-    expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "reply"]);
+    expect(r.post_message).toBeUndefined();
+    expect(r.message).toBeUndefined();
+    expect(model.purposes()).toEqual(["plan", "score", "revise", "score"]);
     // The revise call is asked only the failing meals, with the scorer's own reasons.
     const revise = model.calls[2].user;
     expect(revise).toContain("- 2026-12-02|Dinner\n  now: Phulka, Dal, Bhindi sabzi");
@@ -93,19 +93,16 @@ describe("M2: the first plan", () => {
     expect(wedLunch.plates.find((p) => p.who === "yash")).toEqual({ who: "yash", dishes: ["Curd rice"], packed: true });
     // The new dish is marked for the reminder's question.
     expect(wedLunch.dishRows.find((d) => d.name === "Drumstick sambar")!.new).toBe(true);
-    // The message: the plain list, the reply's words; nothing internal. A quick plan during the setup questions is no week
-    // plan: no Week page link (owner, 8 Dec).
-    expect(r.message).toContain("Wednesday to Friday is planned.");
-    expect(r.message).toContain("*Wednesday*");
+    // The facts: the meals as saved, nothing internal. A quick plan during the setup questions is no week plan: no Week page
+    // link (owner, 8 Dec).
+    const at = (d: string, meal: string) => r.facts.meals.find((m: any) => m.day === d && m.meal === meal).dishes;
+    expect([...new Set(r.facts.meals.map((m: any) => m.day))]).toEqual(["Wednesday", "Thursday", "Friday"]);
     // Appa's plate is the meal's own: his standing "two phulkas, no rice" note restates a need and is not shown.
-    expect(r.message).toContain("Dinner: Phulka, Toor dal tadka, Bhindi sabzi\n");
-    expect(r.message).toContain("Lunch: Steamed rice, Drumstick sambar, Beans poriyal, Curd, Curd rice for Yash");
-    expect(r.message).not.toMatch(/box|tiffin|pack/i);
-    expect(r.message).toContain(REPLY.message);
-    expect(r.message).not.toContain("Week page");
-    for (const internal of ["category", "failed because", "score", "need", "travels", "no-eggs"]) expect(r.message.toLowerCase()).not.toContain(internal);
-    // The reply's call sees the meals and what still fails, never writes them itself.
-    expect(model.calls[4].user).toContain("Still not working (for you only):\n(nothing)");
+    expect(at("Wednesday", "Dinner")).toBe("Phulka, Toor dal tadka, Bhindi sabzi");
+    expect(at("Wednesday", "Lunch")).toContain("Curd rice for Yash");
+    expect(r.facts.week_link).toBeUndefined();
+    const { open_questions: _, ...said } = r.facts;
+    for (const internal of ["category", "failed because", "score", "need", "travels", "no-eggs", "box", "tiffin", "pack"]) expect(JSON.stringify(said).toLowerCase()).not.toContain(internal);
   });
 
   it("a revise round that scores no better is dropped; the next round tries the other failing meals; nothing left to try stops it", async () => {
@@ -115,33 +112,18 @@ describe("M2: the first plan", () => {
     await k.op("plan", { from: "2026-12-02", days: 3 });
     // Round 2 is asked for the meals the dropped round's scoring found failing that round 1 did not try (its answer misses
     // them, so they are asked once more); it is no better either, and every failing meal has been tried.
-    expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "revise", "revise", "score", "reply"]);
+    expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "revise", "revise", "score"]);
     expect(model.calls[4].user).not.toContain("- 2026-12-02|Dinner");
     expect(model.calls[4].user).toContain("- 2026-12-03|Breakfast");
     const wedDinner = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Dinner")!;
     expect(wedDinner.dishes).toEqual(["Phulka", "Dal", "Bhindi sabzi"]);
   });
 
-  // Live run 11 Dec: "OK" right after the first plan was read with no plan before it (planOk false, the week never planned).
-  it("the first plan is kept as the assistant's last line, so the family's \"OK\" is read as the reply to it", async () => {
-    const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY], read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
-    const k = await setup(model);
-    const r = await k.op("plan", { from: "2026-12-02", days: 3 });
-    const last = k.planner.week.households.load().setup.chat.at(-1)!;
-    expect(last.who).toBe("Assistant");
-    expect(r.message).toContain(last.text.split("\n")[0]);
-    await k.op("tell", { lines: [{ id: "ok1", text: "OK", who: "Manish" }] });
-    const read = model.calls.find((c) => c.purpose === "read")!;
-    expect(read.user).toContain("Earlier in the chat");
-    expect(read.user).toContain(r.message.split("\n")[0]);
-    expect(read.system).toContain('"ok plan the rest": plan_ok true');
-  });
-
-  it("nothing fails: plan, score, reply; three calls", async () => {
+  it("nothing fails: plan and score, two calls", async () => {
     const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
     const k = await setup(model);
     await k.op("plan", { from: "2026-12-02", days: 3 });
-    expect(model.purposes()).toEqual(["plan", "score", "reply"]);
+    expect(model.purposes()).toEqual(["plan", "score"]);
   });
 
   it("the plan prompt carries the household, the meals to plan and the category rule; the scorer is asked only changed plates", async () => {
@@ -162,11 +144,12 @@ describe("M2: the first plan", () => {
     expect(toScore).toContain("  - appa (Appa): Phulka, Toor dal tadka, Bhindi sabzi [two phulkas, no rice] | needs: vegetarian, no eggs at home; diabetic; two phulkas, no rice at night");
   });
 
-  it("a model that cannot plan: the plain line, nothing saved", async () => {
+  it("a model that cannot plan: a fact that it failed, nothing saved", async () => {
     const model = fakeModel({});
     const k = await setup(model);
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
-    expect(r).toMatchObject({ ok: false, say: "Your plan is on its way." });
+    expect(r).toMatchObject({ ok: false, facts: { failed: PLAN_FAILED } });
+    expect(r.say).toBeUndefined();
     expect(k.rows("slot_days")).toHaveLength(0);
   });
 });
@@ -201,7 +184,7 @@ describe("shapes and slot lists in the first plan", () => {
     expect(revise.user).toContain("the rule says 2 plain parathas; the plate has 1 plain paratha");
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Lunch")!;
     expect(saved.plates.find((p) => p.who === "child")?.dishes).toEqual(["2 plain parathas", "Dal"]);
-    expect(r.message).not.toContain("not two");
+    expect(JSON.stringify(r.facts)).not.toContain("not two");
     // The scorer is told code checks this rule.
     expect(model.calls.find((c) => c.purpose === "score")!.user).toContain("(checked by code)");
   });
@@ -232,8 +215,8 @@ describe("shapes and slot lists in the first plan", () => {
     const r = await k.op("plan", { from: "2026-12-02", days: 1 });
     expect(r.ok).toBe(true);
     const line = "Wednesday lunch has one plain paratha for the child, not two.";
-    expect(r.message).not.toContain(line);
-    expect(r.message).not.toContain("the rule says");
+    expect(JSON.stringify(r.facts)).not.toContain(line);
+    expect(JSON.stringify(r.facts)).not.toContain("the rule says");
     expect(logs.filter((l) => l.includes(line))).toHaveLength(1);
     // Code adds no dish: the plate is as the model left it.
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Lunch")!;

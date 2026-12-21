@@ -37,7 +37,8 @@ const out = arg("out") ?? join(import.meta.dir, "results", "e2e-1208");
 mkdirSync(out, { recursive: true });
 const lines: string[] = [];
 const say = (s: string) => { lines.push(s); console.log(s); };
-const msg = (r: any) => String(r?.body?.message ?? r?.message ?? "");
+/** What the assistant is given to answer from. */
+const msg = (r: any) => JSON.stringify({ facts: r?.facts, kept: r?.kept, confirm: r?.confirm }, null, 1);
 
 async function home(fn: (k: Kit) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "flock-test-e2e-1208-"));
@@ -49,7 +50,7 @@ async function home(fn: (k: Kit) => Promise<void>): Promise<void> {
 }
 async function tell(k: Kit, who: string, relation: string, text: string, title: string) {
   const r: any = await k.op("tell", { lines: [{ text, who, relation }] });
-  say(`\n### ${title}\n${who} (${relation}): ${text}\n--- sent ---\n${msg(r)}\n${r?.question ? `\n--- question ---\n${r.question}${r.options ? ` [${r.options.join(" | ")}]` : ""}` : ""}\n--- end (done=${r?.done}) ---${r?.focus ? `\nfocus for the assistant: ${String(r.focus).slice(0, 500)}` : ""}`);
+  say(`\n### ${title}\n${who} (${relation}): ${text}\n--- facts ---\n${msg(r)}\n${r?.question ? `\n--- question ---\n${r.question}${r.options ? ` [${r.options.join(" | ")}]` : ""}` : ""}\n--- end (done=${r?.done}) ---${r?.focus ? `\nfocus for the assistant: ${String(r.focus).slice(0, 500)}` : ""}`);
   return r;
 }
 
@@ -64,7 +65,7 @@ await home(async (k) => {
   await tell(k, "Arun", "husband", "since the satti soru already has egg in it, no egg curry or boiled eggs, and steamed rice for dad", "4. Saturday pairing");
   await tell(k, "Arun", "husband", "what have you saved for Saturdays?", "4b. Saved rules listed");
   const p: any = await k.op("plan", { week_start: "2026-12-14" });
-  say(`\n### 5. A week plan (14 Dec)\n--- sent ---\n${msg(p)}\n--- end ---`);
+  say(`\n### 5. A week plan (14 Dec)\n--- facts ---\n${msg(p)}\n--- end ---`);
   const meals = k.planner.week.plans.list("2026-12-14", "2026-12-20");
   say(`planned meals: ${meals.length}`);
   for (const m of meals) say(`  ${m.date} ${m.meal}: ${m.dishes.join(" + ")}`);

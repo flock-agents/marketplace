@@ -5,7 +5,7 @@ import { allPass, fakeModel } from "./fakeModel.fixture";
 import { changedNeedIds, restPlanned } from "./cycle";
 import type { Household, PlannedMeal } from "./types";
 import { GROCERY_DUE } from "../setupFocus";
-import { FIRST_PLAN_CLOSE } from "./keep";
+import { FIRST_PLAN_QUESTION } from "./setup";
 
 const NOW = () => new Date("2026-12-02T10:00:00");
 const HOUSE = { tree: [{ id: "household", kind: "household", name: "Household", about: [], presence: { usuallyHome: true }, said: [], needs: [] }],
@@ -81,10 +81,11 @@ describe("approval, more days, one answer", () => {
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-12")).toHaveLength(0);
     expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
     expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain("family wants: something lighter");
-    // The swap is a change: the first plan's close goes with it, then the grocery question (5.6.1-beta.6).
-    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    // The swap is a change: whether the first plan looks right now is asked with it.
+    expect(r.facts.open_questions).toEqual([FIRST_PLAN_QUESTION]);
     expect(r.message).toBeUndefined();
-    expect(r.focus).toContain(GROCERY_DUE);
+    // One question at a time: beside whether the first plan looks right now, the grocery question waits for the next answer.
+    expect(r.focus).not.toContain(GROCERY_DUE);
   });
 
   it("plan_range fills gaps only; the days asked go as facts with the Week page link", async () => {

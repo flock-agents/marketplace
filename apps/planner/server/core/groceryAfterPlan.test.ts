@@ -142,11 +142,11 @@ describe("the grocery question with the reply to a change to the first plan", ()
     expect(setupFocus(s).focus).toContain('connect it here in this chat');
   });
 
-  it("a tell with a change to the open first plan: the change as facts, the grocery question in the focus", async () => {
+  it("a tell with a change to the open first plan: the change as facts with the plan's own question; the grocery question with the next answer", async () => {
     const at = new Date("2026-12-03T05:00:00");
     const planOf = (dish: string) => (req: any) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m: any) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: [dish], plates: [{ who: "household", dishes: [dish] }] })) });
     const change = { touches: [{ date: "2026-12-03", meal: "Dinner", want: "khichdi", keep: "this_time" }], answered: [], skipped: [], saved: ["Dinner today: khichdi"], partly: [], plan_ok: false, question: null };
-    const k = await boot({ model: fakeModel({ read: [change], plan: [planOf("Poha"), planOf("Khichdi")], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
+    const k = await boot({ model: fakeModel({ read: [change, { ...change, touches: [], saved: [] }], plan: [planOf("Poha"), planOf("Khichdi")], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
       setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner", "special"] } }, "test");
@@ -154,7 +154,12 @@ describe("the grocery question with the reply to a change to the first plan", ()
     const r = await k.op("tell", { lines: [{ id: `${at.getTime() + 60_000}-a`, text: "make khichdi tonight", who: "Owner" }] });
     expect(r.message).toBeUndefined();
     expect(r.facts.changed).toHaveLength(1);
-    expect(r.focus).toContain(GROCERY_DUE);
+    expect(r.facts.open_questions.map((q: any) => q.id)).toEqual(["first_plan"]);
+    // One question at a time: beside whether the first plan looks right now, the grocery question waits for the next answer.
+    expect(r.focus).not.toContain(GROCERY_DUE);
+    const next = await k.op("tell", { lines: [{ id: `${at.getTime() + 120_000}-a`, text: "thanks", who: "Owner" }] });
+    expect(next.facts?.open_questions).toBeUndefined();
+    expect(next.focus).toContain(GROCERY_DUE);
     expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeFalsy();
   });
 });

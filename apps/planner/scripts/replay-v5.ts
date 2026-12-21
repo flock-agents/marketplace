@@ -104,6 +104,8 @@ export function openRouterDecide(model: string, rows: CallRow[]): Decide {
   };
 }
 
+/** What the assistant is given to answer from; "" when there is nothing. */
+const factsOf = (s: Pick<Step, "answer">): string => (s.answer.facts || s.answer.kept ? JSON.stringify({ facts: s.answer.facts, kept: s.answer.kept }, null, 1) : "");
 type Step = { n: number; op: string; said: string; ms: number; calls: string[]; log: string[]; answer: Record<string, unknown>;
   /** The conversation line it ran for. */ at: number; /** The meals it changed (date meal). */ changed: string[];
   /** The questions it stored as sent. */ questions: string[]; usable: boolean; /** The kept dish's meal after it, its dishes. */ kept: string[];
@@ -133,9 +135,9 @@ async function acceptance(a: Accept, steps: Step[], lines: Line[], h: Household,
   const from = lines.findIndex((l) => l.who !== "Butler" && a.quietFrom.test(l.text));
   const unasked = steps.filter((s) => s.at >= from && s.changed.length && !a.asks.some((re) => re.test(lines[s.at].text)));
   out.push(ok(from >= 0 && !unasked.length, "3. no plan change from the 13:53 line except asked", unasked.map((s) => `step ${s.n} "${s.said.slice(0, 60)}" changed ${s.changed.join(", ")}`).join("; ") || "none"));
-  // 4. Every plan change comes with a message.
-  const silent = steps.filter((s) => s.changed.length && !String(s.answer.message ?? "").trim());
-  out.push(ok(!silent.length, "4. every plan change has a message", silent.map((s) => `step ${s.n} changed ${s.changed.length} meals, no message`).join("; ") || `${steps.filter((s) => s.changed.length).length} changing steps, all with a message`));
+  // 4. Every plan change comes with facts for the assistant.
+  const silent = steps.filter((s) => s.changed.length && !factsOf(s));
+  out.push(ok(!silent.length, "4. every plan change has facts", silent.map((s) => `step ${s.n} changed ${s.changed.length} meals, no facts`).join("; ") || `${steps.filter((s) => s.changed.length).length} changing steps, all with facts`));
   // 5. Usable right after the first approval.
   const ap = steps.find((s) => s.op === "tell" && a.approval.test(s.said));
   out.push(ok(!!ap?.usable, "5. usable right after the first approval", ap ? `step ${ap.n}: usable ${ap.usable}, plan_ok ${ap.read?.plan_ok}` : "approval line not reached"));
@@ -235,14 +237,14 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
   if (!k.planner.week.plans.list("2000-01-01", "2100-01-01").length) {
     const a = await run("plan", "(no plan yet at the end: the replay asks for the first plan)", {});
     if (!k.planner.week.plans.list("2000-01-01", "2100-01-01").length) {
-      noPlan = String(a.error ?? a.message ?? "").replace(/\s+/g, " ").trim().slice(0, 300) || "the plan op saved no meals";
+      noPlan = String(a.error ?? (a.facts as { failed?: string } | undefined)?.failed ?? "").replace(/\s+/g, " ").trim().slice(0, 300) || "the plan op saved no meals";
     }
   }
   await o.inspect?.(k);
   const h = k.planner.week.households.load().household;
   const meals = k.planner.week.plans.list("2000-01-01", "2100-01-01");
   const categories = await judgeCategories(model, meals);
-  const leaks = steps.flatMap((s) => { const msg = String(s.answer.message ?? ""); return INTERNAL.filter((re) => re.test(msg)).map((re) => `step ${s.n}: ${re}`); });
+  const leaks = steps.flatMap((s) => { const msg = factsOf(s); return INTERNAL.filter((re) => re.test(msg)).map((re) => `step ${s.n}: ${re}`); });
   const byPurpose = rows.reduce<Record<string, number>>((a, r) => ({ ...a, [r.purpose]: (a[r.purpose] ?? 0) + 1 }), {});
   const notes = meals.flatMap((m) => notesFor(m, h.tree).map((n) => `${m.date} ${m.meal}: ${n}`));
   // Plates that break a hard shape (code-checked needs only; fills and the scorer's needs are not counted). The bar is zero.
@@ -254,7 +256,7 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
     `# ${name} on ${o.label}`, "",
     `Calls: ${rows.length} (${Object.entries(byPurpose).map(([p, n]) => `${p} ${n}`).join(", ")}); failed: ${rows.filter((r) => !r.ok).length}; cost $${rows.reduce((a, r) => a + r.cost, 0).toFixed(3)}`,
     `Categories saved as dishes: ${categories.length ? categories.join("; ") : "none"}`,
-    `Internal words in messages: ${leaks.length ? leaks.join("; ") : "none"}`,
+    `Internal words in the facts: ${leaks.length ? leaks.join("; ") : "none"}`,
     noPlan === null ? `hard shapes broken on plates: ${broken.length}` : `no plan made: ${noPlan}`,
     ...broken.map((p) => `- ${p.text}`),
     `Notes shown: ${notes.length ? notes.join("; ") : "none"}`,
@@ -269,7 +271,7 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
       ...(s.log.length ? ["Loop:", ...s.log.map((l) => `- ${l}`), ""] : []),
       ...(Array.isArray(s.answer.saved) && s.answer.saved.length ? ["Saved (for the Butler):", ...(s.answer.saved as string[]).map((x) => `- ${x}`), ""] : []),
       ...(Array.isArray(s.answer.confirm) && s.answer.confirm.length ? [`Question: ${(s.answer.confirm as string[]).join(" ")}`, ""] : []),
-      ...(s.answer.message ? ["Message:", "", "```", String(s.answer.message), "```", ""] : []),
+      ...(factsOf(s) ? ["Facts:", "", "```json", factsOf(s), "```", ""] : []),
       ...(s.answer.ok === false || s.answer.error ? ["Error:", "```", JSON.stringify(s.answer), "```", ""] : [])]),
     "## The household as saved", "", "```json", JSON.stringify(h, null, 1), "```", "",
     "## The plan as saved", "", ...meals.map((m) => `- ${m.date} ${mealText(m, h.tree)}`), "",

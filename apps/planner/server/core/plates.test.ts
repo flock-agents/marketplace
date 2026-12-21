@@ -64,14 +64,13 @@ describe("plates per person", () => {
     const model = fakeModel({ plan: [{ meals: [lunch, dinner] }], score: [allPass([lunch, dinner], NEEDS)], reply: [REPLY] });
     const k = await home(model);
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
-    expect(model.purposes()).toEqual(["plan", "score", "reply"]);
+    expect(model.purposes()).toEqual(["plan", "score"]);
     expect(model.calls[0].system).toContain("missi roti or paratha for the child from the same dough");
     expect(model.calls[1].system).toContain("variations from the same dough, batter, pan or pot in the same session add little");
     const score = model.calls[1].user;
     for (const line of ["  - yogesh (Yogesh): Phulka, Moong dal | needs:", "  - kritika (Kritika): Phulka, Moong dal | needs:",
       "  - evani (Evani): Missi roti, Moong dal | needs: vegetarian, eggs are fine; a little extra ghee on her chapati"]) expect(score).toContain(line);
-    expect(r.message).toContain("Dinner: Phulka, Missi roti for Evani, Moong dal");
-    expect(r.message).not.toMatch(/plate|not for/i);
+    expect(r.facts.meals.at(-1)).toMatchObject({ meal: "Dinner", dishes: "Phulka (not for Evani), Missi roti for Evani, Moong dal" });
   });
 
   it("a household plate is never saved when people's plates differ: each person gets their own", async () => {
@@ -86,7 +85,7 @@ describe("plates per person", () => {
     expect(saved.find((m) => m.meal === "Lunch")!.plates.map((p) => p.who)).toEqual(ADULTS);
   });
 
-  it("scores are only per plate (no meal or dish score), logged, and kept on the meal, never in a message", async () => {
+  it("scores are only per plate (no meal or dish score), logged, and kept on the meal, never in the facts", async () => {
     const schema = SCORE_SCHEMA as { properties: { meals: { items: { properties: Record<string, unknown> } } } };
     expect(Object.keys(schema.properties.meals.items.properties)).toEqual(["date", "meal", "plates"]);
     const lunch = meal("Lunch", ["Phulka", "Bhindi sabzi"], ADULTS.map((who) => ({ who, dishes: ["Phulka", "Bhindi sabzi"] })));
@@ -100,7 +99,7 @@ describe("plates per person", () => {
     const kept = k.rows("slot_days").map((x) => JSON.parse(x.scores));
     expect(kept[0].plates.map((p: { who: string }) => p.who)).toEqual(ADULTS);
     expect(kept[1].plates.map((p: { who: string; score: number }) => [p.who, p.score])).toEqual([["yogesh", 9], ["kritika", 9], ["evani", 9]]);
-    expect(r.message).not.toMatch(/\b9\b|score/i);
+    expect(JSON.stringify(r.facts)).not.toMatch(/\b9\b|score/i);
     void lines;
   });
 });

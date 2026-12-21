@@ -42,7 +42,7 @@ describe("no grocery step before the first plan", () => {
 
   it("every connect focus, during the questions or after them, says a yes connects now and never has the Butler read or import orders", () => {
     const base = setupStatus(input());
-    const own = { do: "connect_own" as const, person: "self", name: "Asha", ask: "Want to connect your Zepto?", app: "zepto" };
+    const own = { do: "connect_own" as const, person: "self", name: "Asha", question: { id: "own_account:self", find_out: "whether to connect their own Zepto", why: "w", then: "t" }, app: "zepto" };
     const apps = { do: "connect_apps" as const, apps: ["zepto"] };
     for (const stage of ["asking", "feedback"] as const) for (const step of [own, { ...own, replied: true as const }, { ...own, app: "", name: "" }, apps]) {
       const f = setupFocus({ ...base, stage, step }).focus;
@@ -59,7 +59,7 @@ describe("any grocery app", () => {
     const k = await boot({ now: () => NOW });
     const r = await k.op("set_shopping_apps", { main: "Example Pantry", connected: [] });
     expect(String(r.next)).toContain("set up Example Pantry and connect it");
-    expect(String(r.next)).toContain("I'll set up Example Pantry. Sign in when I send the link.");
+    expect(String(r.next)).toContain("The family needs to know that you are setting it up and that they sign in when the link comes.");
     expect(String(r.next)).not.toMatch(/zepto|-mcp|connector|skillId/i);
   });
 

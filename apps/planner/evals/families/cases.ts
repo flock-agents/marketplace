@@ -32,8 +32,8 @@ export type LiveCase = { id: string; family: "family-b" | "family-a" | "family-c
   /** Failures, [] = pass. `r` is the operation's result. */
   check: (k: Booted, r: unknown) => string[] };
 
-/** What the family is told: the reply's message. */
-export const messageOf = (r: any): string => String(r?.body?.message ?? r?.message ?? "");
+/** What the assistant is given to answer the family from, as one text: the facts and what was kept; "" when there is nothing. */
+export const messageOf = (r: any): string => { const b = r?.body ?? r; return b?.facts || b?.kept ? JSON.stringify({ facts: b.facts, kept: b.kept }) : ""; };
 
 /** The household after the run, from the case's home. */
 const treeOf = (k: Booted) => k.planner.week.households.load().household;
@@ -426,7 +426,7 @@ CASES.push(
       if (left.includes(two)) fails.push(`item 2 (${two}) is still saved`);
       const others = listedLabels.filter((x) => x !== two);
       if (JSON.stringify(left) !== JSON.stringify(others)) fails.push(`expected every other item kept: ${left.join(" | ")}`);
-      if (!messageOf(r).startsWith("Removed: ")) fails.push(`the reply is not the removal line: ${messageOf(r)}`);
+      if (!messageOf(r).includes('"Removed: ')) fails.push(`the reply is not the removal line: ${messageOf(r)}`);
       if ((k as any).planner.week.households.load().setup.rules) fails.push("the list is still pending");
       return fails;
     } },
@@ -437,7 +437,7 @@ CASES.push(
       const f = afterPart6(JSON.parse(require("fs").readFileSync(require("path").join(import.meta.dir, "family-b.json"), "utf8")));
       const left = rulesLeft(k);
       if (JSON.stringify(left) !== JSON.stringify(listedLabels)) fails.push(`a rule was removed or changed: ${listedLabels.filter((x) => !left.includes(x)).join(" | ")}`);
-      if (/^(Removed|Which one)/.test(messageOf(r))) fails.push(`taken as a pick: ${messageOf(r)}`);
+      if (/"(Removed|Which one)/.test(messageOf(r))) fails.push(`taken as a pick: ${messageOf(r)}`);
       if ((k as any).planner.week.households.load().setup.rules) fails.push("the list is still pending");
       const dinner = (k as any).planner.week.plans.list("2026-12-12", "2026-12-12").find((m: any) => m.meal === "Dinner");
       const was = f.plans.find((m) => m.date === "2026-12-12" && m.meal === "Dinner");

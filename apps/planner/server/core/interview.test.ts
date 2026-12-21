@@ -4,10 +4,9 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
-import { carriesAsk, closeHandedOut, offerAnswer } from "./cycle";
+import { closeHandedOut, offerAnswer } from "./cycle";
 import { emptySetup } from "./householdStore";
-import { SETUP_OFFER } from "./setup";
-import { FIRST_PLAN_CLOSE } from "./keep";
+import { FIRST_PLAN_QUESTION, SETUP_OFFER_QUESTION } from "./setup";
 import type { ModelRequest } from "../model";
 
 const NOW = () => new Date("2026-12-07T10:00:00"); // Monday 10:00: the first plan starts with today's dinner (before 16:00)
@@ -32,13 +31,15 @@ describe("a plan asked for during the setup questions", () => {
     const r = await k.op("plan", { from: "2026-12-07", days: 1 });
     expect(r.ok).toBe(true);
     expect(targets(model)).toEqual(["2026-12-07"]);
-    expect(r.message.endsWith(SETUP_OFFER)).toBe(true);
-    expect(r.message).not.toContain("Anything else today?");
+    expect(r.message).toBeUndefined();
+    expect(r.facts.meals.map((m: any) => m.dishes)).toEqual(["Poha"]);
+    expect(r.facts.open_questions).toEqual([SETUP_OFFER_QUESTION]);
+    expect(r.confirm).toEqual([]);
     expect(setup(k).firstPlan ?? null).toBeNull();
     expect(setup(k).offer).toBeTruthy();
     const status = await k.op("status", {});
     expect(status.done).toBe(false);
-    expect(status.focus).toContain("asks whether to go on with the setup questions");
+    expect(status.focus).toContain("whether to go on with the few setup questions left as the one thing to find out");
   });
 
   it("a yes goes on with the next question; feedback on the quick plan is not the first plan's", async () => {
@@ -61,7 +62,7 @@ describe("a plan asked for during the setup questions", () => {
     expect(r.focus).toContain("The setup questions are paused");
     expect(r.focus).not.toContain("(id whoCooks)");
     const again = await k.op("plan", { from: "2026-12-08", days: 1 });
-    expect(again.message.endsWith(SETUP_OFFER)).toBe(true);
+    expect(again.facts.open_questions).toEqual([SETUP_OFFER_QUESTION]);
     expect(setup(k).paused).toBe(false);
     expect(setup(k).offer).toBeTruthy();
     expect(setup(k).firstPlan ?? null).toBeNull();
@@ -87,8 +88,9 @@ describe("a plan asked for during the setup questions", () => {
     const model = fakeModel({ read: [read({ plan_range: { from: "2026-12-07", to: "2026-12-07" } })], plan: [asked], score: [allPass([])], reply: [{ message: "Today: light khichdi.", question: "Shall I add a sweet?" }] });
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "Tell me what should we make today. Keep it light", who: "Jaya" }] });
-    expect(r.message.endsWith(SETUP_OFFER)).toBe(true);
-    expect(r.message).not.toContain("Shall I add a sweet?");
+    expect(r.message).toBeUndefined();
+    expect(r.facts.open_questions).toEqual([SETUP_OFFER_QUESTION]);
+    expect(r.confirm).toEqual([]);
     expect(setup(k).firstPlan ?? null).toBeNull();
     expect(setup(k).offer).toBeTruthy();
   });
@@ -106,14 +108,30 @@ describe("the first plan once every question is asked", () => {
     const r = await k.op("plan", { from: "2026-12-07", days: 1 });
     expect(r.ok).toBe(true);
     expect(targets(model)).toEqual(["2026-12-07", "2026-12-08", "2026-12-09"]);
-    expect(r.message).not.toContain(SETUP_OFFER);
-    // The plan only, closed by code's one short line: no reply words, no saved lines before it.
-    expect(r.message).toStartWith("Monday to Wednesday is planned.");
-    expect(r.message).not.toContain("Your week.");
-    // No Week page link on the first plan (owner, 10 Dec): it goes with the rest of the week.
-    expect(r.message).toEndWith(`\n\n${FIRST_PLAN_CLOSE}`);
-    expect(r.message).not.toContain("Week page");
+    // The plan as facts with the one thing to find out: no ready-made words, and no Week page link on the first plan (owner, 10
+    // Dec): it goes with the rest of the week.
+    expect(r.message).toBeUndefined();
+    expect(r.facts.meals.map((m: any) => m.day)).toEqual(["Monday", "Tuesday", "Wednesday"]);
+    expect(r.facts.open_questions).toEqual([FIRST_PLAN_QUESTION]);
+    expect(r.facts.week_link).toBeUndefined();
     expect(setup(k).firstPlan).toMatchObject({ from: "2026-12-07", to: "2026-12-09" });
+  });
+
+  // Live run 11 Dec: "OK" right after the first plan was read with no plan before it (planOk false, the week never planned).
+  it("the plan and what to find out are kept in the read's chat: a plain \"OK\" is read as the reply to it, however the agent worded it, and the week is planned", async () => {
+    const model = fakeModel({ plan: [asked], score: [allPass([])], read: [read({ plan_ok: true })] });
+    const k = await home(model, ALL);
+    await k.op("plan", {});
+    const r = await k.op("tell", { chat: [{ id: "b1", text: "Three dinners are ready, have a look and shout!", who: "Butler" }, { id: "ok1", text: "OK", who: "Jaya" }] });
+    const seen = model.calls.find((c) => c.purpose === "read")!.user;
+    expect(seen).toContain("Dinner: Poha");
+    expect(seen).toContain(`to find out ${FIRST_PLAN_QUESTION.find_out}`);
+    expect(seen).toContain("have a look and shout!");
+    expect(setup(k).settledAt).toBeTruthy();
+    expect(k.planner.week.plans.list("2026-12-07", "2026-12-13")).toHaveLength(7);
+    expect(r.facts.week_link).toMatch(/#\/week/);
+    expect(r.facts.open_questions).toBeUndefined();
+    expect(r.message).toBeUndefined();
   });
 
   it("a later day asked for widens the first plan", async () => {
@@ -165,26 +183,21 @@ describe("a setup question closes only when it was asked", () => {
 
   it("a reply after a plan went out in its place leaves it open (prod, 7 Dec)", () => {
     const plan = { id: "2000000005000-p", who: "Assistant", text: "Today: Breakfast: Poha. Lunch: Dal, rice. Dinner: Phulka, lauki." };
-    expect(closeHandedOut(handed, [plan, reply])).toEqual({ closed: [], open: ["cook"] });
+    expect(closeHandedOut(handed, [plan, reply], true, ["cook"])).toEqual({ closed: [], open: ["cook"] });
   });
 
-  it("closed once the ask was sent, in the Butler's own words", () => {
-    const asked = { id: "2000000005000-q", who: "Assistant", text: "Got it, she comes twice a day! Which meals does she make at each visit, and at what times does she come?" };
+  it("closed once the ask was sent, in any words: only the read says a question was not asked", () => {
+    const asked = { id: "2000000005000-q", who: "Assistant", text: "Twice a day, lovely! So who gets what, and when?" };
     expect(closeHandedOut(handed, [asked, { ...reply, text: "Breakfast and lunch at 8, dinner at 6" }]).closed).toEqual(["cook"]);
   });
 
   it("an ask sent earlier, already in the chat Flock keeps, counts", () => {
     const setup = { ...handed, chat: [{ id: "2000000005000-q", who: "Assistant", text: RECALL }] };
-    expect(closeHandedOut(setup, [reply]).closed).toEqual(["cook"]);
+    expect(closeHandedOut(setup, [reply], true, []).closed).toEqual(["cook"]);
   });
 
   it("no assistant line in view at all: the reply closes it, as before", () => {
     expect(closeHandedOut(handed, [reply]).closed).toEqual(["cook"]);
-  });
-
-  it("carriesAsk: most of the ask's words", () => {
-    expect(carriesAsk("Which meals does she cook on each visit and what time?", RECALL)).toBe(true);
-    expect(carriesAsk("Here's today's plan, tell me what to swap", RECALL)).toBe(false);
   });
 
   it("a quick plan during the questions takes back what was handed out: it was not asked", async () => {
@@ -242,8 +255,8 @@ describe("a skipped meal (owner, 7 Dec, Esha)", () => {
     expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal)).toContain("Breakfast");
     const r = await tellAndUpdate(k, { lines: [{ text: "Leave breakfast, decide later. Plan lunch and dinner", who: "Esha" }] });
     expect(setup(k).skipped).toContain("familyBreakfast");
-    expect(r.message).toContain("Updated the plan:");
-    expect(r.message).not.toMatch(/breakfast/i);
+    expect(r.facts.changed.map((m: any) => m.meal)).toEqual(["Lunch"]);
+    expect(JSON.stringify(r.facts)).not.toMatch(/breakfast/i);
     expect(plans.list("2026-12-07", "2026-12-31").some((m) => m.meal === "Breakfast")).toBe(false);
     expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal).sort()).toEqual(["Dinner", "Lunch"]);
     expect(plans.list("2026-12-06", "2026-12-06").map((m) => m.dishes)).toEqual([["Upma"]]);

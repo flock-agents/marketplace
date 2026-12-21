@@ -29,3 +29,11 @@ export const SPECIAL_ID = "special";
 export const MEAL_QUESTIONS: Record<string, string> = { familyBreakfast: "breakfast", familyLunch: "lunch", familyDinner: "dinner" };
 /** Asked by "anything special": done once it is answered. */
 export const IN_SPECIAL = new Set(["differently", "ownDish"]);
+/** Why each thing the setup asks is worth knowing, by question id: the agent asks in its own words from this. */
+const MEALS_WHY = "the plan is built from their own food, so they get what they already like to eat";
+export const WHY: Record<string, string> = { familyBreakfast: MEALS_WHY, familyLunch: MEALS_WHY, familyDinner: MEALS_WHY,
+  [SPECIAL_ID]: "nobody should be given something they must not or do not eat",
+  childName: "the plan says whose dish it is by name",
+  plannerQuestion: "what they said leaves it open, and the plan depends on it" };
+/** The home's connect offer for the grocery apps they named (connectLater), as what to find out. */
+export const CONNECT_OFFER = "whether to connect the grocery apps they named, so past orders can be read and the cart filled";

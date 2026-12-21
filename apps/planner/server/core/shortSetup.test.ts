@@ -4,14 +4,14 @@
 // is asked more than twice: after the second ask with no answer read for it, it is closed and the flow moves on.
 import { describe, expect, it } from "bun:test";
 import { ASSISTANT, emptyHousehold, emptySetup, type Stored } from "./householdStore";
-import { CHILD_NAME_ID, MAX_ASKS, SETUP_OFFER, openSetupQuestions, ownQuestionId, restartSetup, setupStatus, type StatusInput } from "./setup";
+import { CHILD_NAME_ID, MAX_ASKS, mealsAsk, openSetupQuestions, ownQuestionId, restartSetup, setupStatus, type StatusInput } from "./setup";
 import { capAsks, countAsks } from "./cycle";
-import { QUESTIONS, ROUNDS } from "../setupQuestions";
+import { QUESTIONS, ROUNDS, WHY } from "../setupQuestions";
 import { PLAN_DURING_SETUP, setupFocus } from "../setupFocus";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
 
-const MEALS_ASK = "What do you usually eat for breakfast, lunch and dinner? Recall what you had in the last few days too. A voice note works best.";
+const MEALS_ASK = "what they usually eat for breakfast, lunch and dinner, with what they had in the last few days as examples (one voice note is easiest for them)";
 const CUT = ["whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame", "childMeals"];
 const MEAL_IDS = ["familyBreakfast", "familyLunch", "familyDinner"];
 const NOW = new Date("2026-12-01T10:00:00");
@@ -21,10 +21,12 @@ const input = (stored: Stored, facts: Partial<StatusInput["facts"]> = {}, apps: 
 const home = (setup: Partial<Stored["setup"]> = {}): Stored => ({ household: emptyHousehold(), setup: { ...emptySetup(), ...setup } });
 
 describe("the short setup's order", () => {
-  it("a new home is asked the one meals question first, as worded, even with a cook and a child in the facts", () => {
+  it("a new home is asked the one meals question first, as what to find out and why, even with a cook and a child in the facts", () => {
     const s = setupStatus(input(home()));
     expect(s.step).toEqual({ do: "ask", ids: MEAL_IDS, ask: MEALS_ASK });
     expect(setupFocus(s).focus).toContain(MEALS_ASK);
+    expect(setupFocus(s).focus).toContain(`Why: ${WHY.familyDinner}.`);
+    expect(setupFocus(s).focus).toContain("the words are yours");
     expect(setupFocus(s).act_now).toBeUndefined();
   });
 
@@ -38,9 +40,9 @@ describe("the short setup's order", () => {
 
   it("a skipped meal drops out of the wording", () => {
     const s = setupStatus(input(home({ skipped: ["familyBreakfast"] })));
-    expect(s.step).toEqual({ do: "ask", ids: ["familyLunch", "familyDinner"], ask: "What do you usually eat for lunch and dinner? Recall what you had in the last few days too. A voice note works best." });
+    expect(s.step).toEqual({ do: "ask", ids: ["familyLunch", "familyDinner"], ask: mealsAsk(["lunch", "dinner"]) });
     const one = setupStatus(input(home({ skipped: ["familyBreakfast", "familyLunch"] })));
-    expect(one.step).toEqual({ do: "ask", ids: ["familyDinner"], ask: "What do you usually eat for dinner? Recall what you had in the last few days too. A voice note works best." });
+    expect(one.step).toEqual({ do: "ask", ids: ["familyDinner"], ask: mealsAsk(["dinner"]) });
   });
 
   it("the meals answered: \"anything special?\", then the first plan", () => {
@@ -156,7 +158,7 @@ describe("the ask that opened the setup (17 Dec fix)", () => {
     // No plan was made: only the read ran, nothing is planned, no offer to go on.
     expect(model.purposes().filter((p) => p !== "read")).toEqual([]);
     expect(k.planner.week.plans.list("2026-12-01", "2026-12-07")).toEqual([]);
-    expect(String(r.message ?? "")).not.toContain(SETUP_OFFER);
+    expect(r.facts).toBeUndefined();
     const setup = k.planner.week.households.load().setup;
     expect(setup.offer ?? null).toBeNull();
     expect(setup.firstPlan ?? null).toBeNull();

@@ -2,7 +2,7 @@
 // Navi … both of them should have connected their primary grocery accounts"). Who the planning adults are, who has connected
 // which app, who has said for themselves, the planner's own questions (no nudge: owner, 17 Dec). Plumbing only: no
 // meaning is read here, only the tree's ids, the speakers Flock names and the times lines were said.
-import { appName as appNameOf, appOf, knownAppOf, type GroceryApp } from "../db/constants";
+import { appName as appNameOf, appOf, type GroceryApp } from "../db/constants";
 import { findPerson, relationWord } from "./edits";
 import { ASSISTANT, type ChatLine, type Stored } from "./householdStore";
 import type { OpenQuestion } from "../dailyFacts";
@@ -25,9 +25,8 @@ export type GroceryState = {
   /** Refill reminders (owner, 17 Dec): true once they said yes to that question (or set_refill_reminders on), false on a no.
    *  Missing is off: what is due by its buying cycle goes on no cart until they say yes (refill.ts refillOn). */
   refill?: boolean;
-  /** The planning adults the connect ask went out to, by tree id, and when: kept once the agent
-   *  asked the spouse in the planner's chat (spouseAskDue, questions.ts question_asked), or by the tell whose focus asked the writer, never by a status read; so their next
-   *  line with a Flock id, in any chat, answers it. */
+  /** The planning adults the agent asked about their own account, by tree id, and when (questions.ts question_asked): the
+   *  spouse in the planner's chat (spouseAskDue), or the writer whose tell's focus gave it. */
   offered?: Record<string, string>;
   /** The planning adults who replied to the ask, by tree id, and when their reply was said (its Flock id's time). A reply is
    *  not yet a no: a yes connects in that same turn (focus connect_own says so). Their next line after it, with no account of
@@ -54,7 +53,7 @@ export type GroceryState = {
 export const GROCERY_QUESTION: OpenQuestion = { id: "grocery_apps",
   find_out: "whether they want help ordering groceries for this plan, and which apps they order on",
   why: "their week is planned; with their grocery accounts connected you can fill the cart, and remind them when things need a refill even if they order themselves",
-  then: "pass the question as you asked it, as your own line ({ who: \"Butler\" }), then their reply, to tell { lines }; apps they name are connected as its answer says" };
+  then: "pass your question and their reply to tell { lines }; apps they name are connected as its answer says" };
 const words = (t: string): string => ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
 /** The words a family uses for the grocery apps (constants.ts SHOP_APPS, APP_NAMES). Never a food or shopping app's bare name
  *  ("swiggy", "zomato", "amazon"): "we order dinner on Zomato" names no grocery app. */
@@ -67,18 +66,25 @@ export const OWNER_ID = "self";
 const OWNER_IDS = ["self", "me", "owner", "i"];
 const SPOUSE_IDS = ["wife", "husband", "spouse", "partner", "hubby"];
 
-/** Someone else's connection put to a planning adult who has none (owner, 8 Dec: Navi was never asked). */
-export const connectOwnAsk = (by: string, app: string): string => `${by}'s ${app} is connected. Want to connect your own ${app} too?`;
-/** The connect ask to a planning adult when no one's account is connected yet and the home's first offer was already made. */
-export const connectNamedAsk = (apps: string[]): string =>
-  `Want to connect your own ${apps.length > 1 ? `${apps.slice(0, -1).join(", ")} or ${apps[apps.length - 1]}` : apps[0]} account, so I can see your orders and fill your cart?`;
+/** The id of an adult's own question when a focus gives it (setup.ts connectOwn); a morning's own_account is always the spouse's. */
+export const ownAccountId = (person: string): string => `own_account:${person}`;
+/** What a planning adult with no account of their own is asked, once (owner, 8 Dec): `by` is whose
+ *  account is connected already ("" when no one is known by name). */
+const ownAccountQuestion = (who: string, app: string, by: string): OpenQuestion => ({ id: "own_account",
+  find_out: `from ${who || "the person you are talking to"}, by name: whether they want to connect their own ${app} account too`,
+  why: `${by ? `${by}'s` : "the family's"} ${app} is connected; ${who ? `${who}'s` : "their"} own orders count for the home as well`,
+  then: "pass their reply to tell; its answer says how to connect. Ask no one else about it" });
+/** The same when no one's account is connected yet and the home's first offer was already made. */
+export const connectNamedQuestion = (who: string, apps: string[]): OpenQuestion => ({ id: "own_account",
+  find_out: `from ${who || "the person you are talking to"}, by name: whether they want to connect their own ${apps.length > 1 ? `${apps.slice(0, -1).join(", ")} or ${apps[apps.length - 1]}` : apps[0]} account`,
+  why: "their orders then show what the home buys, and you can fill the cart",
+  then: "pass their reply to tell; its answer says how to connect. Ask no one else about it" });
 /** An app's name for the family: a known app's own, else as the family wrote it (`names`: the house's app_names), else its id. */
 export const appName = (app: string, names: Readonly<Record<string, string>> = {}): string => appNameOf(app, names[app]);
 
 /** set_shopping_apps' answer for an app the planner does not know that is not connected: the Flock Assistant sets it up. */
-export const SET_UP_UNKNOWN_SAY = (name: string): string => `I'll set up ${name}. Sign in when I send the link.`;
 export const SET_UP_UNKNOWN_NEXT = (name: string): string =>
-  `On their yes, have the Flock Assistant set up ${name} and connect it, in this chat and this turn (say "set up ${name} and connect it", naming the app only). Tell the family: "${SET_UP_UNKNOWN_SAY(name)}" Once it reports ${name} connected, call set_shopping_apps again with signed_in.`;
+  `On their yes, have the Flock Assistant set up ${name} and connect it, in this chat and this turn (say "set up ${name} and connect it", naming the app only). The family needs to know that you are setting it up and that they sign in when the link comes. Once it reports ${name} connected, call set_shopping_apps again with signed_in.`;
 
 const low = (v: string | undefined | null) => (v ?? "").trim().toLowerCase();
 const first = (v: string) => low(v).split(/\s+/)[0] ?? "";
@@ -173,7 +179,7 @@ const othersConnection = (adult: Adult, connections: readonly Connection[], name
   return others.find((x) => primary.includes(x.app)) ?? others[0];
 };
 
-/** The app an adult's own ask is about, by its name ("Zepto"): the one someone else connected (ownAsk), else the first app the
+/** The app an adult's own ask is about, by its name ("Zepto"): the one someone else connected (ownQuestion), else the first app the
  *  family named. Null when neither. */
 export function askedApp(adult: Adult, connections: readonly Connection[], named: readonly string[], names: Readonly<Record<string, string>> = {}): string | null {
   const c = othersConnection(adult, connections, named);
@@ -200,12 +206,7 @@ export function spouseAskDue(stored: Stored, connections: readonly Connection[],
   const g = stored.setup.grocery ?? {};
   if (!spouse?.name || !stored.setup.feedbackAt || !spouseReached(stored, sendTo, attached)) return null;
   if (g.offered?.[spouse.id] || g.replied?.[spouse.id] || !adultsToConnect(stored, connections, named).includes(spouse.id)) return null;
-  const c = othersConnection(spouse, connections, named);
-  if (!c) return null;
-  const app = appName(c.app, names), owner = connectedBy(stored, c);
-  return { id: "own_account", find_out: `from ${spouse.name}, by name: whether they want to connect their own ${app} account too`,
-    why: `${owner ? `${owner}'s` : "the family's"} ${app} is connected; ${spouse.name}'s own orders count for the home as well`,
-    then: "pass their reply to tell; its answer says how to connect. Ask no one else about it" };
+  return ownQuestion(stored, spouse, connections, named, names);
 }
 
 /** Whose connection it is, by the name the family uses; "" when no one is known by name. */
@@ -215,14 +216,10 @@ function connectedBy(stored: Stored, c: Connection): string {
   return by?.name || (node && !unnamed(node) ? node.name : "");
 }
 
-/** What the connect step says to an adult who has none, when someone else's is connected: "Jaya's Zepto is connected. Want to
- *  connect your own Zepto too?" Null when no one else has one. */
-export function ownAsk(stored: Stored, adult: Adult, connections: readonly Connection[], named: readonly string[], names: Readonly<Record<string, string>> = {}): string | null {
+/** What to find out from an adult who has no account, when someone else's is connected. Null when no one else has one. */
+export function ownQuestion(stored: Stored, adult: Adult, connections: readonly Connection[], named: readonly string[], names: Readonly<Record<string, string>> = {}): OpenQuestion | null {
   const c = othersConnection(adult, connections, named);
-  if (!c) return null;
-  const name = connectedBy(stored, c);
-  const label = appName(c.app, names);
-  return name ? connectOwnAsk(name, label) : `Your family's ${label} is connected. Want to connect your own ${label} too?`;
+  return c ? ownAccountQuestion(adult.name, appName(c.app, names), connectedBy(stored, c)) : null;
 }
 
 /** A person as a sign-in names them: the planning adult they are (by name or relation, as the chat resolves speakers), else a
@@ -271,26 +268,12 @@ export function noteSpeakers(stored: Stored, lines: readonly ChatLine[], by: str
   return { ...g, ...(spouse ? { spouse } : {}), ...(writers ? { writers } : {}), ...(heard ? { heard } : {}) };
 }
 
-/** Does a line answer the connect ask: a yes or a no in its own words ("yes please", "not now", "use hers"), or the ask's own
- *  option (connecting, an account, a grocery app named). Any other line (a dinner remark, a plan change) is no answer (final
- *  review I2: the spouse's next unrelated line was taken as the answer). */
-const ANSWER = /^\s*(?:yes|yeah|yea|yep|yup|ya|sure|ok|okay|k|fine|alright|go ahead|please|do it|haan|han|ha|haa|ji|theek|no|nope|nah|na|nahi|not now|not yet|later|maybe later|skip|leave it|don'?t|do not|never mind|no need|use (?:hers|his|hers'|theirs|the same|that one|my wife'?s|my husband'?s))\b/i;
-const ABOUT_IT = /\b(?:connect\w*|account|sign(?:ed)? ?in|log ?in|login|own one|use (?:hers|his|the same))\b/i;
-export function answersAsk(text: string): boolean {
-  const t = String(text ?? "").trim();
-  if (!t) return false;
-  if (ANSWER.test(t) || ABOUT_IT.test(t)) return true;
-  return t.toLowerCase().split(/[^a-z]+/).some((w) => w.length > 2 && !!knownAppOf(w));
-}
-
-/** The offers these family lines answer: a planning adult's line after the ask went out answers it for them. The ask is kept
- *  as sent only in a tell answer, after that call's lines were in the chat: a fresh line is later in the chat than it, unless
- *  its Flock id says it was said before (Flock forwarding a turn's earlier lines). `closedLater`: the home's first offer
- *  (connectLater, worded by the Butler) was closed by these lines: the first family line said after it was handed out
- *  answers it for its speaker. */
+/** The planning adults these family lines settle as said for themselves: the next line after their reply to the own-account
+ *  question (questions.ts answerQuestions keeps the reply, by the read), and whoever closed the home's first offer
+ *  (`closedLater`: connectLater, closed by these lines): its first family line said after it was handed out. */
 export function answerOffers(stored: Stored, fresh: readonly ChatLine[], closedLater = false): GroceryState | null {
   const g = stored.setup.grocery ?? {};
-  const offered = { ...g.offered }, replied = { ...g.replied }, declined = new Set(g.declined ?? []);
+  const replied = { ...g.replied }, declined = new Set(g.declined ?? []);
   let changed = false;
   for (const l of fresh) {
     if (l.who === ASSISTANT) continue;
@@ -300,9 +283,6 @@ export function answerOffers(stored: Stored, fresh: readonly ChatLine[], closedL
     if (!a) continue;
     // Their next line after a reply: whatever the reply was, a yes would have connected by now. Said for themselves.
     if (replied[a.id] && t > Date.parse(replied[a.id]!)) { declined.add(a.id); delete replied[a.id]; changed = true; continue; }
-    // Their reply to the ask: kept, still open, so a yes connects in this same turn.
-    const at = offered[a.id] ? Date.parse(offered[a.id]!) : NaN;
-    if (!Number.isNaN(at) && t >= at && answersAsk(l.text)) { replied[a.id] = new Date(t).toISOString(); delete offered[a.id]; changed = true; }
   }
   if (closedLater) {
     const at = stored.setup.handedAt?.connectLater ? Date.parse(stored.setup.handedAt.connectLater) : NaN;
@@ -311,7 +291,7 @@ export function answerOffers(stored: Stored, fresh: readonly ChatLine[], closedL
     if (a) { declined.add(a.id); changed = true; }
   }
   if (!changed) return null;
-  return { ...g, offered, replied, declined: [...declined] };
+  return { ...g, replied, declined: [...declined] };
 }
 
 /** When a line was said by its Flock id (ms); null for a line with none: such a line never answers an ask, since nothing says

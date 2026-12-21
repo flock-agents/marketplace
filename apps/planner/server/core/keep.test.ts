@@ -8,7 +8,7 @@ import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
 import { allPass, fakeModel, tellAndUpdate, told } from "./fakeModel.fixture";
-import { changedSlotLines, FIRST_PLAN_CLOSE, firstPlanMessage, choiceFor, groupSaved, keepLine, recapText, savedLine, pairingLine, savedRules, savedRulesText, settleChoice } from "./keep";
+import { changedSlotLines, choiceFor, groupSaved, keepLine, recapText, savedLine, pairingLine, savedRules, savedRulesText, settleChoice } from "./keep";
 import { READ_SCHEMA } from "./read";
 import { library } from "../db/schema";
 import { addOption, listOptions } from "../dishBook";
@@ -496,7 +496,7 @@ describe("saved rules can be seen and undone", () => {
     const k = await afterPart6(m);
     await tellAndUpdate(k, { lines: [{ text: "what have you saved for Saturdays?", who: "Manish", relation: "husband" }] });
     const r: any = await tellAndUpdate(k, { lines: [{ text: "remove the satti soru one", who: "Manish", relation: "husband" }] });
-    expect(told(r)).toBe("Which one? Say its number.");
+    expect(told(r)).toBe("It is not clear which saved rule they mean: they can say its number.");
     expect(listOptions(k.kit.db).length).toBe(1);
     expect(k.planner.week.households.load().setup.rules?.items.length).toBeGreaterThan(1);
     const reads = m.purposes().filter((p) => p === "read").length;
@@ -946,12 +946,5 @@ describe("said back from what was stored", () => {
     expect(changedSlotLines(before, [{ name: "Lunch" }, { name: "Tiffin", fill: reordered, time: "9" }] as any[], tree)).toEqual([]);
     expect(changedSlotLines(before, [{ name: "Lunch", fill: { always: [{ dish: "fruit" }] } }, before[1]] as any[], tree)).toEqual(["Saved: Lunch, always fruit."]);
     expect(changedSlotLines(before, [...before, { name: "School lunch", planned: false }] as any[], tree)).toEqual(["Saved: School lunch is not planned, it isn't made at home."]);
-  });
-  it("the first plan is the plan only, closed by one short ask; never again once the first plan is set", () => {
-    expect(firstPlanMessage("PLAN", true, false)).toBe(`PLAN\n\n${FIRST_PLAN_CLOSE}`);
-    expect(firstPlanMessage("PLAN\n\n[Week page](http://x/w/1)", true, false)).toBe(`PLAN\n\n${FIRST_PLAN_CLOSE}\n\n[Week page](http://x/w/1)`);
-    expect(FIRST_PLAN_CLOSE).toContain("rest of the week");
-    expect(firstPlanMessage("PLAN", true, true)).toBe("PLAN");
-    expect(firstPlanMessage("PLAN", false, false)).toBe("PLAN");
   });
 });

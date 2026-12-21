@@ -5,3 +5,6 @@ export const SHARE_RULE = "Whether to tell them, what and how is yours to decide
   + "When you do share a day's meals, include every meal of that day and every dish in it, a box and a dish made for one person too: "
   + "a dropped dish means someone goes without. An order placed or money spent is always worth telling them, even one they need do nothing "
   + "about: each item with its quantity, and the amount. Never change a name, a day, a quantity or a price.";
+/** How the planner's own questions are given, wherever `open_questions` is. */
+export const OPEN_QUESTIONS_SAY = "`open_questions`: what the Meal Planner would like to know (`find_out`, `why`), one at a time; ask it in your own words, and do `then` with the answer. "
+  + "Beside another question or an open cart, word it so that a plain yes can mean only one of the two. ";

@@ -124,7 +124,7 @@ describe("a plan over the family's slots", () => {
     const r = await k.op("plan", { from: "2026-12-05", days: 2 });
     const targets = [...model.calls[0].user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
     expect(targets).toEqual(["2026-12-05|breakfast", "2026-12-05|lunch", "2026-12-06|Sunday Brunch", "2026-12-06|Dinner"]);
-    expect(r.message).toContain("*Saturday*\n• breakfast: Poha\n• lunch: Poha\n• Dinner: ordering in\n\n*Sunday*\n• Sunday Brunch: Poha\n• Dinner: Poha");
+    expect(r.facts.meals.map((m: any) => `${m.day} ${m.meal}: ${m.dishes}`)).toEqual(["Saturday breakfast: Poha", "Saturday lunch: Poha", "Saturday Dinner: ordering in", "Sunday Sunday Brunch: Poha", "Sunday Dinner: Poha"]);
   });
 });
 

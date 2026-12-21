@@ -187,7 +187,7 @@ export function readPlan(k: Kit, weekStart: string, res: any = {}): PlanOut {
       dishes: dishes.filter((x) => x.slot_day_id === d.id).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
         .map((x) => ({ name: x.dish, new: bool(x.new), note: x.note ?? null, not_for: json<string[]>(x.not_for, []), for_people: json<string[]>(x.for_people, []) })),
     })),
-    library, unmet: json(res?.unmet, []), message: res?.message ?? res?.say, asked: json(res?.asked, []), ...(res?.relaxed ? { relaxed: res.relaxed } : {}),
+    library, unmet: json(res?.unmet, []), message: res?.facts ? JSON.stringify(res.facts) : undefined, asked: json(res?.asked, []), ...(res?.relaxed ? { relaxed: res.relaxed } : {}),
   };
 }
 

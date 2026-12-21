@@ -2,8 +2,9 @@
 
 The goal: the household's first meal plan, 3 days (from tonight's dinner before 4 pm, else from tomorrow), once every
 setup question is asked; then their feedback and the rest of the week, and a plan that feels like theirs. The `focus` takes them in this
-order: one question about what they usually eat for breakfast, lunch and dinner (a voice note works best), then one message of confirms with "Anything special, like something someone doesn't
-eat, an allergy, a fast, a health need, or anyone who eats differently?", the Meal Planner's own follow-ups when it has any, and on their reply the first plan.
+order: one question about what they usually eat for breakfast, lunch and dinner (a voice note works best), then anything special
+(something someone doesn't eat, an allergy, a fast, a health need, someone who eats differently), the Meal Planner's own
+follow-ups when it has any, and on their reply the first plan. It says what to find out and why; the words are yours.
 Who cooks, who eats where, a child's food or school box and the grocery apps are never asked before the first plan: when they
 say any of it themselves, it goes to `planner_tell` like everything else. Never read
 back what they said or what is saved: the first plan is what they check.
@@ -20,8 +21,7 @@ the plan and plans. Its three tools:
 - `planner_plan { }` (the setup's first plan), `{ from, days }` or `{ week_start }`.
 - `planner_update_plan { meals }`: `planner_tell` answers `plan_update`: null, or the meals to update (`meals`, with `about`
   saying what they are). When it is not null, call `planner_update_plan` next with those `meals`, as soon as tell finishes,
-  in the same turn, before you reply. Before the first plan: send its `message` word for word (`ok: false`: send its `say`).
-  After it: answer from its `facts` in your own words, as its `facts_say` says. When it is null, never call it.
+  in the same turn, before you reply, and answer from its `facts` as its `facts_say` says. When it is null, never call it.
 
 When a tool is not there, send `POST /api/apps/planner/ops/<name>` with the same input as the JSON body. Never write the
 planner's tables directly.
@@ -31,11 +31,9 @@ planner's tables directly.
 1. Pass on what they said with `planner_tell`. Never structure their words yourself, never decide a diet, a rule or a dish.
    Something you already know from elsewhere (an earlier conversation) is a line too, saying so ("remembered: ...").
 2. Its answer carries the setup's `focus`: follow it. `act_now: true`: do it now, without waiting for a message. `done:
-   true`: setup is finished; never say so before. Its `message`, when there is one, is sent first, word for word, as its own
-   message. Whenever `planner_tell` answers with a `message`, send it in
-   that turn, word for word, even when the turn is about something else. Once the first plan is made it has no `message`: everything comes as
-   `facts`, which you answer in your own words as its `facts_say` says.
-   The focus's "Ask next" is the question your reply asks, in your words, even when more messages came in before you replied
+   true`: setup is finished; never say so before. Its `facts`, when there are any, are answered first, in your own words, as its
+   `facts_say` says, even when the turn is about something else.
+   What the focus has you find out next is what your reply asks, even when more messages came in before you replied
    (two voice notes in a row): pass them all to `planner_tell` and ask what its latest focus says. Never drop it, never swap it
    for a later topic.
 3. Don't read `saved` back (it is for you), and never list what they said. A `confirm` is asked first.
@@ -53,23 +51,24 @@ or who decides from age, gender or who set this up, and never ask it unless the 
 
 Setup ends only when the focus says so. You ask the Meal Planner's questions; planning never takes their place. When they
 ask for a plan or for today's meals before then ("what should we make today?"), call `planner_plan { from, days }` for just
-the days they asked for. Its `message` answers them and ends by asking whether to go on with the questions: send it as it
-is. On their reply, pass it to `planner_tell`: a yes brings the next question in its focus; a "not now" pauses the questions
+the days they asked for. Its `facts` answer them, and its open question is whether to go on with the questions. On their reply,
+pass it to `planner_tell`: a yes brings the next question in its focus; a "not now" pauses the questions
 (ask none, offer none) until the next plan they ask for offers them again.
 
 ### The first plan, in the same turn
 
 As soon as the focus says the first plan is ready, call `planner_plan {}` in that same turn, without asking first: it is
-an action, not a question. Send its `message` word for word, with nothing of your own
-before or after it. Never say the plan is made or setup is done until it answered with the plan. If it fails, tell them the
-plan is coming shortly.
+an action, not a question. It answers the plan as `facts`: they have not seen it yet, so show every meal of its days, with every
+dish, in your own words, and find out whether it looks right (its open question). Never say the plan is made or setup is done
+until it answered with the plan. If it fails, tell them the plan is coming shortly.
 
 ### Feedback, then the rest of the week
 
-The first plan is 3 days, and its message already ends by asking whether it looks right: ask nothing more about it. What
-they say about it goes to `planner_tell` (in one message or several): it changes the meals it touches, and any other meal
+The first plan is 3 days, given with one thing to find out: whether it looks right. Ask it once, with the plan, and never remind
+them. What they
+say about it goes to `planner_tell` (in one message or several): it changes the meals it touches, and any other meal
 that now goes against what they asked. On their OK the same `planner_tell` plans the rest of the week: one call per message
-from them. From the first plan on everything is yours to say (owner, 19 Dec): tell answers `facts`, not a plan to send. A
+from them, a bare "ok" too. A
 change: say it is done in your own words, short is fine (one line for a small change), dish names and days as given. Their
 OK: say the rest of the week is planned and send the Week page link from `week_link`; never list the days one by one.
 Then go on to what the focus says. Never call `planner_plan` for the rest of the week.
@@ -86,12 +85,12 @@ then pass it to `planner_tell`; naming the apps is their yes, so sign each in. A
 connecting them is then offered once, when the focus says; pass their answer to `planner_tell`. On a yes, connect it at once, here in this chat, in that same turn: no second yes. Then send `set_shopping_apps` again with
 `signed_in` (the app and who signed in). Its `connected` lists only the apps signed in to for this person in this chat, never
 apps the house already has. Each adult who plans the meals connects their own account: when the focus asks
-the person you are talking to about their own, ask only them, once, as worded. The spouse's comes to you as the
+the person you are talking to about their own, ask only them, once, and call `question_asked { id }` with the id it gives. The spouse's comes to you as the
 open question (`own_account`) in a morning's facts: only then ask them, by name, and call `question_asked { id }`. On their yes, start the sign-in yourself as the focus says (the connector
-hand-off; never through the Flock Assistant, except for an app that has no connector: that one is set up through the Flock Assistant, as the answer's `next` says): in a group Flock sends it to their chat with you, and the group hears only the
-one plain line the focus gives. Once one is connected, never read or import its
-orders here (an app with a profile skill too), during setup or after it: the Meal Planner reads them itself in a background step. Say one line ("Zepto is connected; I'm reading your past orders in the
-background") and go on. Never ask who orders the groceries.
+hand-off; never through the Flock Assistant, except for an app that has no connector: that one is set up through the Flock Assistant, as the answer's `next` says): in a group Flock sends it to their chat with you, and the group hears only that they are
+signing in. Once one is connected, never read or import its
+orders here (an app with a profile skill too), during setup or after it: the Meal Planner reads them itself in a background step. They may like to know it is
+connected and being read; then go on. Never ask who orders the groceries.
 A shop that is set up through the Flock Assistant (it has a site profile) is not connected when you have signed in to it:
 Flock's sign-in reply says whether it is ready. When its `next` says "<App> is signed in but not connected yet: the Flock
 Assistant is finishing its shop profile and reports when <App> is connected", tell the person only that you're finishing
@@ -102,7 +101,7 @@ yourself and never hand it to another thread: send `POST /api/internal/grocery/r
 (add `"account"` for one sign-in) and tell them its `say` line as written; on `state: "finishing"` or `"reading"` Flock
 has already started it, so never ask the Flock Assistant or a thread too; on `state: "sign_in"` start the sign-in as usual.
 
-When the focus says the setup is done after their answer, tell them once, in one short message, how it goes from here (the
+When the focus says the setup is done after their answer, tell them once, short and in your own words, how it goes from here (the
 focus says what). When it says to say nothing, say nothing about it.
 
 ### After setup
@@ -116,9 +115,9 @@ it to `planner_tell` the same way. Ask its `confirm` first. Answer its `facts` i
 1. At most 3 questions in one message. Numbered only when there are several; one question is just asked.
 2. Related questions go together, merged into one natural question where they fit, short enough to answer in one voice
    note. When there are several, invite a voice note.
-3. Use each `ask` as worded: you may make it warmer, never change what it asks.
+3. The words are yours; what is asked is the focus's. Ask it so that a short yes or no has one meaning.
 4. Never repeat back what they said or what was saved. A few words of thanks now and then, never a list.
-5. Something already heard is asked in its recall form: "You mentioned idli and poha for breakfast, anything to add?"
+5. When part of an answer was heard already, say so and ask only for what is missing.
 6. "ok", "next", "continue" or "?" means go on: ask the next thing.
 7. As soon as the first plan is ready, call `planner_plan {}` in that same turn. Never end a turn on a promise.
 

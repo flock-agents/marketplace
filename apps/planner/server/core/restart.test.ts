@@ -7,7 +7,7 @@ import { READ_SCHEMA, READ_SYSTEM } from "./read";
 import { QUESTIONS, AFTER_PLAN } from "../setupQuestions";
 import { fakeModel } from "./fakeModel.fixture";
 import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
-import { FIRST_PLAN_DAYS, firstPlanStart, restartSetup, REVIEW_ID, setupStatus, SETUP_OFFER } from "./setup";
+import { FIRST_PLAN_DAYS, firstPlanStart, restartSetup, REVIEW_ID, setupStatus } from "./setup";
 
 const NOW = new Date("2026-12-08T10:00:00+05:30");
 const quiet = (extra: object = {}) => ({ touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: false, question: null, ...extra });
@@ -55,7 +55,7 @@ describe("start the setup again", () => {
     expect(JSON.stringify(r)).not.toMatch(/already saved/i);
     const focus = (await k.op("status")).focus as string;
     expect(focus).not.toMatch(/already saved/i);
-    expect(focus).toContain("What's wrong or missing?");
+    expect(focus).toContain("To find out: what of it is wrong, or missing.");
     expect(focus).toContain("Sunita");
   });
 
@@ -90,7 +90,6 @@ describe("start the setup again", () => {
     expect(load().setup.offer ?? null).toBeNull();
     expect(load().setup.paused).toBe(false);
     expect(status(load()).step.do).toBe("review");
-    expect(SETUP_OFFER).toBeTruthy();
   });
 
   it("the review reply closes it (not as an answered question), then unasked questions, then the first plan", async () => {

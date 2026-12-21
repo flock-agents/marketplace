@@ -467,17 +467,6 @@ export function routineLines(before: Pick<Routine, "meals" | "words">, after: Pi
 }
 
 
-/** The one short line the setup's first plan closes with (owner, 10 Dec): does it look right, and the rest of the week follows. */
-export const FIRST_PLAN_CLOSE = "Does this look right? Tell me what to change, or say OK, and I'll plan the rest of the week.";
-/** The first plan's message (owner, 10 Dec): the plan only, no saved lines before it (the plan is what the family checks),
- *  closed by FIRST_PLAN_CLOSE; only while the first plan is not yet set. Any other plan is as it is. */
-export function firstPlanMessage(plan: string, first: boolean, firstPlanSet: boolean): string {
-  if (!first || firstPlanSet) return plan;
-  // The close goes above the Week page link, so the link stays the message's last line.
-  const at = plan.lastIndexOf("\n\n[Week page](");
-  return at < 0 ? `${plan}\n\n${FIRST_PLAN_CLOSE}` : `${plan.slice(0, at)}\n\n${FIRST_PLAN_CLOSE}${plan.slice(at)}`;
-}
-
 /** A line that only says something was kept, as plain facts for the Butler (cycle.ts Kept; owner 18 Dec: the Butler answers
  *  in its own words): "Saved: you buy batter ready." is "you buy batter ready", "Saved for Rohan: no onion." "Rohan: no onion",
  *  "Saved for this Friday only." "for this Friday only". Never a line to send: no "Saved", no closing full stop. */

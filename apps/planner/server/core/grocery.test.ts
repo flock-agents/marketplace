@@ -3,13 +3,15 @@
 // connection was the house's, and Navi was never asked for his own.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
+import { CONNECT_OFFER } from "../setupQuestions";
 import { connectorOf, GROCERY_DUE, setupFocus } from "../setupFocus";
 import { routineEnv } from "../routines/ctx";
 import { reminder } from "../routines/reminders";
 import { getHouse, houseView } from "../family";
 import { house } from "../db/schema";
+import { PLAN_FITS } from "./cycle";
 import { fakeModel, told } from "./fakeModel.fixture";
-import { adultsToConnect, appName, askedApp, connectNamedAsk, connectionsOf, namesShopApp, ownAsk, personOf, planningAdults } from "./grocery";
+import { adultsToConnect, appName, askedApp, connectNamedQuestion, connectionsOf, namesShopApp, ownQuestion, personOf, planningAdults } from "./grocery";
 import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { HOW_IT_WORKS_NEXT, HOW_IT_WORKS_NO_SHOP, setupStatus, type StatusInput } from "./setup";
 import type { PlannedMeal, TreeNode } from "./types";
@@ -23,9 +25,11 @@ const PLAN = ["2026-12-09", "2026-12-10", "2026-12-11"].flatMap((d) => [meal(d, 
 const legacyZepto = (k: Awaited<ReturnType<typeof boot>>) => { getHouse(k.kit.db); k.kit.db.update(house).set({ connected_apps: JSON.stringify(["zepto"]) }).run(); };
 /** A family line as Flock relays it: its id starts with when it was said (ms), `secs` after NOW. */
 const said = (text: string, who: string, secs: number, relation?: string) => ({ id: `${NOW.getTime() + secs * 1000}-${who}`, text, who, ...(relation ? { relation } : {}) });
-const OWN_ASK = "Jaya's Zepto is connected. Want to connect your own Zepto too?";
-/** The focus asking it in the chat of the one who writes (the planner never posts it). */
-const ASKS = (_who: string, ask = OWN_ASK) => `Ask it once, as worded: "${ask}"`;
+/** The own-account question by its id, as the focus of the one who writes gives it (the words are the agent's). */
+const OWN = (person = "husband") => `own_account:${person}`;
+const ASKS = (person = "husband") => `call question_asked { id: "${OWN(person)}" } in that same turn`;
+/** What the read answers when the new lines reply to that question. */
+const answersOwn = (person = "husband") => ({ ...quiet, answered: [OWN(person)] });
 const quiet = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: false, question: null };
 
 /** A setup's first plan whose week is behind them (owner, 10 Dec: the rest of the setup week comes after the first plan's
@@ -111,13 +115,13 @@ describe("the grocery question never replaces the reply (Task 9 fix round 1, fam
     k.planner.week.plans.save(PLAN, "app");
     const r = await k.op("tell", { lines: [{ text: "the kadhi was too sour, make it less sour", who: "Jaya", relation: "self" }] });
     // Saved, and owed (5.4.0-exp.2): update_plan then checks the plan ahead against the saved need, and it already fits it
-    // (the generic path, owner 10 Dec). No line of the planner's own (owner 18 Dec): update_plan's answer carries what was kept
-    // and that the plan fits, for the Butler to say in its own words.
+    // (the generic path, owner 10 Dec). No line of the planner's own (owner 18 Dec): update_plan's facts say
+    // that the plan fits, for the Butler to say in its own words.
     expect(r.message).toBeUndefined();
     expect(r.plan_update).not.toBeNull();
     const done = await k.op("update_plan");
-    expect(done.message).toBe("");
-    expect(done.kept?.plan).toBe("already fits");
+    expect(done.message).toBeUndefined();
+    expect(done.facts).toEqual({ notes: [PLAN_FITS] });
   });
 });
 
@@ -139,51 +143,79 @@ describe("every planning adult connects their own (family-a)", () => {
     expect(connectionsOf([], JSON.stringify([{ app: "zepto", person: "husband" }]))).toEqual([]);
   });
 
-  it("Jaya connected, Navi is asked for his own in his own chat: in the focus only, kept as asked by that tell; his no settles it", async () => {
-    const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
+  it("Jaya connected, Navi's own is given to find out in his own chat, asked once the agent says so; his no settles it", async () => {
+    const k = await boot({ model: fakeModel({ read: [quiet, answersOwn(), quiet] }), now: () => NOW });
     const households = k.planner.week.households;
     households.save(familyA({ answered: ["connectLater"] }), "test");
     // The Butler set Zepto and Jaya signed in, as before connections were kept per person: the house's row alone.
     legacyZepto(k);
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
     expect(houseView(getHouse(k.kit.db)).connections).toEqual([{ app: "zepto", person: "self" }]);
-    // His first line: the focus asks (mid-turn, so the Butler asks in this reply), and it is kept as asked; nothing posted.
+    // His first line: the focus has what to find out and why. Given is not asked.
     const r = await k.op("tell", { lines: [said("Hi, I am Navi", "Navi", 10, "husband")] }, "navi-agent");
-    expect(r.focus).toContain(ASKS("Navi"));
+    expect(r.focus).toContain(ASKS());
+    expect(r.focus).toContain("from Navi, by name: whether they want to connect their own Zepto account too. Why: Jaya's Zepto is connected; Navi's own orders count for the home as well.");
     expect(r.focus).not.toContain("one-to-one");
     expect(r.focus).not.toContain("never in a group");
     expect(r.message).toBeUndefined();
-    // Setup is done from the first plan on (owner, 18 Dec): his own-account ask is a follow-up in a finished home.
+    // Setup is done from the first plan on (owner, 18 Dec): his own-account question is a follow-up in a finished home.
     expect(r.done).toBe(true);
+    expect(households.load().setup.grocery?.offered?.husband).toBeUndefined();
+    expect((await k.op("question_asked", { id: OWN() }, "navi-agent")).ok).toBe(true);
     expect(households.load().setup.grocery?.offered?.husband).toBeTruthy();
     // Asked: never asked again (a status read shows it).
     const st = await k.op("status", { person: "Navi" });
     expect(st.focus).toContain("Never ask it again yourself");
-    expect(st.focus).not.toContain(OWN_ASK);
+    expect(st.focus).not.toContain(ASKS());
     // His "no": a reply, still open in this turn (a yes would connect now); never asked again.
     const no = await k.op("tell", { lines: [said("no, use hers", "Navi", 30, "husband")] }, "navi-agent");
     expect(no.message).toBeUndefined();
-    expect(no.focus).not.toContain(OWN_ASK);
+    expect(no.focus).not.toContain(ASKS());
     expect(no.focus).toMatch(/never ask it again/i);
     expect(no.focus).toContain("On a no (or \"use hers\", or not now), say nothing more about it");
     // His next line settles it as said for himself.
     const later = await k.op("tell", { lines: [said("what is for dinner", "Navi", 40, "husband")] }, "navi-agent");
     expect(households.load().setup.grocery?.declined).toEqual(["husband"]);
-    expect(String(later.message ?? "")).not.toContain("connect your own");
+    expect(later.focus).not.toContain(ASKS());
     expect(later.done).toBe(true);
     // Jaya is never asked.
     const jaya = await k.op("tell", { lines: [said("thanks", "Jaya", 50)] }, "jaya-agent");
-    expect(String(jaya.message ?? "")).not.toContain("connect your own");
-    expect(jaya.focus).not.toContain("connect your own");
+    expect(jaya.focus).not.toContain("own_account");
+  });
+
+  it("not marked as asked, it comes on two days at most; an unrelated \"ok\" the read does not list settles nothing", async () => {
+    let at = NOW;
+    const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => at });
+    const households = k.planner.week.households;
+    households.save(familyA({ answered: ["connectLater"] }), "test");
+    legacyZepto(k);
+    const tell = async (text: string) => String((await k.op("tell", { lines: [{ id: `${at.getTime() + 1000}-n`, text, who: "Navi", relation: "husband" }] }, "navi-agent")).focus);
+    expect(await tell("hi")).toContain(ASKS());
+    expect(await tell("ok")).toContain(ASKS());
+    expect(households.load().setup.grocery?.replied?.husband).toBeUndefined();
+    at = new Date("2026-12-09T10:00:00");
+    expect(await tell("ok, dal it is")).toContain(ASKS());
+    at = new Date("2026-12-10T10:00:00");
+    expect(await tell("morning")).not.toContain(ASKS());
+    expect(households.load().setup.grocery?.declined ?? []).not.toContain("husband");
+  });
+
+  it("asked by an earlier version, which kept no given day: a reply still answers it", async () => {
+    const k = await boot({ model: fakeModel({ read: [answersOwn()] }), now: () => NOW });
+    const households = k.planner.week.households;
+    households.save(familyA({ answered: ["connectLater"], grocery: { offered: { husband: "2026-12-08T09:30:00Z" } } }), "test");
+    legacyZepto(k);
+    const yes = await k.op("tell", { lines: [said("yes", "Navi", 10, "husband")] }, "navi-agent");
+    expect(households.load().setup.grocery?.replied?.husband).toBeTruthy();
+    expect(yes.focus).toContain("On a yes, sign Navi in to Zepto yourself, at once");
   });
 
   it("a yes leaves him open, the focus has the sign-in started now; once connected he is done", async () => {
-    const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
+    const k = await boot({ model: fakeModel({ read: [quiet, answersOwn(), quiet] }), now: () => NOW });
     const households = k.planner.week.households;
     households.save(familyA({ answered: ["connectLater"] }), "test");
     legacyZepto(k);
     await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent");
-    expect(households.load().setup.grocery?.offered?.husband).toBeTruthy();
     const yes = await k.op("tell", { lines: [said("yes", "Navi", 30, "husband")] }, "navi-agent");
     expect(households.load().setup.grocery?.declined ?? []).not.toContain("husband");
     expect(yes.done).toBe(true);
@@ -198,6 +230,7 @@ describe("every planning adult connects their own (family-a)", () => {
     households.save(familyA({ answered: ["connectLater"] }), "test");
     legacyZepto(k);
     await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent");
+    await k.op("question_asked", { id: OWN() }, "navi-agent");
     await k.op("tell", { lines: [{ text: "also, we are out on Sunday", who: "Navi", relation: "husband" }] }, "navi-agent");
     const g = households.load().setup.grocery;
     expect(g?.offered?.husband).toBeTruthy();
@@ -212,9 +245,9 @@ describe("every planning adult connects their own (family-a)", () => {
       setup: { ...emptySetup(), firstPlan: FIRST_PLAN, feedbackAt: "2026-12-08T09:00:00Z", answered: ["connectLater"] } }, "test");
     legacyZepto(k);
     const jaya = await k.op("tell", { lines: [said("ok", "Jaya", 5)] }, "jaya-agent");
-    expect(jaya.focus).not.toContain("connect your own");
+    expect(jaya.focus).not.toContain("own_account");
     const navi = await k.op("tell", { lines: [said("hello", "Navi", 10, "husband")] }, "navi-agent");
-    expect(navi.focus).toContain(ASKS("Navi"));
+    expect(navi.focus).toContain(ASKS());
     // Seen once, the spouse is kept: the check no longer depends on the chat's last lines.
     expect(k.planner.week.households.load().setup.grocery?.spouse).toEqual({ id: "husband", name: "Navi" });
   });
@@ -238,7 +271,7 @@ describe("every planning adult connects their own (family-a)", () => {
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] }, "navi-agent");
     expect(houseView(getHouse(k.kit.db)).connections).toEqual([{ app: "zepto", person: "husband" }]);
     const jaya = await k.op("tell", { lines: [said("hello", "Jaya", 20)] }, "jaya-agent");
-    expect(jaya.focus).toContain(ASKS("Jaya", "Navi's Zepto is connected. Want to connect your own Zepto too?"));
+    expect(jaya.focus).toContain(ASKS("self"));
     // A sign-in naming Navi with no relation resolves the way the chat does.
     expect(personOf(k.planner.week.households.load(), "Navi")).toBe("husband");
   });
@@ -270,38 +303,63 @@ describe("every planning adult connects their own (family-a)", () => {
     expect(setupFocus(jaya).focus).not.toContain("connect");
     // Navi writes: he is asked, as a follow-up in a finished home (setup is done from the first plan on: owner, 18 Dec).
     const navi = setupStatus(input(familyA({ answered: ["connectLater"] }), zepto, "Navi"));
-    expect(navi.step).toEqual({ do: "connect_own", person: "husband", name: "Navi", ask: OWN_ASK, app: "Zepto" });
+    expect(navi.step).toEqual({ do: "connect_own", person: "husband", name: "Navi", question: { ...ownQuestion(familyA(), { id: "husband", name: "Navi" }, zepto.connections, zepto.named)!, id: OWN() }, app: "Zepto" });
     expect(navi.stage).toBe("done");
     expect(setupStatus(input(familyA({ answered: ["connectLater"], grocery: { declined: ["husband"] } }), zepto, "Navi")).stage).toBe("done");
   });
 
   it("family-c: Sameer never writes, Esha's setup is done with how it works; Sameer's first line asks him once", async () => {
-    const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
+    const k = await boot({ model: fakeModel({ read: [quiet, quiet, answersOwn(), quiet] }), now: () => NOW });
     const households = k.planner.week.households;
     const lh = familyC();
     households.save({ ...lh, setup: { ...lh.setup, feedbackAt: "2026-12-08T09:00:00Z", grocery: { askedAt: "2026-12-08T09:00:00Z", reofferedAt: "2026-12-08T09:00:00Z" } } }, "test");
     k.planner.week.plans.save(PLAN, "app");
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [] });
     // The home's first offer, the Butler's: Esha says later.
-    expect((await k.op("status", { person: "Esha" })).focus).toContain("Offer once, in one short question, to connect them");
+    expect((await k.op("status", { person: "Esha" })).focus).toContain(`${CONNECT_OFFER}. Ask it once, in your own words; never again.`);
     const later = await k.op("tell", { lines: [said("later", "Esha", 10)] }, "esha-agent");
     expect(later.done).toBe(true);
     // Zepto named, none connected: how it works says nothing about a cart or ordering (live run 17 Dec).
     expect(later.focus).toContain(HOW_IT_WORKS_NO_SHOP);
     expect(later.focus).not.toContain(HOW_IT_WORKS_NEXT);
     expect(String(later.message ?? "")).not.toContain("connect");
-    // Sameer's first line: his Butler asks once, in the planner's words, and it is kept as asked.
-    const ask = "Want to connect your own Zepto account, so I can see your orders and fill your cart?";
+    // Sameer's first line: what to find out from him, once.
     const sameer = await k.op("tell", { lines: [said("hi, Sameer here", "Sameer", 20, "husband")] }, "sameer-agent");
-    expect(sameer.focus).toContain(ASKS("Sameer", ask));
+    expect(sameer.focus).toContain(ASKS());
     expect(sameer.message).toBeUndefined();
     // Setup ended on Esha's turn: how it goes from here was told then, never again.
     expect(sameer.focus).not.toContain(HOW_IT_WORKS_NO_SHOP);
+    await k.op("question_asked", { id: OWN() }, "sameer-agent");
     expect(households.load().setup.grocery?.offered?.husband).toBeTruthy();
     await k.op("tell", { lines: [said("not now", "Sameer", 40, "husband")] }, "sameer-agent");
     const again = await k.op("tell", { lines: [said("thanks", "Sameer", 50, "husband")] }, "sameer-agent");
     expect(String(again.message ?? "")).not.toContain("connect");
     expect(households.load().setup.grocery?.declined).toEqual(["self", "husband"]);
+  });
+
+  it("the home's connect offer the assistant did not ask stays open and is given again, on two replies at most", async () => {
+    const k = await boot({ model: fakeModel({ read: [{ ...quiet, not_asked: ["connectLater"] }] }), now: () => NOW });
+    const households = k.planner.week.households;
+    const lh = familyC();
+    households.save({ ...lh, setup: { ...lh.setup, feedbackAt: "2026-12-08T09:00:00Z" } }, "test");
+    k.planner.week.plans.save(PLAN, "app");
+    await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [] });
+    expect((await k.op("status", { person: "Esha" })).focus).toContain(CONNECT_OFFER);
+    const first = await k.op("tell", { chat: [said("Glad the plan works!", "Butler", 5), said("dal was nice", "Esha", 10)] }, "esha-agent");
+    expect(first.focus).toContain(CONNECT_OFFER);
+    expect(households.load().setup.answered).not.toContain("connectLater");
+    const second = await k.op("tell", { chat: [said("Noted, dal again soon.", "Butler", 15), said("thanks", "Esha", 20)] }, "esha-agent");
+    expect(second.focus).not.toContain(CONNECT_OFFER);
+  });
+
+  it("an answer that asks something else gives no connect question beside it; a yes to one is still acted on", () => {
+    const zepto = { named: ["zepto"], connected: ["zepto"], connections: [{ app: "zepto" as const, person: "self" }] };
+    const at = (setup: Partial<Stored["setup"]>, asking: boolean) => setupStatus({ ...input(familyA({ answered: ["connectLater"], ...setup }), zepto, "Navi"), asking }).step;
+    for (const setup of [{}, { doneAt: "2026-12-08T09:30:00Z" }]) {
+      expect(at(setup, false)).toMatchObject({ do: "connect_own", person: "husband" });
+      expect(at(setup, true).do).not.toBe("connect_own");
+      expect(at({ ...setup, grocery: { replied: { husband: "2026-12-08T09:40:00Z" } } }, true)).toMatchObject({ do: "connect_own", replied: true });
+    }
   });
 
   it("a setup done before Navi was asked asks him once when he writes, and nobody else", () => {
@@ -316,8 +374,8 @@ describe("every planning adult connects their own (family-a)", () => {
 describe("the spouse's own account: the planner asks the agent to find out, in the chat it is attached to (owner, 9 and 21 Dec)", () => {
   const FAMILY = { household: { people: [{ name: "Jaya" }, { name: "Navi" }] } };
   /** Family-a after the grocery step, Jaya's Zepto connected (the house's old row: hers), the planner shared with the family. */
-  const home = async () => {
-    const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW, household: async () => FAMILY.household });
+  const home = async (reads: unknown[] = [quiet]) => {
+    const k = await boot({ model: fakeModel({ read: reads }), now: () => NOW, household: async () => FAMILY.household });
     k.planner.week.households.save(familyA({ answered: ["connectLater"], doneAt: "2026-12-08T09:30:00Z" }), "test");
     legacyZepto(k);
     routineEnv.week = k.planner.week;
@@ -368,18 +426,17 @@ describe("the spouse's own account: the planner asks the agent to find out, in t
   it("a tell or a status from Jaya's chat never carries the ask, and a status read never keeps one", async () => {
     const { k, g } = await home();
     for (const r of [await k.op("tell", { lines: [said("plan looks good", "Jaya", 5)] }), await k.op("status", { person: "Jaya" }), await k.op("status", {})]) {
-      expect(r.focus).not.toContain("connect your own");
-      expect(String(r.message ?? "")).not.toContain("connect your own");
+      expect(r.focus).not.toContain("own_account");
     }
     // Navi's own line before the routine ran: still the morning's question, never a focus.
     const navi = await k.op("tell", { lines: [said("hi", "Navi", 6, "husband")] });
-    expect(navi.focus).not.toContain("connect your own");
-    expect(await k.op("status", { person: "Navi" })).not.toHaveProperty("focus", expect.stringContaining("Want to connect"));
+    expect(navi.focus).not.toContain("own_account");
+    expect((await k.op("status", { person: "Navi" })).focus).not.toContain("own_account");
     expect(g()?.offered ?? {}).toEqual({});
   });
 
   it("Navi's \"no\" declines him; never asked again", async () => {
-    const { k, g } = await home();
+    const { k, g } = await home([quiet, { ...quiet, answered: ["own_account"] }, quiet]);
     await morning(k, true);
     const no = await k.op("tell", { lines: [said("no, use hers", "Navi", 18000, "husband")] });
     expect(no.focus).toContain("On a no (or \"use hers\", or not now), say nothing more about it");
@@ -389,7 +446,7 @@ describe("the spouse's own account: the planner asks the agent to find out, in t
   });
 
   it("Navi's \"yes\": the focus names Flock's phone sign-in, forbids delegating it, and asks the number and code in the chat", async () => {
-    const { k, g } = await home();
+    const { k, g } = await home([quiet, { ...quiet, answered: ["own_account"] }]);
     await morning(k, true);
     const yes = await k.op("tell", { lines: [said("yes", "Navi", 18000, "husband")] });
     // His own new account, never Jaya's: the literal connector and anotherAccount, or Flock answers already_connected with hers.
@@ -419,7 +476,7 @@ describe("the spouse's own account: the planner asks the agent to find out, in t
     const ctx = { ...routine(k, wakes), platform: { household: { get: async () => ({ ok: true, data: { household: { people: [{ name: "Jaya" }] } } }) } } };
     await reminder(ctx as never, "morning", new Date("2026-12-08T15:00:00"));
     expect((await k.op("get_reminder", { which: "morning", date: "2026-12-09" })).facts.open_questions?.map((x: any) => x.id) ?? []).not.toContain("own_account");
-    expect((await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent")).focus).toContain(ASKS("Navi"));
+    expect((await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent")).focus).toContain(ASKS());
   });
 });
 
@@ -492,7 +549,7 @@ describe("the spouse's ask only where the spouse is, and only a reply to it coun
     await k.op("tell", { lines: [said("plan looks good", "Jaya", 5)] });
     expect(await morning(k)).not.toContain("own_account");
     expect(g()?.offered?.husband).toBeUndefined();
-    expect((await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent")).focus).toContain(ASKS("Navi"));
+    expect((await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent")).focus).toContain(ASKS());
   });
 
   it("Navi has written in the chat the planner is attached to: it is asked there", async () => {
@@ -542,8 +599,8 @@ describe("the spouse's ask only where the spouse is, and only a reply to it coun
     expect(await morning(k)).not.toContain("own_account");
   });
 
-  it("after the ask, \"we are out on Sunday\" is no answer to it; \"no, use hers\" is, and only the line after that settles it", async () => {
-    const { k, g } = await home();
+  it("after the ask, a line the read does not list is no answer to it; \"no, use hers\" is, and only the line after that settles it", async () => {
+    const { k, g } = await home(undefined, [quiet, quiet, quiet, { ...quiet, answered: ["own_account"] }, quiet]);
     await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });
     await morning(k, true);
     await k.op("tell", { lines: [said("we are out on Sunday", "Navi", 18000, "husband")] });
@@ -557,11 +614,6 @@ describe("the spouse's ask only where the spouse is, and only a reply to it coun
     expect(g()?.declined).toEqual(["husband"]);
   });
 
-  it("\"yes\", \"sure, connect it\" and \"Zepto\" answer the ask; a dinner remark does not", async () => {
-    const { answersAsk } = await import("./grocery");
-    for (const yes of ["yes", "Yes please", "sure, connect it", "haan", "ok", "not now", "later", "no thanks", "use hers", "my zepto"]) expect(answersAsk(yes)).toBe(true);
-    for (const other of ["we are out on Sunday", "dinner was nice", "can we have paneer on Friday", "hi all"]) expect(answersAsk(other)).toBe(false);
-  });
 });
 
 describe("any grocery app: reading the reply and the asks", () => {
@@ -573,10 +625,10 @@ describe("any grocery app: reading the reply and the asks", () => {
     const names = { examplegreens: "Example Greens" };
     const stored: Stored = { household: { ...emptyHousehold(), tree: [person("wife", "Alex"), person("husband", "Sam")] }, setup: emptySetup() };
     const by = planningAdults(stored)[0]!;
-    const ask = ownAsk(stored, planningAdults(stored)[1]!, [{ app: "examplegreens", person: by.id }], ["examplegreens"], names);
+    const ask = ownQuestion(stored, planningAdults(stored)[1]!, [{ app: "examplegreens", person: by.id }], ["examplegreens"], names)!.find_out;
     expect(ask).toContain("Example Greens");
     expect(ask).not.toContain("examplegreens");
     expect(askedApp(planningAdults(stored)[1]!, [{ app: "examplegreens", person: by.id }], ["examplegreens"], names)).toBe("Example Greens");
-    expect(connectNamedAsk([appName("examplegreens", names)])).toContain("Example Greens account");
+    expect(connectNamedQuestion("Sam", [appName("examplegreens", names)]).find_out).toContain("Example Greens account");
   });
 });

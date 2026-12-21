@@ -1,7 +1,7 @@
 // How a meal reads to the family: its dishes, and what is made especially for someone. Plates are internal: never listed, never
 // "X's plate", never "(not for X and Y)"; a packed copy the same as the meal is not repeated.
 import { describe, expect, it } from "bun:test";
-import { linkLast, MAX_CHAT_DAYS, mealText, messageText, ownerName, planDaysText, REST_ON_WEEK_PAGE } from "./render";
+import { mealText, ownerName, planDaysText } from "./render";
 import type { PlannedMeal, TreeNode } from "./types";
 
 const node = (id: string, name: string): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] });
@@ -158,34 +158,5 @@ describe("a plan's days as the chat reads them (owner, 10 Dec)", () => {
 
   it("with no name known, a plate of \"self\" still reads as it did", () => {
     expect(planDaysText([plan[2]!], { tree, routine } as never, [])).toContain("Four boiled eggs for self");
-  });
-});
-
-// Owner, 10 Dec: a chat message lists at most 5 days; the rest are on the Week page.
-describe("at most five days in a message", () => {
-  const day = (date: string): PlannedMeal => ({ date, meal: "Dinner", status: "cook", dishes: ["Phulka", "Moong dal"], plates: [], cook: null, note: null } as unknown as PlannedMeal);
-  const week = ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"].map(day);
-  it("shows the first five days, says the rest are on the Week page and links it", () => {
-    const t = messageText({ title: "Thursday to Wednesday is planned.", meals: week, tree: [], link: null, weekLink: "http://x/w/1" });
-    expect(MAX_CHAT_DAYS).toBe(5);
-    expect(t).toContain("*Monday*");
-    expect(t).not.toContain("*Tuesday*");
-    expect(t).not.toContain("*Wednesday*");
-    expect(t).toContain(REST_ON_WEEK_PAGE);
-    expect(t).toEndWith("[Week page](http://x/w/1)");
-  });
-  it("five days or fewer: all shown, no rest line, no link unless given", () => {
-    const t = messageText({ title: "t", meals: week.slice(0, 5), tree: [], link: null, weekLink: "http://x/w/1" });
-    expect(t).toContain("*Monday*");
-    expect(t).not.toContain(REST_ON_WEEK_PAGE);
-    expect(t).not.toContain("Week page](");
-  });
-});
-
-describe("linkLast", () => {
-  it("moves the Week page link under lines added after the plan, and leaves a message without one alone", () => {
-    expect(linkLast("PLAN\n\n[Week page](/w)\n\nSaved: no egg for Asha.")).toBe("PLAN\n\nSaved: no egg for Asha.\n\n[Week page](/w)");
-    expect(linkLast("PLAN\n\n[Week page](/w)")).toBe("PLAN\n\n[Week page](/w)");
-    expect(linkLast("Saved: no egg.")).toBe("Saved: no egg.");
   });
 });

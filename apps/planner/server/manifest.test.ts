@@ -8,8 +8,8 @@ import { PLAN_SYSTEM } from "./core/plan";
 import { READ_SYSTEM } from "./core/read";
 import { REPLY_SYSTEM } from "./core/reply";
 import { SCORE_SYSTEM } from "./core/score";
-import { FACTS_SAY, SEND_PLAN } from "./core/routes";
-import { SEND_PLAN_RULE } from "./setupFocus";
+import { FACTS_SAY, KEPT_SAY } from "./core/routes";
+import { FIRST_PLAN, OFFERED } from "./setupFocus";
 import { FESTIVAL_PROMPT, NEWS_PROMPT, WEEK_PROMPT } from "./routines/weekly-plan";
 import { REMINDER_PROMPT } from "./routines/reminders";
 import { PREP_EARLIEST, PREP_LATEST } from "./reminderAsks";
@@ -42,7 +42,7 @@ describe("the routines start when the planner is ready", () => {
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.35.0");
-    expect(manifest.version).toBe("5.6.3-beta.2");
+    expect(manifest.version).toBe("5.6.3-beta.3");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -180,7 +180,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.6.3-beta.2");
+    expect(manifest.version).toBe("5.6.3-beta.3");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -365,28 +365,26 @@ describe("the agent's interface", () => {
     expect(shopping).toContain("Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in.");
     // Spec 2026-11-29 A4: no "whoever orders connects in their own chat" anywhere (the staging run lost the yes that way).
     for (const text of [skill, shopping, guide, manifest.agentInterface.instructions]) for (const gone of ["their own chat", "someone else's ordering", "this person's account"]) expect(text, gone).not.toContain(gone);
-    // A5: tell's message is sent first, word for word, then the Butler goes on.
-    expect(skill).toContain("Its `message`, when there is one, is sent first, word for word, as its own");
+    // Owner 21 Dec: what tell found is answered first, in the agent's own words, then the focus goes on.
+    expect(skill).toContain("Its `facts`, when there are any, are answered first, in your own words, as its `facts_say` says");
     // Owner 15 Dec: the focus's next question is never dropped for a later topic, and the Butler's own lines are only what it sent.
     expect(skill).toContain("Never drop it, never swap it for a later topic.");
     expect(skill).toContain("Your own lines are only messages you really sent");
     expect(skill).not.toContain("message_sent");
-    expect(operations.find((o) => o.name === "tell")!.description).toContain("A message (the first plan's answers, before then) is sent exactly as written, as its own message");
+    for (const text of [skill, guide, manifest.agentInterface.instructions]) expect(text).not.toMatch(/`message`|post_message|exactly as written/);
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
   });
 
-  it("the Butler sends every tell message as written, answers its facts in its own words, asks tell about the plan in any chat, and never reads the planner's data", () => {
+  it("the Butler answers every tell's facts in its own words, asks tell about the plan in any chat, and never reads the planner's data", () => {
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
     const g = guide.replace(/\s+/g, " ");
-    expect(setupSkill).toContain("Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.");
-    expect(g).toContain("Send it in that turn, exactly as written, as its own message, even when the turn is about something else");
     expect(g).toContain("(the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`.");
     expect(g).toContain("(only the household read below is allowed); operations are fine.");
-    // Owner 19 Dec: after the first plan everything is dynamic: facts answered in the Butler's own words, as facts_say says.
+    // Owner 19 and 21 Dec: everything is dynamic: facts answered in the Butler's own words, as facts_say says.
     for (const text of [g, setupSkill]) expect(text).toContain("`facts_say`");
-    expect(g).toContain("**Once the first plan is made, everything is yours to say:**");
+    expect(g).toContain("**Everything is yours to say:**");
     expect(setupSkill).toContain("Their OK: say the rest of the week is planned and send the Week page link from `week_link`; never list the days one by one.");
     expect(g).not.toContain("api/_data");
     expect(setupSkill).not.toMatch(/who else eats/i);
@@ -403,7 +401,7 @@ describe("the agent's interface", () => {
 
   it("no prompt says how or where a message is delivered: that is Flock's", () => {
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8");
-    const prompts = [guide, setupSkill, JSON.stringify(operations), SEND_PLAN, FACTS_SAY, SEND_PLAN_RULE];
+    const prompts = [guide, setupSkill, JSON.stringify(operations), FACTS_SAY, KEPT_SAY, FIRST_PLAN, OFFERED];
     for (const text of prompts) expect(text).not.toMatch(/send_to|same in every chat|only `?---|Flock sends each part/i);
   });
 

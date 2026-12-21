@@ -210,46 +210,7 @@ export function namedTree(tree: readonly TreeNode[], owner: string | null): Tree
 
 /** A stored plan's days as the chat text (owner, 10 Dec), for any caller that holds the plan rows and the household: each day
  *  Breakfast, Lunch, Dinner, then each box on its own line; a person's box dishes only on the box's line; people by their name
- *  (the owner too: ownerName from the setup chat). No title, words or link: messageText adds those. */
+ *  (the owner too: ownerName from the setup chat). No title, words or link. */
 export function planDaysText(meals: readonly PlannedMeal[], household: Pick<Household, "tree" | "routine">, chat: readonly { who: string; relation?: string }[] = []): string {
   return daysText(meals, namedTree(household.tree, ownerName(household.tree, chat)), household.routine.meals);
-}
-
-/** "Wednesday to Friday is planned." */
-export function rangeTitle(from: string, to: string): string {
-  const name = (d: string) => dayName(weekdayOf(d));
-  return from === to ? `${name(from)} is planned.` : `${name(from)} to ${name(to)} is planned.`;
-}
-
-/** The message the family gets: the title, the meals, the model's short words and question, and the Week page link when given
- *  (owner, 8 Dec: only with the whole plan shown, never under a one-meal answer or a small change). */
-/** The most days a chat message lists (owner, 10 Dec): the rest are on the Week page, which they can keep as an app. */
-export const MAX_CHAT_DAYS = 5;
-/** How the line for the days past MAX_CHAT_DAYS ends; restOnWeekPage names them. */
-export const REST_ON_WEEK_PAGE = "on the Week page.";
-/** The days a message leaves out, named (owner, 11 Dec: "Monday to Sunday is planned" over five days read as wrong):
- *  "Saturday is on the Week page.", "Saturday and Sunday are on the Week page.", "Friday to Sunday are on the Week page." */
-export function restOnWeekPage(dates: readonly string[]): string {
-  const d = [...dates].sort(), name = (x: string) => dayName(weekdayOf(x));
-  if (d.length === 1) return `${name(d[0])} is ${REST_ON_WEEK_PAGE}`;
-  return `${d.length === 2 ? `${name(d[0])} and ${name(d[1])}` : `${name(d[0])} to ${name(d[d.length - 1])}`} are ${REST_ON_WEEK_PAGE}`;
-}
-
-/** The message the family gets: the title, the meals (at most MAX_CHAT_DAYS days; past that, a line saying the rest are on the
- *  Week page, with `weekLink` when no `link` is given), the model's short words and question, and the Week page link when
- *  given (owner, 8 Dec: only with the whole plan shown, never under a one-meal answer or a small change). */
-export function messageText(o: { title: string; meals: readonly PlannedMeal[]; tree: readonly TreeNode[]; slots?: readonly RoutineMeal[]; words?: string | null; question?: string | null; link?: string | null; weekLink?: string | null }): string {
-  const all = [...new Set(o.meals.map((m) => m.date))].sort();
-  const days = all.slice(0, MAX_CHAT_DAYS);
-  const cut = all.length > MAX_CHAT_DAYS;
-  const meals = cut ? o.meals.filter((m) => days.includes(m.date)) : o.meals;
-  const link = o.link ?? (cut ? o.weekLink ?? null : null);
-  return [o.title, "", daysText(meals, o.tree, o.slots), ...(cut ? ["", restOnWeekPage(all.slice(MAX_CHAT_DAYS))] : []), ...(o.words ? ["", o.words] : []),
-    ...(o.question ? ["", o.question] : []), ...(link ? ["", `[Week page](${link})`] : [])].join("\n");
-}
-
-/** The Week page link moved to the message's last line (owner, 10 Dec), whatever was added after the plan. */
-export function linkLast(message: string): string {
-  const link = /\n*\[Week page\]\([^)]*\)/.exec(message)?.[0];
-  return !link || message.endsWith(link) ? message : `${message.replace(link, "").trimEnd()}\n\n${link.trim()}`;
 }

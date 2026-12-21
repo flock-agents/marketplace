@@ -4,13 +4,19 @@
 // thing, the grocery apps they order on, kept per person (HouseholdStore.joiners): the household's own apps
 // (set_shopping_apps) never change. Pure: the steps and their words; routes.ts reads and writes the store.
 import { appOf, type GroceryApp } from "../db/constants";
+import type { OpenQuestion } from "../dailyFacts";
 
 /** The connect step (owner, 10 Dec): offered once, after the apps question, to connect the apps they named, in the group
  *  itself like the owner's own grocery sign-ins (only email and WhatsApp go private). Each person connects their own account,
  *  even of an app the house already has: every account's orders count for the pantry. */
 export const JOINER_CONNECT_STEP: "offer" | "off" = "offer";
 
-export const JOINER_APPS_ASK = "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket, Amazon or any other? Or none?";
+/** The one thing to find out from a joiner, for the agent to ask in its own words. Answered by planner_joiner_apps, never by
+ *  matching what was said. */
+export const joinerAppsQuestion = (who: string): OpenQuestion => ({ id: "joiner_apps",
+  find_out: `from ${who}, by name: which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket, Amazon or any other), or none`,
+  why: "what they order counts for the home's kitchen too",
+  then: `call planner_joiner_apps { apps } with the apps ${who} named (by name), or [] for none, "I don't order the groceries" or a skip. Naming them only saves them: start no sign-in. Then call planner_status and do what it says` });
 
 /** One joiner's own setup: the apps they named ([] for none or a skip), and whether the connect offer went. */
 /** `name`: their name as Flock gives it on status, so a sign-in of theirs recorded later by name (set_shopping_apps signed_in)

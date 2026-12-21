@@ -220,7 +220,7 @@ describe("F: a setup question already answered is never asked again", () => {
     expect(model.calls[0].system).toContain("Never ask again\nwhat is saved");
     expect(model.calls[0].user).toContain("- familyDinner: ");
     expect(model.calls[0].user).not.toContain("- cook: ");
-    expect(first.focus).toContain("What do you usually eat for breakfast, lunch and dinner?");
+    expect(first.focus).toContain("what they usually eat for breakfast, lunch and dinner");
     expect(first.focus).not.toContain("Which meals does");
     const second = await tellAndUpdate(k, { lines: [{ text: "poha in the morning, roti sabzi at night, lunch dal rice", who: "Yogesh" }] });
     expect(second.focus).toContain(recall);

@@ -8,8 +8,7 @@ import type { PlannedMeal } from "./types";
 import { NOT_READ_SAY } from "./routes";
 import { GROCERY_DUE } from "../setupFocus";
 import { CHAT_PLAN_DAYS, changedDates, PLAN_FITS, restPlanned, weekFrom, wholeDays } from "./cycle";
-import { messageText } from "./render";
-import { FIRST_PLAN_CLOSE } from "./keep";
+import { FIRST_PLAN_QUESTION } from "./setup";
 import { FACTS_SAY } from "./routes";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
@@ -51,7 +50,7 @@ const ownerLine = (has: string) => familyLines(conversation("owner-exp25")).find
 
 describe("M3: feedback", () => {
   // After the first plan (owner 19 Dec: "everything is dynamic"): the rest of the week is a fact with the Week page link, never
-  // its days listed; the grocery question, alone, is the only message posted as written.
+  // its days listed; the grocery question is in the focus.
   it("'ok looks good' on the 3-day first plan: the same tell plans the rest of the setup week, told as a fact with the Week page link", async () => {
     const rest = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"].flatMap((d) => [meal(d, "Breakfast", ["Egg bhurji"]), meal(d, "Lunch", ["Chapati", "Bhindi sabzi"]), meal(d, "Dinner", ["Chapati", "Lauki sabzi"])]);
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }], plan: [{ meals: rest }], score: [allPass(rest, ["veg"])],
@@ -76,7 +75,7 @@ describe("M3: feedback", () => {
 
   // Owner, 10 Dec: a change to the first plan is no OK. The change is made and the first plan's days are shown again in full,
   // closed by the one line; only their OK plans the rest of the week and sends the Week page line.
-  it("a change on the 3-day first plan updates it: the change and FIRST_PLAN_CLOSE as facts, then the grocery question; no rest, no link", async () => {
+  it("a change on the 3-day first plan updates it: the change and whether it looks right now as facts; no rest, no link", async () => {
     const lighter = meal("2026-12-04", "Dinner", ["Moong dal khichdi"]);
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter" }], answered: [], saved: [] }],
       plan: [{ meals: [lighter] }], score: [allPass([...WEEK, lighter])], reply: [{ message: "Friday is lighter.", question: "Anything else?" }] });
@@ -86,15 +85,15 @@ describe("M3: feedback", () => {
     expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(0);
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
-    // After the first plan (owner 19 Dec): what changed and the first plan's close, as facts; no reply words or question, no link.
+    // After the first plan (owner 19 Dec): what changed and the first plan's own question, as facts; no reply words or question, no link.
     expect(r.facts.changed).toEqual([{ date: "2026-12-04", day: "Friday", meal: "Dinner", dishes: "Moong dal khichdi" }]);
-    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    expect(r.facts.open_questions).toEqual([FIRST_PLAN_QUESTION]);
     expect(JSON.stringify(r.facts)).not.toContain("Friday is lighter.");
     expect(JSON.stringify(r)).not.toContain("Anything else?");
     expect(r.facts.week_link).toBeUndefined();
     // The grocery question is due with it, not asked until the Butler says so.
     expect(r.message).toBeUndefined();
-    expect(r.focus).toContain(GROCERY_DUE);
+    expect(r.focus).not.toContain(GROCERY_DUE); // one question at a time: with the next answer
     expect(r.messages).toBeUndefined();
     expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeFalsy();
   });
@@ -135,7 +134,7 @@ describe("M3: feedback", () => {
     expect(r.focus).toContain(GROCERY_DUE);
   });
 
-  it("a change on the first plan while the top-up has planned the rest: the change with the first plan's close; the rest untouched", async () => {
+  it("a change on the first plan while the top-up has planned the rest: the change with the first plan's own question; the rest untouched", async () => {
     const lighter = meal("2026-12-04", "Dinner", ["Moong dal khichdi"]);
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter" }], answered: [], saved: [] }],
       plan: [{ meals: [lighter] }], score: [allPass([...WEEK, ...TOPPED, lighter])], reply: [{ message: "Friday is lighter.", question: "" }] });
@@ -146,9 +145,9 @@ describe("M3: feedback", () => {
     expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Dinner")!.dishes).toEqual(["Moong dal khichdi"]);
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-05", "2026-12-08"))).toBe(before);
     expect(r.facts.changed).toEqual([{ date: "2026-12-04", day: "Friday", meal: "Dinner", dishes: "Moong dal khichdi" }]);
-    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    expect(r.facts.open_questions).toEqual([FIRST_PLAN_QUESTION]);
     expect(r.message).toBeUndefined();
-    expect(r.focus).toContain(GROCERY_DUE);
+    expect(r.focus).not.toContain(GROCERY_DUE); // one question at a time: with the next answer
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
   });
 
@@ -165,9 +164,9 @@ describe("M3: feedback", () => {
     const r = await tellAndUpdate(k, { lines: [{ text: "we don't eat rajma", who: "Yogesh" }] });
     expect(k.planner.week.plans.list("2026-12-06", "2026-12-06").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Chole"]);
     expect(r.facts.changed).toContainEqual({ date: "2026-12-06", day: "Sunday", meal: "Lunch", dishes: "Chapati, Chole" });
-    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    expect(r.facts.open_questions).toEqual([FIRST_PLAN_QUESTION]);
     expect(r.message).toBeUndefined();
-    expect(r.focus).toContain(GROCERY_DUE);
+    expect(r.focus).not.toContain(GROCERY_DUE); // one question at a time: with the next answer
   });
 
   it("one message that swaps a first-plan dish and saves a lasting hard need: a top-up day that breaks the need is re-planned too", async () => {
@@ -189,9 +188,9 @@ describe("M3: feedback", () => {
     expect(dinner.dishes.some((x) => /paneer/i.test(x))).toBe(false);
     expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Bhindi sabzi"]);
     // Still the open first plan: its close goes with the facts.
-    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    expect(r.facts.open_questions).toEqual([FIRST_PLAN_QUESTION]);
     expect(r.message).toBeUndefined();
-    expect(r.focus).toContain(GROCERY_DUE);
+    expect(r.focus).not.toContain(GROCERY_DUE); // one question at a time: with the next answer
   });
 
   it("feedback alone (no OK) never plans the rest of the week on a later turn", async () => {
@@ -268,7 +267,7 @@ describe("M3: feedback", () => {
     // No reply call. The plan ahead was checked against it and nothing had to change. No line of the planner's own (owner 18
     // Dec): tell says nothing, update_plan's answer carries what was kept and that the plan fits, for the Butler's own words.
     expect(r.update.message).toBeUndefined();
-    expect(r.message).toBe("");
+    expect(r.message).toBeUndefined();
     expect(r.kept).toEqual({ facts: ["no mushrooms"], plan: "already fits" });
     expect(r.facts.notes).toEqual([PLAN_FITS]);
     expect(String(r.kept_say)).toContain("never the word \"saved\"");
@@ -435,8 +434,6 @@ describe("a question about the plan shows only the meals it is about (owner, 7 D
     const shown = weekFrom(plan, "2026-12-10");
     expect([...new Set(shown.map((m) => m.date))].sort()).toEqual(["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"]);
     expect(CHAT_PLAN_DAYS).toBe(7);
-    const text = messageText({ title: "", meals: shown, tree: [] });
-    expect([...text.matchAll(/^\*(\w+)\*$/gm)].map((x) => x[1])).toEqual(["Thursday", "Friday", "Saturday", "Sunday", "Monday"]);
   });
 
   it("meals the read names that are not planned fall back to the whole plan, never an empty list", async () => {

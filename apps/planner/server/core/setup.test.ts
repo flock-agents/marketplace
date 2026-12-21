@@ -5,6 +5,7 @@ import { ASSISTANT, emptyHousehold, emptySetup, type Stored } from "./householdS
 import { openSetupQuestions, setupStatus, unnamedChild, type StatusInput } from "./setup";
 import { applyChanges } from "./edits";
 import { setupFocus } from "../setupFocus";
+import { WHY } from "../setupQuestions";
 
 const NOW = new Date("2026-12-01T10:00:00");
 const input = (stored: Stored, facts: Partial<StatusInput["facts"]> = {}): StatusInput => ({
@@ -20,9 +21,9 @@ describe("setup status", () => {
   it("the meals round is one question; then the confirms; then the first plan, from today (before 16:00), 3 days", () => {
     const pre: string[] = [];
     const meals = setupStatus(input(stored(pre)));
-    expect(meals.step).toMatchObject({ do: "ask", ask: "What do you usually eat for breakfast, lunch and dinner? Recall what you had in the last few days too. A voice note works best." });
+    expect(meals.step).toMatchObject({ do: "ask", ask: "what they usually eat for breakfast, lunch and dinner, with what they had in the last few days as examples (one voice note is easiest for them)" });
     const confirms = setupStatus(input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner"])));
-    expect(confirms.step).toEqual({ do: "confirm", asks: [{ text: "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?" }] });
+    expect(confirms.step).toEqual({ do: "confirm", asks: [{ text: "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?", why: WHY.special }] });
     const ready = setupStatus(input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner", "special"])));
     expect(ready.step).toEqual({ do: "first_plan", from: "2026-12-01", days: 3 });
     // From 16:00 on the first plan starts tomorrow.
@@ -41,8 +42,8 @@ describe("setup status", () => {
     const f = setupFocus(waiting);
     expect(f.done).toBe(true);
     expect(f.act_now).toBeUndefined();
-    // The plan's own message asked; the Butler asks nothing, and is never told setup is unfinished.
-    expect(f.focus).toContain("there is nothing to ask");
+    // Whether it looks right went with the plan; the Butler asks nothing more, and is never told setup is unfinished.
+    expect(f.focus).toContain("there is nothing more to ask");
     expect(f.focus).toContain("Never call planner_plan for the rest of the week.");
     expect(f.focus).toContain("Anything else is ordinary chat");
     expect(f.focus).not.toMatch(/not finished|unfinished|Waiting for their reply/i);
@@ -148,12 +149,12 @@ describe("a child known only by a description (owner, 7 Dec)", () => {
 
   it("merged into the meals round's one question", () => {
     const s = setupStatus(input(withChild("the kid")));
-    expect(s.step).toMatchObject({ do: "ask", ask: "What do you usually eat for breakfast, lunch and dinner? Recall what you had in the last few days too. A voice note works best. And what's the kid's name?" });
+    expect(s.step).toMatchObject({ do: "ask", ask: "what they usually eat for breakfast, lunch and dinner, with what they had in the last few days as examples (one voice note is easiest for them); and what's the kid's name?" });
   });
 
   it("asked with the confirms when no round is left", () => {
     const s = setupStatus(input(withChild("toddler", ["familyBreakfast", "familyLunch", "familyDinner"])));
-    expect(s.step).toEqual({ do: "confirm", asks: [{ text: "What's your toddler's name?" }, { text: "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?" }] });
+    expect(s.step).toEqual({ do: "confirm", asks: [{ text: "What's your toddler's name?", why: WHY.childName }, { text: "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?", why: WHY.special }] });
   });
 
   it("not asked once named, or once closed; the read sees it as an open question", () => {

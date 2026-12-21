@@ -8,7 +8,7 @@ import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
 import { emptySetup } from "./householdStore";
 import { PLAN_SYSTEM, planPrompt, REVISE_SYSTEM } from "./plan";
-import { PLAN_LATER } from "./cycle";
+import { PLAN_FAILED } from "./cycle";
 import { READ_SYSTEM } from "./read";
 import { REPLY_SYSTEM } from "./reply";
 import { mealText } from "./render";
@@ -201,11 +201,11 @@ describe("can-do: failures left after the loop become one question about what th
     expect(JSON.stringify([r.facts, r.confirm])).not.toMatch(CANT);
   });
 
-  it("the reply asks only about a clash of their own rules, as a lasting preference, never a dish or day pick, and never says something does not fit; a failed call only says the plan is on its way", () => {
+  it("the reply asks only about a clash of their own rules, as a lasting preference, never a dish or day pick, and never says something does not fit; a failed plan is a plain fact", () => {
     expect(REPLY_SYSTEM).toContain("two of their own rules or needs pulling against each other");
     expect(REPLY_SYSTEM).toContain("never ask them to pick a dish, a day or a meal");
     expect(REPLY_SYSTEM).toContain("Never say something did not fit, could not be done, is not done yet or is not possible.");
     expect(REPLY_SYSTEM).not.toContain("say\n  plainly it is not done yet");
-    expect(PLAN_LATER).toBe("Your plan is on its way.");
+    expect(PLAN_FAILED).toBe("The plan could not be made just now: nothing new is planned yet.");
   });
 });

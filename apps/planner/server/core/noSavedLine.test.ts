@@ -9,7 +9,7 @@ import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
 import { ASSISTANT } from "./householdStore";
 import { prepHabits } from "./prepBook";
-import { keptSay, UPDATE_PLAN_NEXT } from "./routes";
+import { KEPT_SAY, UPDATE_PLAN_NEXT } from "./routes";
 
 const NOW = () => new Date("2026-12-08T12:00:00+05:30");
 const nothing = { touches: [], answered: [], saved: [] };
@@ -35,7 +35,7 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
     expect(r.message).toBeUndefined();
     expect(r.kept).toEqual({ facts: ["no onion"], plan: null });
     // After the first plan (owner 19 Dec): one reply of the Butler's, with any facts.
-    expect(r.kept_say).toBe(keptSay("facts"));
+    expect(r.kept_say).toBe(KEPT_SAY);
     expect(k.planner.week.households.load().household.tree[0].needs.map((n) => n.text)).toContain("No onion");
   });
 
@@ -48,7 +48,7 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
     const done = seen(await k.op("update_plan", { meals: r.plan_update.meals }));
     expect(done.message).toBeUndefined();
     expect(done.kept).toEqual({ facts: ["no onion"], plan: "already fits" });
-    expect(done.kept_say).toBe(keptSay("facts"));
+    expect(done.kept_say).toBe(KEPT_SAY);
     expect(done.facts.notes).toEqual(["The plan already fits that."]);
   });
 
@@ -104,17 +104,11 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
     const r = seen(await k.op("tell", { lines: [{ id: "a", text: "we don't eat onion", who: "Asha" }] }));
     expect(r.message).toBeUndefined();
     expect(r.kept).toBeUndefined();
-    expect(String(r.focus)).toContain("Ask next");
+    expect(String(r.focus)).toContain("To find out next");
   });
 
   it("how the Butler is told: its own words, one short line, never \"saved\", no list, no question, never a second message", () => {
-    for (const opens of [false, true, "facts"] as const) {
-      const say = keptSay(opens);
-      expect(say).toContain("in your own words");
-      expect(say).toContain("never the word \"saved\"");
-      expect(say).toContain("no question");
-      expect(say).toMatch(/never (a separate message|as a message of their own)/);
-    }
+    for (const part of ["in your own words", "never the word \"saved\"", "no question", "never a separate message"]) expect(KEPT_SAY).toContain(part);
   });
 
   it("no answer above says Saved or Got it, and none answers a fact with nothing at all", () => {

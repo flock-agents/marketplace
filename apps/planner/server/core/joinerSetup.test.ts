@@ -6,7 +6,7 @@ import { shoppingApps } from "../family";
 import { boot } from "../testkit";
 import { emptyHousehold, emptySetup } from "./householdStore";
 import type { TreeNode } from "./types";
-import { JOINER_APPS_ASK, joinerByName, joinerStep, readJoinerApps } from "./joinerSetup";
+import { joinerAppsQuestion, joinerByName, joinerStep, readJoinerApps } from "./joinerSetup";
 
 const NOW = () => new Date("2026-12-10T10:00:00+05:30");
 const joinerCtx = (personId: string, extra: Record<string, unknown> = {}) => ({ agentId: "group-agent", personId, setupRole: "joiner", ...extra });
@@ -63,11 +63,13 @@ describe("the joiner's setup through the ops", () => {
     expect(flockHeaders({ agentId: "a", setupRole: "owner", privateSetup: "slack" })).toEqual({ "x-flock-agent": "a" });
   });
 
-  it("asks the grocery question word for word by name, saves the answer per person, offers the connect once, then is done", async () => {
+  it("gives the grocery question for the agent's own words, by name, saves the answer per person, offers the connect once, then is done", async () => {
     const k = await kit();
     const first = await k.call("status", { person: "Priya" }, joinerCtx("p2"));
     expect(first.done).toBe(false);
-    expect(first.focus).toContain(`"${JOINER_APPS_ASK}"`);
+    const q = joinerAppsQuestion("Priya");
+    for (const part of [q.find_out, q.why, q.then, "in your own words"]) expect(first.focus).toContain(part);
+    expect(first.focus).not.toMatch(/word for word|as worded/);
     expect(first.focus).toContain("Priya");
     expect(first.focus).toContain("planner_joiner_apps");
     expect(first.focus).toContain("never call planner_tell");
@@ -77,7 +79,8 @@ describe("the joiner's setup through the ops", () => {
     expect(saved.apps).toEqual(["zepto", "zomato-blinkit"]);
     expect(saved.done).toBe(false);
     // The connect offer: once, their own account even of an app the house has, in the group as the owner's are.
-    expect(saved.focus).toContain("Offer Priya once");
+    expect(saved.focus).toContain("from Priya, by name: whether to connect their own Zepto and Blinkit");
+    expect(saved.focus).toContain("Ask it once, in your own words; never again");
     expect(saved.focus).toContain("own Zepto and Blinkit");
     expect(saved.focus).toContain('"catalogId": "zepto-mcp", "anotherAccount": true');
     expect(saved.focus).toContain("ask Priya, by name, here in this chat (a group too), for the phone number their Zepto account is on");
@@ -162,6 +165,6 @@ describe("the joiner's setup through the ops", () => {
     const withId = await k.call("status", { person: "Asha" }, { agentId: "meal-agent", personId: "p1", privateSetup: "email" });
     expect(withId).toEqual(plain);
     expect(plain.focus).toContain("Meal Planner setup.");
-    expect(plain.focus).not.toContain(JOINER_APPS_ASK);
+    expect(plain.focus).not.toContain("joiner_apps");
   });
 });

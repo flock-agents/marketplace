@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.6.3-beta.2",
+  "version": "5.6.3-beta.3",
   "minFlockVersion": "0.35.0",
   "type": "fullstack",
   "access": "private",
@@ -335,7 +335,7 @@
       "background": true,
       "result": true,
       "fixedSay": "Give me a few minutes, I'm putting your week together.",
-      "help": "Once any order import is back. The planning session: plan for the days still to plan, from what the app holds; it messages nobody and answers with the message, word for word. Nothing is ordered now."
+      "help": "Once any order import is back. The planning session: plan for the days still to plan, from what the app holds; it messages nobody and answers with the plan's facts. Nothing is ordered now."
     }
   ],
   "routines": [
@@ -465,7 +465,7 @@
       },
       {
         "name": "tell",
-        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together and saves what they mean; lines already read change nothing. It no longer re-plans for a saved change: it answers plan_update: null when no plan update is needed, else { meals: [{ date, meal }], about: what they are in plain words } (call update_plan next with those meals). A question about the plan or days asked for are still answered from the plan. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, plan_update, facts?, facts_say?, message?, done, focus, act_now?, not_read_yet?, say?, cannot?, cannot_say?, kept?, kept_say? }: once the first plan is made it answers facts (what changed, the meals a question is about, the rest of the week, the Week page link), never plan text: answer them in your own words as facts_say says; kept is what it just kept, acknowledged in your own words as kept_say says, never text to send. A message (the first plan's answers, before then) is sent exactly as written, as its own message; then do what its focus says.",
+        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together and saves what they mean; lines already read change nothing. It no longer re-plans for a saved change: it answers plan_update: null when no plan update is needed, else { meals: [{ date, meal }], about: what they are in plain words } (call update_plan next with those meals). A question about the plan or days asked for are still answered from the plan. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, plan_update, facts?, facts_say?, done, focus, act_now?, not_read_yet?, say?, cannot?, cannot_say?, kept?, kept_say? }. facts: what changed, the meals a question is about, the rest of the week, the Week page link, and open_questions, what it would like to know with them; never text to send: answer them in your own words as facts_say says, then do what its focus says; kept is what it just kept, acknowledged in your own words as kept_say says.",
         "use": "Any message from the family about food, the family's meals or the plan.",
         "input": {
           "type": "object",
@@ -526,7 +526,7 @@
       },
       {
         "name": "plan",
-        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan some days; week_start a whole week. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, message, instructions } for the setup's first plan and any plan before it (send message word for word) or { ok: false, say } (send say). Once the first plan is made it answers { ok, from, to, facts: { meals, week_link }, facts_say, confirm } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says, and ask its confirm.",
+        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan some days; week_start a whole week. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok, from, to, facts: { meals, week_link?, open_questions? }, facts_say, confirm } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says, and ask its confirm. open_questions: what to find out with the setup's first plan (whether it looks right) or a quick plan (whether to go on with the questions).",
         "use": "The status says to plan, or the family asks for some days or a week planned.",
         "input": {
           "type": "object",
@@ -552,7 +552,7 @@
       },
       {
         "name": "update_plan",
-        "description": "Re-plans the meals the family's last messages changed (tell's plan_update). { meals?: tell's plan_update.meals, [{ date: YYYY-MM-DD, meal }] }: only those meals; none given, everything still owed. Once the first plan is made it answers { ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, kept?, kept_say? } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says (a small change can be one line); kept: what the family's message kept and whether the plan already fits it or was changed, acknowledged in the same reply as kept_say says. Before it (a quick plan during the setup questions) it answers { ok, message, changed } (send message word for word) or { ok: false, say }.",
+        "description": "Re-plans the meals the family's last messages changed (tell's plan_update). { meals?: tell's plan_update.meals, [{ date: YYYY-MM-DD, meal }] }: only those meals; none given, everything still owed. Answers { ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, kept?, kept_say? } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says (a small change can be one line); kept: what the family's message kept and whether the plan already fits it or was changed, acknowledged in the same reply as kept_say says.",
         "use": "tell answered a plan_update; call it next with its meals, as soon as tell finishes.",
         "input": {
           "type": "object",
@@ -1138,7 +1138,7 @@
       },
       {
         "name": "question_asked",
-        "description": "You asked the family a question the Meal Planner would like answered: the open question of a daily message (get_reminder facts.open_questions), or the grocery question a focus gives you. { id: its id }. Call it in the turn you ask it, or when they answer it if you had not; never for one you did not ask or were not given (refused). Until then the question counts as not asked and comes again. Answers { ok, id }.",
+        "description": "You asked the family a question the Meal Planner would like answered: the open question of a daily message (get_reminder facts.open_questions), or a question a focus gives you with an id for this call (groceries, their own account). { id: its id }. Call it in the turn you ask it, or when they answer it if you had not; never for one you did not ask or were not given (refused). Until then the question counts as not asked and comes again. Answers { ok, id }.",
         "use": "Right after you ask an open question of the Meal Planner's.",
         "input": {
           "type": "object",
@@ -1702,6 +1702,6 @@
         ]
       }
     },
-    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); when it answers plan_update meals, call update_plan with them next, in the same turn; plan plans some days or a week; status says where setup is (follow the planner-setup skill). Once the first plan is made, tell, update_plan and plan answer facts, never plan text: you answer in your own words as their facts_say says (short is fine; send the Week page link when the whole plan or the rest of the week is the subject). A daily message and an order are facts too: whether, what and how to tell the family is yours; prices are estimates. An open question counts as asked only once you call question_asked. The first plan's own message is sent word for word. Nothing is ordered until the family clearly says so or taps Order (\"Order my <App> cart\" is that yes); when it is not clear what a yes is for, ask before ordering anything. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
+    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); when it answers plan_update meals, call update_plan with them next, in the same turn; plan plans some days or a week; status says where setup is (follow the planner-setup skill). tell, update_plan and plan answer facts, never text to send: you answer in your own words as their facts_say says (short is fine; send the Week page link when the whole plan or the rest of the week is the subject). A daily message and an order are facts too: whether, what and how to tell the family is yours; prices are estimates. An open question counts as asked only once you call question_asked. Nothing is ordered until the family clearly says so or taps Order (\"Order my <App> cart\" is that yes); when it is not clear what a yes is for, ask before ordering anything. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
   }
 }
