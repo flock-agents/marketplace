@@ -10,9 +10,6 @@ import { commitSha, PROD_UPSTREAM, stubSearch } from "../lib/prod";
 import { fakeJudge, fakePlannerModel } from "./fake";
 import { liveJudge, JUDGE_MODEL, type JudgeCall } from "./judge";
 import type { NutritionHousehold } from "./types";
-import { EVAL_MAX_ROUNDS } from "../../server/core/loop";
-// The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
-process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 
 export const SHA = commitSha();
 export const searches = stubSearch();

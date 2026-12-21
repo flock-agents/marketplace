@@ -176,7 +176,7 @@ names). `--fake` runs everything end to end on fake models with no paid call: pl
 | `veg-one-kid` | Tamil vegetarian (no egg): Meena 38 (speaker), Ravi 41, Anu 7, Paati 70; tracks the family | "Anu eats 3 idlis", an elder's portion at one meal, a soft "more fibre" for the child, a firm carbs max for the elder, child below adult |
 | `veg-two-kids` | North Indian vegetarian (no egg): Neha 40, Rohit 43, Kabir 14, Isha 9, Dadaji 74 (diabetic); tracks the family | firm carbs max, soft "more protein" for a teen, "don't give Kabir paneer for protein" (a hard No paneer), an elder's phulkas at lunch, everyone else told their numbers only |
 | `nonveg-one-kid` | Bengali non-veg: Riya 34, Sourav 37 (lifts), Rimi 5; tracks the family | firm protein min, "don't add soya chunks for his protein", his weekday office lunch away, "around 1600 calories" (a max of 1600) |
-| `nonveg-two-kids` | Hyderabadi non-veg (halal): Sana 38, Imran 42, Ayaan 13, Zoya 6, Ammi 68; tracks the family | soft "more protein" then a reworded repeat (saves nothing, owes no meals, "already noted"), the child's roti at dinner, Saturday dinner out, teen above child |
+| `nonveg-two-kids` | Hyderabadi non-veg (halal): Sana 38, Imran 42, Ayaan 13, Zoya 6, Ammi 68; tracks the family | soft "more protein" then a reworded repeat (saves nothing, plans no meal, "already noted"), the child's roti at dinner, Saturday dinner out, teen above child |
 
 ```
 cd apps/planner
@@ -199,7 +199,7 @@ A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`
   node, nutrient, bound, value); no twin need beside a number; no extra target; a wish with no number one soft need and no
   target; "No X" a hard need on the right node (gating), with an exclude shape (reported); family portion rows per dish (count,
   meal when said) and no others; the meal away saved (a where rule "out" on those weekdays, or the slot's off day); only the named
-  nodes change; no node added; the repeat saves nothing, owes no meals and says already noted; a tell makes no plan, revise,
+  nodes change; no node added; the repeat saves nothing, plans no meal and says already noted; a tell makes no plan, revise,
   score or suggest call and at most one numbers call. Judge: each saved wish keeps what was asked (one call per household per
   run). Bars: tracking, targets, hard rules, right person every run; the rest ≥ 2 of 3.
 - **Plan** (`eval-nutrition-plan.ts`, `nutrition/score-plan.ts`): seeded with the read truth already saved

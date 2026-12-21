@@ -27,8 +27,8 @@ export type LiveCase = { id: string; family: "family-b" | "family-a" | "family-c
   weeks?: string[];
   /** For op "tell": weeks planned after the line, in order (the result stays the line's). */
   then?: string[];
-  /** For op "tell": the dated meals the line names, as the Butler passes them to update_plan (fix round 31: the app reads no
-   *  meal out of the words); none for a line that names no meal. */
+  /** For op "tell": the dated meals the line names. With meals the line is a change now and goes to update_plan with them, as the
+   *  Butler sends it (owner, 21 Dec 2026); none: the line goes to tell. */
   meals?: { date: string; meal: string }[];
   /** Rows the fixture has no place for, written after it is seeded (an option on the dish list). */
   seed?: (k: Booted) => void;

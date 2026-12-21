@@ -42,9 +42,6 @@ import { NUMBERS_LABELS } from "./lib/nutrition-labels";
 import { seedFamily, UPSTREAM, type Booted, type FamilyFixture } from "./live-families";
 import { commitSha, stubSearch } from "./lib/prod";
 import { answerMeals, dishesOf, distance, gapId } from "./lib/plan-answers";
-import { EVAL_MAX_ROUNDS } from "../server/core/loop";
-// The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
-process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 
 // Scored as prod scores (tiers.ts SCORER "decide"); the web search is a stub (no results: suggest answers from the model's own
 // knowledge), reported; the commit is recorded in every result.

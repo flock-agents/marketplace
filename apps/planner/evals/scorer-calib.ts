@@ -67,8 +67,8 @@ async function scoreOne(l: Label, tapes: string, score: ReturnType<typeof planSc
   const none = async () => ({ ok: false as const, code: "unavailable", message: "replay: no model call but the scorer's" });
   const r = await planLoop(none as never, score, {
     household, today: fixture.now.slice(0, 10), range, targets: start.targets ?? [], change: start.change ?? null, locked: new Set(start.locked ?? []),
-    history, dishNotes: [], newDishesPerWeek: 2, changedNeeds: null, numbers, told: (who, k) => toldOn.get(`${who}|${k}`) ?? null,
-    maxRounds: 0, planned: plan,
+    history, dishNotes: [], newDishesPerWeek: 2, numbers, told: (who, k) => toldOn.get(`${who}|${k}`) ?? null,
+    revise: false, planned: plan,
   }, log);
   if (!r.ok) { log(`${l.id}: the loop failed (${r.code}): ${r.message}`); return null; }
   return r.scores;

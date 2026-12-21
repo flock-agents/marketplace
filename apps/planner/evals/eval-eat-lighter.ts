@@ -1,6 +1,7 @@
 // "Eat a bit lighter" after a plan (round 14 fix 8; live run 13 t6/t7: the wish scored met on an unchanged plan, nothing changed,
 // and the Butler said it would keep his meals lighter). The eat-lighter household is seeded (its history, no wish), tracking turned on, 7
-// days planned, then the family says "Viru wants to eat a bit lighter." through tell and update_plan, as the Butler does in one turn.
+// days planned, then the family says "Viru wants to eat a bit lighter." As the Butler sends it (owner, 21 Dec 2026), after asking
+// which meals and hearing "this week": update_plan with their words and every cooked meal of the week planned.
 // Scored by code: his day's calories fall (by WISH_STEP or more on the mean) or the answer says plainly it could not (an unmet
 // note); nobody else's plate changes (an amount wish holds the others' plates).
 //
@@ -45,16 +46,15 @@ async function runOnce(run: number) {
     };
     const before = kcalDays(), plansBefore = list();
     const n0 = k.calls.length;
-    const told = await k.op("tell", { lines: [{ text: LINE.text, who: names[LINE.who] ?? LINE.who }] });
-    // As the Butler calls it (fix round 31): the change in the family's words and the meals it names; this line names none.
-    const done = told?.plan_update ? await k.op("update_plan", { ...told.plan_update, change: LINE.text, meals: [] }) : null;
+    const meals = plansBefore.filter((m) => m.status === "cook").map((m) => ({ date: m.date, meal: m.meal }));
+    const done = await k.op("update_plan", { change: LINE.text, meals });
     const after = kcalDays(), plansAfter = list();
     const mean = (xs: { kcal: number }[]) => (xs.length ? Math.round(xs.reduce((a, x) => a + x.kcal, 0) / xs.length) : null);
     const mb = mean(before), ma = mean(after);
     const lighter = mb !== null && ma !== null && ma <= mb * (1 - WISH_STEP);
     // After the first plan every answer is facts (owner 19 Dec): notes and changed are under `facts`.
-    const notes: string[] = [...(done?.facts?.notes ?? []), ...(told?.facts?.notes ?? [])];
-    const saidCouldNot = notes.some((n) => /is not met by the plan yet/.test(n));
+    const notes: string[] = done?.facts?.notes ?? [];
+    const saidCouldNot = notes.some((n) => /was not done|could not/i.test(n)) || (done?.facts?.left_out ?? []).length > 0;
     // Nobody else's plate changed.
     const plate = (ms: PlannedMeal[], m: PlannedMeal, who: string) => JSON.stringify(ms.find((x) => x.date === m.date && x.meal === m.meal)?.plates.find((p) => p.who === who)?.dishes ?? null);
     const others = tree.filter((n) => n.kind === "person" && n.id !== WHO).map((n) => n.id);
@@ -64,7 +64,7 @@ async function runOnce(run: number) {
     const portions: string[] = (done?.facts?.changed ?? []).flatMap((c: { date?: string; meal: string; portions?: string[] }) => (c.portions ?? []).filter((p) => p.startsWith(`${names[WHO]}:`)).map((p) => `${c.date ?? ""} ${c.meal} ${p}`));
     return { run, ok: planned?.ok === true, ms: Date.now() - t0, before, after, meanBefore: mb, meanAfter: ma, lighter, saidCouldNot,
       pass: (lighter || saidCouldNot) && !othersChanged.length, othersChanged, hisPlatesChanged: hisChanged, hisPortions: portions,
-      saved: told?.saved ?? [], notes, planUpdate: told?.plan_update ?? null, changed: done?.facts?.changed ?? [], updateOk: done?.ok ?? null,
+      notes, leftOut: done?.facts?.left_out ?? [], changed: done?.facts?.changed ?? [], updateOk: done?.ok ?? null,
       loop: k.logs.filter((l) => /^(loop|update_plan): /.test(l)).slice(-40), calls: k.calls.slice(n0).map((c) => c.purpose), cost: k.calls.reduce((a, c) => a + c.cost, 0) };
   });
 }

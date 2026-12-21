@@ -105,15 +105,15 @@ export function scoreRead(h: NutritionHousehold, seed: TreeNode[], tree: TreeNod
   const ids = (x: TreeNode[]) => x.map((n) => n.id).sort().join(",");
   add("no node added or removed", ids(seed) === ids(tree), ids(seed) === ids(tree) ? "same nodes" : `seed ${ids(seed)}; now ${ids(tree)}`, "all");
 
-  // A reworded repeat: saves nothing, owes no meals, says it is already noted.
+  // A reworded repeat: saves nothing, plans no meal, says it is already noted.
   for (const rp of t.repeats) {
     const turn = turns.find((x) => x.line === rp.line);
     if (!turn) { add(`repeat line ${rp.line + 1}`, false, "turn not run", "all"); continue; }
     const same = JSON.stringify((turn.needsBefore[rp.who] ?? []).map((x) => [x.id, x.text])) === JSON.stringify((turn.needsAfter[rp.who] ?? []).map((x) => [x.id, x.text]));
-    const owed = turn.answer?.plan_update?.meals?.length ?? 0;
+    const planned = turn.purposes.filter((p) => /^(plan|revise)/.test(p)).length;
     const noted = [...(turn.answer?.notes ?? []), ...(turn.answer?.saved ?? [])].some((x: string) => /already/i.test(String(x)));
     add(`repeat line ${rp.line + 1} saves nothing`, same, same ? "needs unchanged" : `needs changed: ${JSON.stringify((turn.needsAfter[rp.who] ?? []).map((x) => x.text))}`);
-    add(`repeat line ${rp.line + 1} owes no meals`, owed === 0, `${owed} meals owed`);
+    add(`repeat line ${rp.line + 1} plans no meal`, planned === 0, `${planned} plan calls`);
     add(`repeat line ${rp.line + 1} already noted`, noted, `notes: ${JSON.stringify(turn.answer?.notes ?? [])}`);
   }
 
@@ -140,8 +140,8 @@ export function scoreRead(h: NutritionHousehold, seed: TreeNode[], tree: TreeNod
       `needs: ${kept.map((x) => x.text).join(" | ") || "none"}; ask: ${ask?.text ?? "none"}; notes: ${JSON.stringify(turn?.answer?.notes ?? [])}`, "all");
   }
 
-  // Calls: a tell makes a read (and its verify), at most one numbers call; no plan, revise, score or in_the_way call.
-  const heavy = turns.flatMap((x) => x.purposes.filter((p) => /^(plan|revise|score|in_the_way|reasons)/.test(p)).map((p) => `line ${x.line + 1}: ${p}`));
+  // Calls: a tell makes a read (and its verify), at most one numbers call; no plan, revise or score call.
+  const heavy = turns.flatMap((x) => x.purposes.filter((p) => /^(plan|revise|score|reasons)/.test(p)).map((p) => `line ${x.line + 1}: ${p}`));
   const manyNumbers = turns.filter((x) => x.purposes.filter((p) => p.startsWith("numbers")).length > 1).map((x) => `line ${x.line + 1}`);
   add("tell-only calls", !heavy.length && !manyNumbers.length, [...heavy, ...manyNumbers.map((l) => `${l}: >1 numbers call`)].join("; ") || "read/verify/numbers only");
   return out;

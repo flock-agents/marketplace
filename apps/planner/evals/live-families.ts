@@ -9,9 +9,6 @@ import { appModel, arg, spend } from "./lib/model";
 import { CASES, type LiveCase } from "./families/cases";
 import { tellTurn } from "./lib/answer";
 import { PROD_UPSTREAM } from "./lib/prod";
-import { EVAL_MAX_ROUNDS } from "../server/core/loop";
-// The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
-process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 
 export type Booted = Awaited<ReturnType<typeof boot>>;
 export type FamilyFixture = { family: string; tree: any[]; routine: any; weights: any; bars: any; setup: any;

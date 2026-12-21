@@ -13,9 +13,6 @@ import { loadFamily, seedFamily, type FamilyFixture } from "./live-families";
 type Kit = Awaited<ReturnType<typeof boot>>;
 const NOW = new Date("2026-12-08T12:00:00+05:30");
 import { PROD_UPSTREAM as UPSTREAM } from "./lib/prod";
-import { EVAL_MAX_ROUNDS } from "../server/core/loop";
-// The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
-process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 /** The fixture's real names out, neutral ones in. */
 const NAMES: [RegExp, string][] = [[/Lata/g, "Meera"], [/Yash/g, "Aarav"], [/Manish/g, "Arun"], [/Appa/g, "Dad"]];
 const neutral = (f: FamilyFixture): FamilyFixture => {
@@ -51,7 +48,7 @@ async function home(fn: (k: Kit) => Promise<void>): Promise<void> {
     await fn(k);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-/** `meals`: the dated meals the line names, as the Butler passes them to update_plan (fix round 31); none by default. */
+/** `meals`: the dated meals the line names; with them the line goes to update_plan, as the Butler sends a change now (owner, 21 Dec 2026). */
 async function tell(k: Kit, who: string, relation: string, text: string, title: string, meals: { date: string; meal: string }[] = []) {
   const r: any = await tellTurn(k, { lines: [{ text, who, relation }] }, meals);
   say(`\n### ${title}\n${who} (${relation}): ${text}\n--- sent ---\n${msg(r)}\n${r?.question ? `\n--- question ---\n${r.question}${r.options ? ` [${r.options.join(" | ")}]` : ""}` : ""}\n--- end (done=${r?.done}) ---${r?.focus ? `\nfocus for the assistant: ${String(r.focus).slice(0, 500)}` : ""}`);

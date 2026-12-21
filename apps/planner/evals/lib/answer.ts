@@ -17,15 +17,14 @@ export function answerText(r: any): string {
     .filter(Boolean).join("\n\n");
 }
 
-/** tell, then update_plan when it answered a plan_update, as the Butler does in one turn: the change in the family's words (the
- *  lines' text) and `meals`, the dated meals the line names (none by default: fix round 31, code reads no meal out of the words);
- *  both answers' facts together (update_plan's first) and update_plan's view when it has one. */
-export async function tellTurn(k: { op: (name: string, payload?: object) => Promise<any> }, payload: { lines?: { text: string; [k: string]: unknown }[] }, meals: { date: string; meal: string; want?: string; remove?: string[] }[] = []): Promise<any> {
-  const told = await k.op("tell", payload);
-  if (!told?.plan_update) return told;
+/** One family turn as the Butler sends it (owner, 21 Dec 2026): a line that names dated meals is a change now, sent to update_plan
+ *  as the family's words with those meals; any other line goes to tell as lines (the setup, or the app's own question). A
+ *  lasting preference goes to tell as fields; an eval that wants that calls `tell { who, meals, what, kind }` itself. The answer
+ *  read flat: update_plan's facts at the top level, as an older tell answer had them. */
+export async function tellTurn(k: { op: (name: string, payload?: object) => Promise<any> }, payload: { lines?: { text: string; [k: string]: unknown }[] }, meals: { date: string; meal: string }[] = []): Promise<any> {
+  if (!meals.length) return k.op("tell", payload);
   const change = (payload.lines ?? []).map((l) => l.text).join(" ");
-  const done = await k.op("update_plan", { ...told.plan_update, change, meals });
-  const both = (f: string) => [...(done?.[f] ?? []), ...(told[f] ?? [])];
-  return { ...told, view: done?.view ?? told.view, saved: both("saved"), notes: both("notes"), still_short: both("still_short"), ask: both("ask"),
-    changed: done?.changed ?? [], update: done };
+  const done = await k.op("update_plan", { change, meals: meals.map((m) => ({ date: m.date, meal: m.meal })) });
+  const f = done?.facts ?? {};
+  return { ...done, saved: [], notes: f.notes ?? [], still_short: f.still_short ?? [], ask: f.ask ?? [], left_out: f.left_out ?? [], changed: f.changed ?? [], update: done };
 }

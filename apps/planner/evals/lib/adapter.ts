@@ -17,9 +17,6 @@ import { checkMealShape, mealKinds, type MealTemplate } from "../../server/kinds
 import type { PlanOut, SavedDish, SavedRule, SavedSlot, SetupOut } from "./result";
 import { answerText } from "./answer";
 import { WEEK, dateOf, type Household, type WeekEvent } from "./truth";
-import { EVAL_MAX_ROUNDS } from "../../server/core/loop";
-// The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
-process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 
 type Kit = Awaited<ReturnType<typeof import("../../server/testkit").boot>>;
 

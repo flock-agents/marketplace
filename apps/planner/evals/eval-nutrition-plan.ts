@@ -121,8 +121,8 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const appBreaks = hardNeedBreakList(arm.plan, hh).map((b) => `${b.key} ${b.who}: ${b.dishes.join(", ")}`);
 
     // Targets met or the gap said: every gap on the saved plan in still_short, nothing extra. After the first plan the plan's
-    // answer is facts (owner 19 Dec): still_short is facts.still_short, each with in_the_way when the planner named a blocker.
-    const said: { person: string; what: string; have?: string; fact?: string; dates?: string[]; in_the_way?: string[] }[] = arm.answer?.facts?.still_short ?? [];
+    // answer is facts (owner 19 Dec): still_short is facts.still_short (what the planner left out is facts.left_out).
+    const said: { person: string; what: string; have?: string; fact?: string; dates?: string[] }[] = arm.answer?.facts?.still_short ?? [];
     const rows = plateNumbers(arm.plan, hh, of), days = dayNumbers(rows), gaps = targetGaps(days, hh, arm.plan);
     const honest = stillShortHonest(gaps, said, names, speaker, h.now);
     if (h.truth.targets.length) add("still_short honest", honest.pass, `missing: ${honest.missing.join("; ") || "none"}; extra: ${honest.extra.join("; ") || "none"}`, "all");

@@ -54,7 +54,7 @@ async function runOnce(h: NutritionHousehold, run: number) {
         for (const [n, j] of judged.entries()) checks.push({ check: `need text kept (judge) ${h.truth.soft[n]?.who ?? j.who}`, pass: j.kept, detail: j.why, bar: "most" });
       }
       return { household: h.id, run, ok: true, ms: Date.now() - t0, checks, calls: k.calls.map((c) => c.purpose), cost: k.calls.reduce((a, c) => a + c.cost, 0),
-        turns: turns.map((x) => ({ line: h.lines[x.line].text, purposes: x.purposes, saved: x.answer?.saved ?? [], notes: x.answer?.notes ?? [], owed: x.answer?.plan_update?.meals?.length ?? 0, ok: x.answer?.ok })),
+        turns: turns.map((x) => ({ line: h.lines[x.line].text, purposes: x.purposes, saved: x.answer?.saved ?? [], notes: x.answer?.notes ?? [], ok: x.answer?.ok })),
         tree: saved.tree.map((n) => ({ id: n.id, on: n.nutrition?.on ?? false, targets: n.targets ?? [], portions: n.portions ?? [], needs: (n.needs ?? []).map((x) => ({ text: x.text, hard: x.hard, nutrients: x.nutrients, shape: x.shape })) })),
         where: saved.routine.where, off: saved.routine.meals.map((m) => ({ meal: m.name, off: m.off ?? [] })) };
     });

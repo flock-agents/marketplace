@@ -12,9 +12,6 @@ import { appModel, arg, spend } from "./lib/model";
 import { checkPlan } from "../server/core/check";
 import { targetOf as t } from "../server/core/shapes";
 import { loadFamily, seedFamily, type FamilyFixture } from "./live-families";
-import { EVAL_MAX_ROUNDS } from "../server/core/loop";
-// The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
-process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 
 type Rule = { id: string; family: "family-a" | "family-b" | "family-c"; about: string;
   need?: { node: string; meals: string[]; shape: any }; fill?: { slot: string; fill: any } };
