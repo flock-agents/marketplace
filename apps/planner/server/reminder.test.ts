@@ -360,13 +360,14 @@ describe("the reminder", () => {
     expect(item(k, "paneer").run_out).toBe("2026-11-25");
   });
 
-  it("notes are never reminders: no meal, dish or plate note in a reminder (owner, v5-6); the night-before line comes from the dish's prep only (owner, 11 Dec)", async () => {
+  it("a note on how to cook a meal or a dish is never a reminder (owner, v5-6), a plate's own note is a fact for the agent; the night-before line comes from the dish's prep only (owner, 11 Dec)", async () => {
     const k = await start({ lunch: [{ name: "Rajma", ingredients: [{ item: "rajma", amount: 250, unit: "g" }] }] });
     k.kit.sqlite.run(`UPDATE slot_days SET note = 'soak the rajma tonight', plates = '[{"who":"evani","dishes":["Rajma"],"note":"less spicy"}]' WHERE slot = 'Lunch'`);
     k.kit.sqlite.run(`UPDATE slot_dishes SET note = 'soak overnight'`);
     for (const which of ["morning", "prep"] as const) {
       const r = await k.reminder(which);
-      expect(JSON.stringify(r.facts)).not.toMatch(/soak the rajma tonight|soak overnight|less spicy/i);
+      expect(JSON.stringify(r.facts)).not.toMatch(/soak the rajma tonight|soak overnight/i);
+      if (which === "morning") expect(r.facts.meals?.find((m) => m.meal === "Lunch")?.notes).toEqual(["less spicy for evani"]);
       // The prep is code's own, from the dish (core/prep.ts), never a note's words.
       expect(r.facts.prep).toEqual(which === "prep" ? [{ task: "soak the rajma", dish: "Rajma", date: TUE, day: "Tuesday", meal: "Lunch", evening: MON }] : undefined);
     }

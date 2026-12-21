@@ -121,7 +121,7 @@ describe("C: the reply works from the read and from what was saved", () => {
 });
 
 describe("B: standing needs are never notes", () => {
-  it("the plan and the scorer are told; 'less oil' written on every plate never reaches the message", async () => {
+  it("the plan and the scorer are told; 'less oil' written on a plate all the same is a fact for the agent, which decides", async () => {
     expect(PLAN_SYSTEM).toContain("are never written as notes");
     expect(SCORE_SYSTEM).toContain("a note that only restates a standing need");
     const words = line("carrot monday lunch");
@@ -131,7 +131,8 @@ describe("B: standing needs are never notes", () => {
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     expect(r.facts.changed.map((m: any) => `${m.meal}: ${m.dishes}`)).toContain("Breakfast: Masala omelette, Chapati");
-    expect(JSON.stringify(r.facts)).not.toContain("less oil");
+    // Every plate's note is given (render.ts mealFacts): "no onion" on one box is told nowhere else.
+    expect(JSON.stringify(r.facts)).toContain("less oil");
   });
 });
 

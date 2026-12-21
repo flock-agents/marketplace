@@ -93,17 +93,17 @@ describe("no question asked more than twice", () => {
   const asked = (text: string) => ({ who: ASSISTANT, text });
 
   it("a reply after the ask counts it once; the second unanswered ask closes it", () => {
-    const one = countAsks({ ...emptySetup(), asks: { special: { n: 0, since: at } } }, [asked("Anything special?"), reply("hmm")]);
+    const one = countAsks({ ...emptySetup(), asks: { special: { n: 0, since: at } } }, [asked("Anything special?"), reply("hmm")], ["special"]);
     expect(one.asks.special).toEqual({ n: 1 });
     expect(one.capped).toEqual([]);
-    const two = countAsks({ ...emptySetup(), asks: { special: { n: 1, since: at } } }, [reply("not sure")]);
+    const two = countAsks({ ...emptySetup(), asks: { special: { n: 1, since: at } } }, [reply("not sure")], ["special"]);
     expect(two.asks.special).toEqual({ n: MAX_ASKS });
     expect(two.capped).toEqual(["special"]);
   });
 
   it("a line said before the ask never counts (Flock's ids carry the time)", () => {
     const early = { who: "Asha", text: "plan my meals", id: `${Date.parse(at) - 60_000}-a` };
-    expect(countAsks({ ...emptySetup(), asks: { familyDinner: { n: 0, since: at } } }, [early]).asks.familyDinner).toEqual({ n: 0, since: at });
+    expect(countAsks({ ...emptySetup(), asks: { familyDinner: { n: 0, since: at } } }, [early], ["familyDinner"]).asks.familyDinner).toEqual({ n: 0, since: at });
   });
 
   it("a capped question is closed: a round or extra as skipped, a meal as answered (still planned), the planner's own as closed", () => {
@@ -125,7 +125,7 @@ describe("no question asked more than twice", () => {
   const setupOf = (k: Awaited<ReturnType<typeof boot>>) => k.planner.week.households.load().setup;
 
   it("the meals question asked twice with no answer read moves on to \"anything special?\"", async () => {
-    const k = await fresh([{ touches: [], answered: [], saved: [], plan_ok: false }]);
+    const k = await fresh([{ touches: [], answered: [], saved: [], plan_ok: false, asked: MEAL_IDS }]);
     expect((await k.op("status", {})).focus).toContain(MEALS_ASK);
     await k.op("tell", { lines: [asked(MEALS_ASK), reply("hello")] });
     expect(setupOf(k).asks?.familyDinner?.n).toBe(1);
@@ -134,19 +134,6 @@ describe("no question asked more than twice", () => {
     expect(setupOf(k).answered).toEqual(expect.arrayContaining(MEAL_IDS));
     expect(setupOf(k).skipped).not.toContain("familyDinner");
     expect(r.focus).toContain("Anything special");
-  });
-
-  it("failed reads count too: \"anything special?\" is not asked a third time", async () => {
-    const k = await fresh([]);
-    const s = k.planner.week.households.load();
-    k.planner.week.households.save({ ...s, setup: { ...s.setup, answered: MEAL_IDS } }, "test");
-    expect((await k.op("status", {})).focus).toContain("Anything special");
-    const first = await k.op("tell", { lines: [asked("Anything special?"), reply("one sec")] });
-    expect(first.detail.not_read_yet).toBe(true);
-    expect(setupOf(k).asks?.special?.n).toBe(1);
-    await k.op("tell", { lines: [asked("Anything special?"), reply("let me think")] });
-    expect(setupOf(k).skipped).toContain("special");
-    expect(setupStatus({ stored: k.planner.week.households.load(), facts: { people: [], cookName: null, hasCook: false }, apps: { named: [], connected: [] }, now: NOW }).step.do).toBe("first_plan");
   });
 });
 

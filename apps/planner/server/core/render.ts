@@ -43,8 +43,10 @@ function notedPlates(m: PlannedMeal, tree: readonly TreeNode[]): { text: string;
   const shared = new Set(dishesFor(m, tree).filter((d) => !d.for).map((d) => d.dish));
   const differs = (dishes: string[]) => { const own = new Set(dishes); return own.size !== shared.size || [...own].some((d) => !shared.has(d)); };
   return m.plates.filter((p) => p.note && differs(p.dishes)).map((p) => ({ ownDish: p.dishes.some((d) => !shared.has(d)),
-    text: `${p.note!.trim().replace(/[.!;,]+$/, "")} for ${chatName(tree, p.who)}` }));
+    text: noteText(p, tree) }));
 }
+/** A plate's note with whose plate it is: "two phulkas, no rice for Appa". */
+const noteText = (p: PlannedMeal["plates"][number], tree: readonly TreeNode[]): string => `${p.note!.trim().replace(/[.!;,]+$/, "")} for ${chatName(tree, p.who)}`;
 
 /** One meal as a line, its dishes in the meal's order, a dish made especially for some as for them: "Dinner: Phulka, Missi roti
  *  for Evani, Lauki sabzi". Plates, boxes and packing never show. */
@@ -163,13 +165,12 @@ function someOnly(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
 }
 
 /** Meals as facts, in chat order. Nothing the chat's list leaves out to read shorter is left out here (owner, 21 Dec: the agent
- *  decides what to share, so it is given everything): a dish also in someone's box, and the note of every plate that differs from
- *  the shared dishes, one with a dish of its own too. A note on a plate like everyone's is a standing need, never a reminder
- *  (notesFor; owner, v5-6). */
+ *  decides what to share, so it is given everything): a dish also in someone's box, and every plate's note, also one the family's
+ *  page leaves out (notesFor): "no onion" on a box only one person eats is what they can't have. */
 export function mealFacts(meals: readonly PlannedMeal[], tree: readonly TreeNode[], slots: readonly RoutineMeal[]): MealFact[] {
   return inChatOrder(meals, slots).map((m) => {
     const people = slots.find((s) => low(s.name) === low(m.meal))?.for ?? someOnly(m, tree);
-    const notes = m.status === "cook" ? notesFor(m, tree) : [];
+    const notes = m.status === "cook" ? m.plates.filter((p) => p.note?.trim()).map((p) => noteText(p, tree)) : [];
     return { date: m.date, day: dayName(weekdayOf(m.date)), meal: m.meal, ...(people.length ? { for: andNames(people.map((who) => chatName(tree, who))) } : {}),
       dishes: dishesInFull(m, tree), ...(notes.length ? { notes } : {}) };
   });

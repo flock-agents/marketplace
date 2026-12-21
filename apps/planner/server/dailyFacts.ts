@@ -2,7 +2,7 @@
 // nothing here reads the database.
 import { lastTimeText, dishKey } from "./dishText";
 import { copiesEvening } from "./db/constants";
-import { SHARE_RULE } from "./core/shareRule";
+import { PLATE_NOTES_SAY, SHARE_RULE } from "./core/shareRule";
 import type { PrepFact } from "./core/prep";
 import type { MealFact } from "./core/render";
 import type { MealView } from "./meals";
@@ -56,7 +56,7 @@ export const PREP_ASSUMED_SAY = "`prep_assumed`: that they make these at home is
 
 const PREP_SAY = `\`prep\`: what has to be done at home (\`task\`), on which \`evening\` and for which meal; ${PREP_ASSUMED_SAY}. `;
 const MORNING_SAY =
-  "`meals`: every meal of `date` with all its dishes, whom a meal or a dish is for or not for when it is not everyone's, and `notes` for one person's plate; `dish_notes`: how a dish went last time, or its video, for whoever cooks. "
+  "`meals`: every meal of `date` with all its dishes, whom a meal or a dish is for or not for when it is not everyone's; " + PLATE_NOTES_SAY + "; `dish_notes`: how a dish went last time, or its video, for whoever cooks. "
   + "`cart`: the open cart at each app: `items` new for `for_date`, `from_before` still there from earlier, `for_later` for a later day; an order takes them all. "
   + "`price_estimate` (for one) and `total_estimate` (the whole cart) are the last prices seen, so say about; null: only the app's checkout knows, so say no price. `free_delivery_short`: rupees this cart is missing for free delivery. "
   + "Nothing on `cart` is ordered until they clearly say so for that cart, and they can take off or add anything. "

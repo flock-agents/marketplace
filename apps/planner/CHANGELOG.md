@@ -5,7 +5,12 @@
 The rest of your assistant's messages about meals are its own words too (owner, 21 Dec).
 
 - Setup, your first plan, a plan asked for during setup and every answer in the chat: the planner gives your assistant the facts and what it would like to know and why, and your assistant says and asks it in its own words. The first plan is still 3 days, and a plain "OK" still plans the rest of the week.
-- A question counts as asked only when your assistant really asked it, in any words. One it skipped comes again; one you were asked does not. The planner no longer compares words to find out.
+- A question counts as asked only when your assistant really asked it, in any words. One it skipped comes again; one you were asked does not, or twice at most when you leave it. The planner no longer compares words to find out. Nothing is closed because a message could not be read, so your first plan is never made without the question about allergies having been asked.
+- When you asked for your plan with the question about allergies still open, it comes after the plan in the chat, twice at most, and only when nothing else is being asked. Homes that already have their plan get it too, unless a food someone can never have is already saved.
+- The same short answer given twice ("no" to one question, then "no" to the next) is read both times, however long ago the first was.
+- A change to your first plan that could not be made just then is made with your next message.
+- When there is no meal to plan yet (you left all of them for later), your assistant is told so, and it does not count as your first plan.
+- What someone can't have in a box only they eat ("no onion") is always among the facts, and so is every other note on one person's plate ("less oil"): your assistant decides which are worth saying.
 - One question at a time: when a change to your first plan is shown, whether it looks right now is asked first, and the grocery question comes with the next answer.
 - Whether you, or your partner, want to connect a grocery account of your own comes until it was really asked, on two days at most, and an unrelated "ok" is no longer taken as the answer.
 - For agents: `tell`, `update_plan` and `plan` never answer `message`, `messages`, `say`, `instructions` or `post_message`; the first plan and a quick plan answer `facts` with `open_questions`; a plan that could not be made is `facts.failed`. `question_asked` also takes `own_account:<person>`, the id a focus gives. Works on Flock 0.35.0.

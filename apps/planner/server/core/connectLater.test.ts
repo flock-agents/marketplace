@@ -15,6 +15,7 @@ const input = (setup: Partial<Stored["setup"]>, apps: StatusInput["apps"]): Stat
   facts: { people: [{ name: "Lata", child: false }], cookName: null, hasCook: false }, apps, now: NOW });
 const ZEPTO = { named: ["Zepto", "BigBasket"], connected: [] };
 
+const NONE = { asked: [], answered: [] };
 describe("the connect offer is answered by the next reply", () => {
   it("connect_apps hands the offer out; once it is answered the setup is done, with connecting still open", () => {
     const offer = setupStatus(input({}, ZEPTO));
@@ -31,11 +32,11 @@ describe("the connect offer is answered by the next reply", () => {
 
   it("a family line said before the offer was handed out never closes it; one said after does, and so does a line with no time", () => {
     const setup = { ...emptySetup(), handedOut: ["connectLater"], handedAt: { connectLater: new Date(2_000_000_000_000).toISOString() } };
-    expect(closeHandedOut(setup, [{ id: "1999999999000-aa", who: "Lata", text: "Mostly Zepto, sometimes BigBasket" }, { id: "2000000001000-bb", who: "Assistant", text: "Shall I connect Zepto?" }]))
+    expect(closeHandedOut(setup, [{ id: "1999999999000-aa", who: "Lata", text: "Mostly Zepto, sometimes BigBasket" }, { id: "2000000001000-bb", who: "Assistant", text: "Shall I connect Zepto?" }], true, NONE))
       .toEqual({ closed: [], open: ["connectLater"] });
-    expect(closeHandedOut(setup, [{ id: "2000000005000-cc", who: "Lata", text: "later" }])).toEqual({ closed: ["connectLater"], open: [] });
-    expect(closeHandedOut(setup, [{ text: "no thanks", who: "Lata" }])).toEqual({ closed: ["connectLater"], open: [] });
+    expect(closeHandedOut(setup, [{ id: "2000000005000-cc", who: "Lata", text: "later" }], true, NONE)).toEqual({ closed: ["connectLater"], open: [] });
+    expect(closeHandedOut(setup, [{ text: "no thanks", who: "Lata" }], true, NONE)).toEqual({ closed: ["connectLater"], open: [] });
     // Handed out before handedAt was kept: any reply closes it, as before.
-    expect(closeHandedOut({ ...emptySetup(), handedOut: ["special"] }, [{ id: "1-x", who: "Lata", text: "no" }]).closed).toEqual(["special"]);
+    expect(closeHandedOut({ ...emptySetup(), handedOut: ["connectLater"] }, [{ id: "1-x", who: "Lata", text: "no" }], true, NONE).closed).toEqual(["connectLater"]);
   });
 });

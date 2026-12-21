@@ -97,12 +97,13 @@ status asks only the one meals question (`setup.ts mealsAsk`, what to find out) 
 follow-ups and a child's name (5.6.1-beta.6: who cooks, who eats where, the children's food and box and the
 grocery apps are no longer asked; what the family says about them is still read). No setup question is asked more than
 `MAX_ASKS` (2) times: `routes.ts statusNow` marks when each was put (`setup.asks[id].since`), `cycle.ts countAsks` counts a
-family reply after it (a failed read too) and `capAsks` closes one asked twice that the read did not answer.
+family reply after it when the read says it was asked (a failed read counts nothing: its lines come again, and its answer hands out
+no question) and `capAsks` closes one asked twice that the read did not answer.
 A handed-out question ("anything special?", the planner's own, a child's name, the review, the grocery question and the
 connect offer) closes only on a reply that answers it (owner, 19 Dec): the read's `answers_ask` (`read.ts`; a bare "no",
 "nothing special", "ok" or "skip" is an answer) or feedback on the plan (`cycle.ts answersAsk`). A reply wholly about something
 else ("can you plan my son's birthday party?", a bill reminder) leaves every handed-out question open and owed, and so does a reply
-to something the assistant asked in its place (`not_asked`, below; `closeHandedOut`).
+to something the assistant asked in its place (`asked`, below; `closeHandedOut`).
 After the first plan (`setup.ts groceryStep`, 5.6.1-beta.6) the grocery question (`grocery.ts GROCERY_QUESTION`) is asked once,
 in the agent's words: it is in the focus (`setupFocus.ts GROCERY_DUE`) once they said OK to the plan or a change was made to it
 (`cycle.ts` marks `firstPlan.changed`); with that change shown, whether the plan looks right now is
@@ -152,9 +153,18 @@ ranges tell and `plan` make after the first plan (a clash of their own rules, as
 confirm's reason goes as a note).
 **What the planner wants to know** is given as what to find out, why and what to do with the answer; the words are the agent's.
 The setup's questions are in the focus (`setupFocus.ts`, `setupQuestions.ts WHY`), kept as `handedOut` with `handedAsk`. The read
-is given each one with what it was to find out and answers `not_asked`: the ids no line of the assistant's asked, in any words
-(`cycle.ts closeHandedOut`: those stay open and are given again; every other one is closed by the family's reply). No words are
-compared in code. A question is counted as put to them at most `MAX_ASKS` times (`countAsks`, `capAsks`), whatever the read says.
+is given each one with what it was to find out and answers `asked`: the ids a line of the assistant's just before their words asks,
+in any words. Only those, and the ones it lists in `answered` because the new lines are the answer, close on a reply (`cycle.ts
+closeHandedOut`) or count (`countAsks`, `MAX_ASKS`, `capAsks`); one it does not name stays open and is given again. No words are
+compared in code.
+"Anything special?" (allergies) still open once a plan was made (they paused the questions, or an earlier version made the first plan with it open), `tell` hands
+it to the agent in an answer that asks nothing else (`setup.ts lateSpecial`, `routes.ts answer`), twice in all
+(`asks.special.late`, counted as it is handed out: a finished home's lines may carry no time), then their next line closes it.
+Never on a status read, in the morning message, on a day that message asked a question of the planner's own, or when a hard limit
+other than a diet is saved (`limitSaved`). Worked out from the stored setup, so homes in that state get it with no upgrade.
+A change to the plan made in tell (the first plan is still open) that the model could not make is kept as owed (`cycle.ts owe`,
+`owed.ts`) and made before their next message is answered. Days with no meal of theirs to plan answer `ok: false`, reason
+`nothing_to_plan`, with that as a note: never a first plan that was sent.
 Whether the first plan looks right (`setup.ts FIRST_PLAN_QUESTION`) and whether to go on with the setup questions after a quick
 plan (`SETUP_OFFER_QUESTION`) go with the plan as its `open_questions`; `cycle.ts keepAsGiven` keeps the plan and what was to be
 found out in the read's chat, so a plain "OK" is read as the reply to it however the agent worded it. One question at a time:

@@ -8,8 +8,8 @@ import { isOwnQuestionId, ownQuestionId } from "./setup";
 
 const NOW = () => new Date("2026-12-07T10:00:00");
 const Q = "For lunch you said Harish and Ankita eat at home. Who is Harish, and who is Ankita?";
-/** What the read answers when no line of the assistant's asked `q`, in any words (read.ts not_asked). */
-const notAsked = (q: string) => read({ not_asked: [ownQuestionId(q)] });
+/** What the read answers when the assistant's lines asked `qs`, in any words (read.ts asked). */
+const asked = (...qs: string[]) => read({ asked: qs.map(ownQuestionId) });
 const read = (extra: object = {}) => ({ touches: [], answered: [], saved: [], plan_ok: false, ...extra });
 
 async function home(model: ReturnType<typeof fakeModel>) {
@@ -30,7 +30,7 @@ describe("the planner's own question during the setup questions", () => {
   });
 
   it("stays open when the next reply came before it was sent (two voice notes in a row), and is asked again", async () => {
-    const k = await home(fakeModel({ read: [read({ question: Q }), notAsked(Q)] }));
+    const k = await home(fakeModel({ read: [read({ question: Q }), read()] }));
     await tellAndUpdate(k, { lines: [{ text: "For lunch only Harish and Ankita eat at home", who: "Arun" }] });
     const r = await tellAndUpdate(k, { chat: [{ who: "Butler", text: "What do you all generally eat for breakfast, lunch and dinner?" }, { who: "Arun", text: "and for dinner all three of us" }] });
     expect(setup(k).questions.find((q) => q.text === Q)?.closed).toBeUndefined();
@@ -39,7 +39,7 @@ describe("the planner's own question during the setup questions", () => {
   });
 
   it("is closed by a family reply after it was sent, and the round goes on", async () => {
-    const k = await home(fakeModel({ read: [read({ question: Q }), read()] }));
+    const k = await home(fakeModel({ read: [read({ question: Q }), asked(Q)] }));
     await tellAndUpdate(k, { lines: [{ text: "For lunch only Harish and Ankita eat at home", who: "Arun" }] });
     const r = await tellAndUpdate(k, { chat: [{ who: "Butler", text: "Oh nice, two new names! Tell me about them?" }, { who: "Arun", text: "Sorry, I meant me and Sangeetha" }] });
     expect(setup(k).questions.find((q) => q.text === Q)?.closed).toBeTruthy();
@@ -50,7 +50,7 @@ describe("the planner's own question during the setup questions", () => {
 
   it("two open questions are both asked, and each closes only once it was itself sent (live replay 15 Dec)", async () => {
     const Q1 = "For weekday lunch, does Aaryash carry a lunchbox from home?";
-    const k = await home(fakeModel({ read: [read({ question: Q1 }), read({ question: Q }), notAsked(Q1)] }));
+    const k = await home(fakeModel({ read: [read({ question: Q1 }), read({ question: Q }), asked(Q)] }));
     await tellAndUpdate(k, { lines: [{ text: "For lunch only Arya, Sangeetha eats", who: "Arun" }] });
     // The second message was said before the first answer handed Q1 out (Flock's id carries when it was said).
     const r = await tellAndUpdate(k, { lines: [{ id: `${NOW().getTime() - 1000}-v2`, text: "For lunch only Harish and Ankita eat at home", who: "Arun" }] });
@@ -64,7 +64,7 @@ describe("the planner's own question during the setup questions", () => {
   });
 
   it("the Butler claiming it asked, in its own lines, does not close it when Flock's chat shows it never went", async () => {
-    const k = await home(fakeModel({ read: [read({ question: Q }), notAsked(Q)] }));
+    const k = await home(fakeModel({ read: [read({ question: Q }), read()] }));
     await tellAndUpdate(k, { lines: [{ text: "For lunch only Harish and Ankita eat at home", who: "Arun" }] });
     await tellAndUpdate(k, { butler: "Butler", chat: [{ who: "Butler", text: "What do you all generally eat for breakfast?" }, { who: "Arun", text: "poha mostly" }],
       lines: [{ text: "Who is Harish, and who is Ankita?", who: "Butler" }, { text: "poha mostly", who: "Arun" }] });

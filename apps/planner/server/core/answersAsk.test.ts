@@ -16,17 +16,18 @@ const SPECIAL_ASK = "Anything special, like something someone doesn't eat, an al
 const BIRTHDAY = "hey can you plan my sons birthday party? arjun turns 7 on 10th jan";
 const asked = { who: ASSISTANT, text: SPECIAL_ASK };
 const reply = (text: string) => ({ who: "Asha", text });
-const read = (more: object = {}) => ({ touches: [], answered: [], saved: [], plan_ok: false, ...more });
+const read = (more: object = {}) => ({ touches: [], answered: [], saved: [], plan_ok: false, asked: ["special"], ...more });
 const noPlan = { touches: [], planOk: false, planQuestion: null, ratings: [] };
 
 describe("closeHandedOut holds a question open when the read says the lines are about something else", () => {
   const setup = { ...emptySetup(), handedOut: ["special", "connectLater"] };
+  const askedBoth = { asked: ["special", "connectLater"], answered: [] };
   it("not an answer: nothing closes, every handed-out question stays open", () => {
-    expect(closeHandedOut(setup, [reply(BIRTHDAY)], false)).toEqual({ closed: [], open: ["special", "connectLater"] });
+    expect(closeHandedOut(setup, [reply(BIRTHDAY)], false, askedBoth)).toEqual({ closed: [], open: ["special", "connectLater"] });
   });
   it("an answer closes them as before (the default when the read gives no verdict)", () => {
-    expect(closeHandedOut(setup, [reply("nothing special")], true).closed).toEqual(["special", "connectLater"]);
-    expect(closeHandedOut(setup, [reply("no")]).closed).toEqual(["special", "connectLater"]);
+    expect(closeHandedOut(setup, [reply("nothing special")], true, askedBoth).closed).toEqual(["special", "connectLater"]);
+    expect(closeHandedOut(setup, [reply("no")], true, askedBoth).closed).toEqual(["special", "connectLater"]);
   });
   it("answersAsk: the read's verdict, or feedback on the plan", () => {
     expect(answersAsk({ answersAsk: false, ...noPlan })).toBe(false);

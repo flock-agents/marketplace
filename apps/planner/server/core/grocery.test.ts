@@ -309,7 +309,7 @@ describe("every planning adult connects their own (family-a)", () => {
   });
 
   it("family-c: Sameer never writes, Esha's setup is done with how it works; Sameer's first line asks him once", async () => {
-    const k = await boot({ model: fakeModel({ read: [quiet, quiet, answersOwn(), quiet] }), now: () => NOW });
+    const k = await boot({ model: fakeModel({ read: [{ ...quiet, asked: ["connectLater"] }, quiet, answersOwn(), quiet] }), now: () => NOW });
     const households = k.planner.week.households;
     const lh = familyC();
     households.save({ ...lh, setup: { ...lh.setup, feedbackAt: "2026-12-08T09:00:00Z", grocery: { askedAt: "2026-12-08T09:00:00Z", reofferedAt: "2026-12-08T09:00:00Z" } } }, "test");
@@ -337,8 +337,8 @@ describe("every planning adult connects their own (family-a)", () => {
     expect(households.load().setup.grocery?.declined).toEqual(["self", "husband"]);
   });
 
-  it("the home's connect offer the assistant did not ask stays open and is given again, on two replies at most", async () => {
-    const k = await boot({ model: fakeModel({ read: [{ ...quiet, not_asked: ["connectLater"] }] }), now: () => NOW });
+  it("the home's connect offer the assistant did not ask stays open and is given again, however many replies come", async () => {
+    const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
     const households = k.planner.week.households;
     const lh = familyC();
     households.save({ ...lh, setup: { ...lh.setup, feedbackAt: "2026-12-08T09:00:00Z" } }, "test");
@@ -349,7 +349,7 @@ describe("every planning adult connects their own (family-a)", () => {
     expect(first.focus).toContain(CONNECT_OFFER);
     expect(households.load().setup.answered).not.toContain("connectLater");
     const second = await k.op("tell", { chat: [said("Noted, dal again soon.", "Butler", 15), said("thanks", "Esha", 20)] }, "esha-agent");
-    expect(second.focus).not.toContain(CONNECT_OFFER);
+    expect(second.focus).toContain(CONNECT_OFFER);
   });
 
   it("an answer that asks something else gives no connect question beside it; a yes to one is still acted on", () => {

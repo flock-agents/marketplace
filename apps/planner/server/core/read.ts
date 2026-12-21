@@ -39,9 +39,9 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
    *  "no", "nothing special" or "ok" counts. False only for lines wholly about something else (a birthday party, a bill
    *  reminder): a handed-out question stays open (cycle.ts closeHandedOut). True when the read leaves it out. */
   answersAsk: boolean;
-  /** The questions given to the assistant to ask (ReadInput.given) that its lines do not show it asking, in any words, by id: each
-   *  stays open (cycle.ts closeHandedOut). [] when the read leaves it out. */
-  notAsked: string[];
+  /** The setup questions (ReadInput.open and given) the assistant put to them just before these lines, in any words, by id: only
+   *  these can close or count as asked (cycle.ts closeHandedOut, countAsks). [] when the read leaves it out. */
+  asked: string[];
   /** Dishes they put on their options for a meal ("as an option", "sometimes"): the dish list, never a need. */
   options: OptionAsked[];
   /** They asked what is saved (rules and options), for a day and meal (null for any): code lists it (keep.ts savedRulesText). */
@@ -487,9 +487,13 @@ the household's meals, food or groceries. A short reply is an answer, whatever i
 special", "none", "nope that's it", "all good", "skip", "later", "ok", "yes", a name, the apps they order on. False only when
 every new line is about something else entirely and leaves the question unanswered: planning a birthday party or another event,
 a bill or other reminder, a trip, what this group or chat is for, a question about something other than meals.
-"not_asked": of the "Questions given to the assistant to ask", the ids of those no assistant line in the chat (earlier or new) asks,
-in any words: the assistant words them itself, so go by what a line asks, never by its wording ("does anyone avoid anything?" asks
-about what someone doesn't eat). [] when it asked them all, or when no list is given.
+"asked": the ids, from "Open setup questions" and "Questions given to the assistant to ask", of those the assistant really put to
+them: a line of the assistant's among the new lines, or its last line before them, asks it, in any words and any language ("any
+allergies at home?", "kisi ko kuch mana hai?" ask "special"). [] when none does.
+A question given to the assistant to ask goes in "answered" too when the new lines themselves answer it.
+"special" goes in "answered" only then: what someone doesn't eat or can't have, said in reply to it, or that there is nothing like that ("nobody has any
+allergy", "nothing special", a bare "no" to the assistant's line that asks it). Never from what is already saved, and never for a
+food named in answer to something else.
 
 Dishes: "ratings" when they say how a planned or past dish went (an answer to "did you make it, did you like it?"): { dish, date
 when known, rating good, okay or didnt_work, note in their words, again false when they don't want it again }. A dish they never
@@ -573,12 +577,12 @@ export const READ_SCHEMA = {
     setup_stop: { type: "boolean" },
     setup_restart: { type: "boolean" },
     answers_ask: { type: "boolean", description: "The new lines reply to the assistant's question (a bare \"no\", \"nothing special\", \"ok\" too) or are about the household's meals, food or groceries; false only when they are wholly about something else." },
-    not_asked: { ...STRS, description: "Ids of the questions given to the assistant that no assistant line asks, in any words; [] when it asked them all or none is given." },
+    asked: { ...STRS, description: "Ids of the open or given setup questions an assistant line among the new lines, or its last one before them, asks, in any words; [] when none does." },
   },
 };
 
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; setup_stop?: boolean; setup_restart?: boolean; answers_ask?: boolean; not_asked?: unknown[];
+  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; setup_stop?: boolean; setup_restart?: boolean; answers_ask?: boolean; asked?: unknown[];
   options?: Partial<OptionAsked>[]; rules_asked?: { weekday?: unknown; meal?: unknown } | null; one_meal?: { on?: unknown; quote?: unknown; by?: unknown } | null;
   dish_contents?: { dish?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[];
   prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; cannot?: unknown[]; };
@@ -697,7 +701,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     setupRestart: j.setup_restart === true,
     // Left out, the lines count as an answer (the closing rule before 5.6.1-beta.7's fix): only an explicit false holds it open.
     answersAsk: j.answers_ask !== false,
-    notAsked: (Array.isArray(j.not_asked) ? j.not_asked : []).map(str).filter(Boolean),
+    asked: (Array.isArray(j.asked) ? j.asked : []).map(str).filter(Boolean),
     options: (Array.isArray(j.options) ? j.options : []).filter((o) => str(o?.dish) && str(o?.meal)).map((o) => ({ dish: str(o.dish), meal: str(o.meal),
       weekdays: (Array.isArray(o.weekdays) ? o.weekdays : []).map(str).filter(Boolean),
       every_days: typeof o.every_days === "number" && o.every_days > 0 ? Math.round(o.every_days) : null, quote: str(o.quote) })),

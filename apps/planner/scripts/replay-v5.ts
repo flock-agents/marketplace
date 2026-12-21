@@ -106,6 +106,8 @@ export function openRouterDecide(model: string, rows: CallRow[]): Decide {
 
 /** What the assistant is given to answer from; "" when there is nothing. */
 const factsOf = (s: Pick<Step, "answer">): string => (s.answer.facts || s.answer.kept ? JSON.stringify({ facts: s.answer.facts, kept: s.answer.kept }, null, 1) : "");
+/** Every text in it, without its fields' names (an open question's `id` is no word of ours). */
+const wordsOf = (...values: unknown[]): string => values.flatMap((v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? [wordsOf(...Object.values(v))] : [])).join("\n");
 type Step = { n: number; op: string; said: string; ms: number; calls: string[]; log: string[]; answer: Record<string, unknown>;
   /** The conversation line it ran for. */ at: number; /** The meals it changed (date meal). */ changed: string[];
   /** The questions it stored as sent. */ questions: string[]; usable: boolean; /** The kept dish's meal after it, its dishes. */ kept: string[];
@@ -244,7 +246,7 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
   const h = k.planner.week.households.load().household;
   const meals = k.planner.week.plans.list("2000-01-01", "2100-01-01");
   const categories = await judgeCategories(model, meals);
-  const leaks = steps.flatMap((s) => { const msg = factsOf(s); return INTERNAL.filter((re) => re.test(msg)).map((re) => `step ${s.n}: ${re}`); });
+  const leaks = steps.flatMap((s) => { const msg = wordsOf(s.answer.facts, s.answer.kept); return INTERNAL.filter((re) => re.test(msg)).map((re) => `step ${s.n}: ${re}`); });
   const byPurpose = rows.reduce<Record<string, number>>((a, r) => ({ ...a, [r.purpose]: (a[r.purpose] ?? 0) + 1 }), {});
   const notes = meals.flatMap((m) => notesFor(m, h.tree).map((n) => `${m.date} ${m.meal}: ${n}`));
   // Plates that break a hard shape (code-checked needs only; fills and the scorer's needs are not counted). The bar is zero.

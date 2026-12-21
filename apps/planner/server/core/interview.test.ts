@@ -183,21 +183,24 @@ describe("a setup question closes only when it was asked", () => {
 
   it("a reply after a plan went out in its place leaves it open (prod, 7 Dec)", () => {
     const plan = { id: "2000000005000-p", who: "Assistant", text: "Today: Breakfast: Poha. Lunch: Dal, rice. Dinner: Phulka, lauki." };
-    expect(closeHandedOut(handed, [plan, reply], true, ["cook"])).toEqual({ closed: [], open: ["cook"] });
+    expect(closeHandedOut(handed, [plan, reply], true, none)).toEqual({ closed: [], open: ["cook"] });
   });
 
-  it("closed once the ask was sent, in any words: only the read says a question was not asked", () => {
+  const none = { asked: [], answered: [] }, cookAsked = { asked: ["cook"], answered: [] };
+  it("closed once the ask was sent, in any words: only the read says a question was asked", () => {
     const asked = { id: "2000000005000-q", who: "Assistant", text: "Twice a day, lovely! So who gets what, and when?" };
-    expect(closeHandedOut(handed, [asked, { ...reply, text: "Breakfast and lunch at 8, dinner at 6" }]).closed).toEqual(["cook"]);
+    expect(closeHandedOut(handed, [asked, { ...reply, text: "Breakfast and lunch at 8, dinner at 6" }], true, cookAsked).closed).toEqual(["cook"]);
   });
 
   it("an ask sent earlier, already in the chat Flock keeps, counts", () => {
     const setup = { ...handed, chat: [{ id: "2000000005000-q", who: "Assistant", text: RECALL }] };
-    expect(closeHandedOut(setup, [reply], true, []).closed).toEqual(["cook"]);
+    expect(closeHandedOut(setup, [reply], true, cookAsked).closed).toEqual(["cook"]);
   });
 
-  it("no assistant line in view at all: the reply closes it, as before", () => {
-    expect(closeHandedOut(handed, [reply]).closed).toEqual(["cook"]);
+  it("a read that names nothing, or a misspelt id, leaves it open; one that says the lines answer it closes it", () => {
+    expect(closeHandedOut(handed, [reply], true, none).open).toEqual(["cook"]);
+    expect(closeHandedOut(handed, [reply], true, { asked: ["coook"], answered: [] }).open).toEqual(["cook"]);
+    expect(closeHandedOut(handed, [reply], true, { asked: [], answered: ["cook"] }).closed).toEqual(["cook"]);
   });
 
   it("a quick plan during the questions takes back what was handed out: it was not asked", async () => {

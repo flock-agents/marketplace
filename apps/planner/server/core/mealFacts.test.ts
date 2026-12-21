@@ -23,9 +23,11 @@ describe("a meal's facts", () => {
     expect(dishes([meal("Dinner", [{ who: "household", dishes: ["Phulka", "Dal"] }, { who: "noor", dishes: ["Phulka"] }])])).toEqual({ Dinner: "Phulka, Dal (not for Noor)" });
     expect(dishes([meal("Dinner", [{ who: "household", dishes: ["Phulka"] }, { who: "noor", dishes: ["Phulka", "Egg curry"] }, { who: "ravi", dishes: ["Phulka", "Egg curry"] }])])).toEqual({ Dinner: "Phulka, Egg curry for Noor and Ravi" });
   });
-  it("the note of a plate with a dish of its own is there too; a standing need on a plate like everyone's is not (owner, v5-6)", () => {
+  it("every plate's note is there, also on a box only one person eats: what they can't have is never left out", () => {
+    const [box] = mealFacts([meal("Noor's box", [{ who: "noor", dishes: ["Vegetable poha"], note: "no onion" }])], TREE, SLOTS);
+    expect(box.notes).toEqual(["no onion for Noor"]);
     const [f] = mealFacts([meal("Dinner", [{ who: "asha", dishes: ["Dal"], note: "less salt" }, { who: "noor", dishes: ["Dal", "Egg curry"], note: "two eggs" }])], TREE, SLOTS);
-    expect(f.notes).toEqual(["two eggs for Noor"]);
+    expect(f.notes).toEqual(["less salt for Asha", "two eggs for Noor"]);
   });
   it("a meal only one person eats says who it is for; one most eat does not list them", () => {
     const [solo, most] = mealFacts([meal("Lunch", [{ who: "noor", dishes: ["Curd rice"] }]), meal("Dinner", [{ who: "asha", dishes: ["Dal"] }, { who: "ravi", dishes: ["Dal"] }])], TREE, SLOTS);

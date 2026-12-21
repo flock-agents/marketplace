@@ -43,7 +43,8 @@ kitchen note), `cook`, and `scores` (the last score of each plate: internal, nev
 routine's where, each node's stays and away, and whether it is usually home (`core/presence.ts`). The model's plates are kept as given: someone with no plate (or an empty one: a fast through that
 meal) has none, and only a meal with no plates at all is everyone's. Plates stay internal: the
 message and the Week page show the meal's dishes, then what is made especially for someone ("Missi roti for Evani"), and a
-kitchen note only on a plate that differs from the meal's shared dishes (a standing need is never a note).
+kitchen note only on a plate that differs from the meal's shared dishes (a standing need is never a note; the agent's facts
+carry every plate's note, `mealFacts`).
 
 ## The cycle
 
@@ -54,8 +55,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    questions. Returns changes to the tree (nodes and their needs) / routine (slots, where, cooks) / weights, the setup question
    ids answered (also when their facts are already saved), `partly` (an open setup question answered in part: only its missing
    piece, worded to recall what they said; the setup status asks that in place of the question, once: the next reply that answers it
-   closes it (`answers_ask`: a bare "no" counts, a line wholly about something else does not, `cycle.ts answersAsk`), unless the
-   read says it was never asked (`not_asked`: the ids no assistant line asked, in any words, `closeHandedOut`);
+   closes it (`answers_ask`: a bare "no" counts, a line wholly about something else does not, `cycle.ts answersAsk`), when the
+   read says it was asked (`asked`: the ids the assistant's line before their words asks, in any words) or that the lines answer it
+   (`closeHandedOut`);
    a quick plan sent in its place takes the hand-out back), `touches` (planned meals it
    changes, with what the family wants there; owner, 8 Dec: a meal named with no day, "curd rice for Aarav for dinner", is the
    next one of that meal still ahead, today's when it has not been eaten yet by the time now the read is given, else

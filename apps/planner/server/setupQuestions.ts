@@ -24,6 +24,7 @@ export const ROUNDS: { name: string; ids: string[] }[] = [
 /** "Anything special?" (something someone doesn't eat, an allergy, a fasting day): asked once with the confirms, before the
  *  first plan; a reply that answers it closes it, a bare "no" too (a line about something else does not: cycle.ts closeHandedOut). */
 export const SPECIAL_ID = "special";
+export const SPECIAL_ASK = QUESTIONS.find((q) => q.id === SPECIAL_ID)!.ask;
 /** The meal each meals-round question is about: a skipped one ("breakfast we can decide later") is not planned until they ask
  *  for it (owner, 7 Dec). */
 export const MEAL_QUESTIONS: Record<string, string> = { familyBreakfast: "breakfast", familyLunch: "lunch", familyDinner: "dinner" };
