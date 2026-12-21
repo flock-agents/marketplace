@@ -105,16 +105,18 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
   // Cancelled: an event the brief saw that is no longer on. One the store could not give is kept for the next brief.
   const unread: Record<string, string> = {};
   const liveIds = new Set(live.map((e) => e.id));
+  // The ones told as cancelled, each with its last day: kept until that is over (a year for a series with no end).
+  const toldOff = getMeta<Record<string, string>>(sqlite, "brief_cancelled") ?? {};
+  const off = Object.fromEntries(Object.entries(toldOff).filter(([id, last]) => !liveIds.has(id) && last >= today));
   for (const id of Object.keys(seen).filter((id) => !liveIds.has(id))) {
     const r = await s.get(id);
     if (!r.ok) { if (r.code !== "not_found") unread[id] = seen[id]!; continue; }
-    if (r.data.status === "cancelled") changed.push({ id, title: r.data.title, date: r.data.date, status: "cancelled" });
+    if (r.data.status !== "cancelled") continue;
+    changed.push({ id, title: r.data.title, date: r.data.date, status: "cancelled" });
+    off[id] = r.data.repeat === "none" ? r.data.endDate ?? r.data.date : r.data.repeatUntil ?? addDays(today, 365);
   }
   // On again: one a brief told as cancelled, said once.
-  const toldOff = getMeta<Record<string, string>>(sqlite, "brief_cancelled") ?? {};
   for (const e of live) if (toldOff[e.id]) changed.push({ id: e.id, title: e.title, date: e.date, status: "on_again" });
-  const off = new Set(listed.data.filter((e) => e.status === "cancelled").map((e) => e.id));
-  const stillOff = Object.entries(toldOff).filter(([id, date]) => !liveIds.has(id) && (off.has(id) || date >= today));
   // Moved: an event on another day than the brief last saw it on. A new time on the same day is not a move, as in 3.6.
   for (const e of live) {
     const was = seen[e.id];
@@ -125,7 +127,7 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
       .sort((a, b) => a.due.localeCompare(b.due) || a.t.title.localeCompare(b.t.title)).map(({ t, e, due }) => ({ title: t.title, due, event: e.title }))
     : [];
   setMeta(sqlite, "brief_mark", now.getTime());
-  setMeta(sqlite, "brief_cancelled", Object.fromEntries([...stillOff, ...changed.filter((c) => c.status === "cancelled").map((c) => [c.id, c.date])]));
+  setMeta(sqlite, "brief_cancelled", off);
   setMeta(sqlite, "brief_seen", { ...unread, ...Object.fromEntries(live.map((e) => [e.id, e.date])) });
   return { day, timezone: timezone(), events, changed, new: news, todos_due: due };
 }

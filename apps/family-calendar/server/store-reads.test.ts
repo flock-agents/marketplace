@@ -187,6 +187,25 @@ describe("the brief's cancelled line", () => {
     expect(await told()).toEqual([k.line]);
   });
 
+  for (const [what, item] of [
+    ["a series that began before today", { date: "2026-11-03", repeat: "weekly" }],
+    ["a stay already under way", { date: "2026-11-20", endDate: "2026-11-28" }],
+  ] as const) {
+    it(`${what}, told as cancelled, is told as on again, also a brief later`, async () => {
+      const store = fakeStore(), k = await boot({ now: NOW, store });
+      const put = (status?: "booked" | "cancelled") => (store.as("email:mail", { ref: "m1", title: "Chess class", ...item, ...(status ? { status } : {}) }) as any).data.id;
+      const told = async () => (await k.op("brief", { kind: "evening" })).changed.map((c: any) => [c.id, c.status]);
+      const id = put();
+      await told();
+      put("cancelled");
+      expect(await told()).toEqual([[id, "cancelled"]]);
+      expect(await told()).toEqual([]);
+      put("booked");
+      expect(await told()).toEqual([[id, "on_again"]]);
+      expect(await told()).toEqual([]);
+    });
+  }
+
   it("one cancelled and on again between two briefs is not told: nobody heard it was off", async () => {
     const k = await calledOff("2026-12-04");
     k.store.as("email:mail", { ref: "m1", title: "Villa stay", date: "2026-12-04", status: "booked" });
