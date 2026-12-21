@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.4.3-beta.1
+
+- **A cancelled event is told in the next brief, once** (owner 2026-12-21), whatever day it is on and whoever cancelled it (a mail, a chat, Flock). Before, one on another day was told only when this calendar's own import cancelled it, and one on the brief's day was listed among the events. It is now in `changed` only; one no brief ever saw is not told.
+
 ## 4.4.2
 - Release of the betas below as a plain version.
 
