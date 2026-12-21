@@ -3,8 +3,10 @@
 ## 3.3.3-beta.1
 
 - A run that read your mail no longer posts a line about each mail, or that no drafts were made. A draft shows itself; mail that needs no reply is not news.
-- A draft is never titled or addressed to you because you had already answered in Gmail. Whether a message is yours is decided in one place: sent mail, any of your own addresses, or an address Gmail itself marks as "me" on the thread. Follow-ups, who a reply reaches and who wrote last all use it, so your other mailbox or an alias is never someone else.
+- A draft is never titled or addressed to you because you had already answered in Gmail. Whether a message is yours is decided in one place: sent mail, or any of your own connected accounts. Follow-ups, who a reply reaches and who wrote last all use it, so your other mailbox is never someone else.
 - The card and its chat line name the people Gmail put on the reply, Cc included. The title names the first of them who is not you.
+- A thread held in two of your mailboxes raises one follow-up, from the mailbox you last wrote from.
+- A send rule sends a draft only when Gmail reports whom it goes to and they are exactly the people the rule is for. Anything else, or no report, and the draft waits for your Send.
 - `reply_context` says who wrote last and when (`wroteLast`). When it was you, your assistant writes nothing, unless it is a follow-up or you asked.
 - Your assistant now judges for itself whether a mail reads as sent by a system, whatever address it comes from.
 

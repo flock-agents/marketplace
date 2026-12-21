@@ -9,7 +9,7 @@ import type { Database } from "bun:sqlite";
 import type { PlatformContext } from "@flock/app-sdk";
 import { rfc5322Actor } from "../journal";
 import { isOwnAddress, isOwnMessage, type OwnAddresses } from "../lib/own-message";
-import { ownAddressesOn } from "../own-addresses";
+import { ownAddresses } from "../own-addresses";
 import { PREVIEW_SEPARATOR, THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { getStore } from "../store";
 import type { DraftRecord } from "./records";
@@ -132,7 +132,7 @@ function recipientsShown(draft: DraftRecord, m: AnsweredMessage | null, own: Own
  *  that failed is logged, not a failed draft. */
 export async function publishDraftCard(platform: PlatformContext, draft: DraftRecord, opts: { republished?: boolean } = {}): Promise<boolean> {
   try {
-    const own = await ownAddressesOn(platform, draft.accountId, draft.threadId);
+    const own = await ownAddresses(platform);
     const m = answeredMessage(getStore(), draft.accountId, draft.threadId, own);
     const goesTo = recipientsShown(draft, m, own);
     const blocks: Record<string, unknown>[] = [];

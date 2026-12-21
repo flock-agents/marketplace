@@ -13,7 +13,7 @@ import { MEMORY_FACTS, senderOf, threadFromRead, topicTerms, wroteLastOf, type C
 import type { DraftRefusal } from "./drafts/rules";
 import { getDraftForThread } from "./drafts/records";
 import type { OpCtx } from "./ops";
-import { ownAddressesOn } from "./own-addresses";
+import { ownAddresses } from "./own-addresses";
 import { readThreadInTurn, resolveDeskThread } from "./desk-thread";
 import { voiceStateFor as crawlVoiceState, type VoiceState } from "./voice/crawl";
 import { followUpAddressingOf, newestMessageKey, noteThreadRead, replyAddressingOf } from "./drafts/addressing";
@@ -64,14 +64,9 @@ function storedThread(accountId: string, threadId: string): ContextThread | null
 
 export { REPLY_CONTEXT_CONSUMER } from "./desk-thread";
 
-/** Gmail's own read of a thread (getThread under the mailbox's read turn), as it answered; null when it could not be read.
- *  A turn that is refused (busy, paused, not this person's) or a failed read answers null, and the caller uses the stored
- *  text: the agent's call never waits behind the mailbox. */
-export async function liveThreadRead(platform: PlatformContext, accountId: string, threadId: string): Promise<unknown | null> {
-  const live = await liveThread(platform, accountId, threadId);
-  return live ? live.read : null;
-}
-
+/** Gmail's own read of a thread (getThread under the mailbox's read turn); null when it could not be read. A turn that is
+ *  refused (busy, paused, not this person's) or a failed read answers null, and the caller uses the stored text: the agent's
+ *  call never waits behind the mailbox. */
 async function liveThread(platform: PlatformContext, accountId: string, threadId: string): Promise<{ thread: ContextThread; read: unknown } | null> {
   const got = await readThreadInTurn(platform, accountId, threadId);
   return got.status === "found" ? fromRead(got.read) : null;
@@ -114,7 +109,7 @@ export async function replyContext(
 
   const got = await readThread(ctx, accountId, threadId, where.read);
   const thread = got.thread ?? { subject: "", messages: [] };
-  const own = await ownAddressesOn(ctx.platform, accountId, threadId);
+  const own = await ownAddresses(ctx.platform);
   const sender = senderOf(thread.messages, own);
   // Who a reply written from this read reaches (drafts/addressing.ts): only Gmail's own read can say; a journal read
   // cannot, and replaces an earlier read that could.

@@ -171,12 +171,11 @@ describe("reply_context", () => {
     expect((await call("reply_context", { threadId: T1 })).json.wroteLast).toBeNull();
   });
 
-  test("wroteLast: an alias Gmail marks me on the thread's listed row is the person; the same address with no mark is not", async () => {
-    gmailThread.messages.push({ from: "Desk <hello@acme.com>", to: ["asha@acme.com"], cc: [], date: "Mon, 23 Nov 2026, 10:15", body: "Yes, see you then." });
+  test("wroteLast: someone who calls themselves \"me\" is someone else", async () => {
+    gmailThread.messages.push({ from: "me <asha@acme.com>", to: ["me@acme.com"], cc: [], date: "Mon, 23 Nov 2026, 10:15", body: "And Wednesday?" });
+    appendEvents(db, A1, [normalizeInboxRow({ id: T1, from: "me <asha@acme.com>", subject: "Tuesday?", snippet: "And Wednesday?", dateFull: "Mon, Nov 23, 2026, 10:15 AM",
+      chips: [{ name: "me", email: "asha@acme.com" }] }, A1, new Date(Date.UTC(2026, 10, 23, 10, 15)))]);
     expect((await call("reply_context", { threadId: T1 })).json.wroteLast.who).toBe("someone else");
-    appendEvents(db, A1, [normalizeInboxRow({ id: T1, from: "me <hello@acme.com>", subject: "Tuesday?", snippet: "Yes, see you then.", dateFull: "Mon, Nov 23, 2026, 10:15 AM",
-      chips: [{ name: "Asha Rao", email: "asha@acme.com" }, { name: "me", email: "hello@acme.com" }] }, A1, new Date(Date.UTC(2026, 10, 23, 10, 15)))]);
-    expect((await call("reply_context", { threadId: T1 })).json.wroteLast.who).toBe("the person");
   });
 
   test("an open draft shows as existingDraft; a sent one does not", async () => {
@@ -307,8 +306,8 @@ describe("an older thread the journal does not hold (the person's own ask)", () 
   // own createReplyDraft, the rest one getThread after the write. Every Gmail call the pair makes, pinned: reply_context
   // reads the thread once; create_draft does not read it again before writing (the journal now holds it, nothing is in
   // doubt, no open draft to check) and writes once. Who the reply reaches (Ruling P3-R5) is then proved by the write's own
-  // read of the reply it composed (gmail 1.6.8+), so no getThread follows; an older skill that returns no such read gets
-  // the one getThread after the write, as before. No getDraft, no findDraftForThread.
+  // read of the reply it composed (gmail 1.6.8+), so no getThread follows; without that read no rule may send it.
+  // No getDraft, no findDraftForThread.
   const verifiedOld = () => ({ ...oldThread, messages: oldThread.messages.map((m) => ({ ...m, replyTo: [], replyToKnown: true })) });
 
   test("reply_context then create_draft: getThread, then createReplyDraft alone (its own read says who the reply reaches)", async () => {
@@ -328,15 +327,15 @@ describe("an older thread the journal does not hold (the person's own ask)", () 
     _resetAddressingForTesting();
   });
 
-  test("an older skill (no read of its own): getThread, createReplyDraft, then one getThread confirming who it reaches", async () => {
+  test("Gmail did not report whom the reply goes to: the draft is written, and carries no set a rule could send to", async () => {
     _resetAddressingForTesting();
     gmailByThread = new Map([[`${A1}|${OLD}`, verifiedOld()]]);
     expect((await call("reply_context", { threadId: OLD })).status).toBe(200);
     calls.length = 0;
     const made = await call("create_draft", { threadId: OLD, body: "Hi Ravi, the invoice is attached here today." });
     expect(made.json.id).toBeTruthy();
-    expect(calls.map((c) => c.functionName)).toEqual(["createReplyDraft", "getThread"]);
-    expect(published[published.length - 1]?.context?.replyAllRecipients).toEqual(["contact.gshivashankar@gmail.com"]);
+    expect(calls.map((c) => c.functionName)).toEqual(["createReplyDraft"]);
+    expect(published[published.length - 1]?.context?.replyAllRecipients).toBeUndefined();
     _resetAddressingForTesting();
   });
 

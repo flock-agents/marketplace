@@ -32,7 +32,7 @@ import { extractEmailAddress } from "../lib/email-address";
 import { isAutomatedSender } from "../lib/automated-sender";
 import { decide as decideSignificance } from "../lib/significance-gate";
 import { isOwnMessage, isSentRow, ownAddressSet, type OwnAddresses } from "../lib/own-message";
-import { ownAddresses, withThreadAliases } from "../own-addresses";
+import { ownAddresses } from "../own-addresses";
 import { THREAD_BODY_SEPARATOR as SEPARATOR, MAX_BODY_CHARS, PREVIEW_SEPARATOR } from "../lib/thread-format";
 import { parseGmailDateTime } from "../lib/gmail-date";
 import { messageFingerprint } from "../lib/message-fingerprint";
@@ -848,7 +848,6 @@ async function gatherUnderTurn(
       thread = parsed(one.data);
     }
 
-    const ownHere = withThreadAliases(own, accountId, block.key);
     // The person may have answered it in Gmail itself: the thread's open items close (replied-in-gmail.ts). Never throws.
     await closeIfRepliedInGmail(ctx.platform, accountId, block.key, thread, { own });
 
@@ -893,8 +892,8 @@ async function gatherUnderTurn(
       ...(lookbackThreads.has(block.key) ? { lookback: true as const } : {}),
       ...(rereading.has(block.key) ? { reread: true as const } : {}),
       // An old booking the lookback found is read for memory and the calendar, never offered for a reply.
-      draftEligible: !isOwnMessage({ from: actorEmail(newestRow), raw: newestRow.raw }, ownHere) && !(lookbackThreads.has(block.key) && newestRow.ts < openCutoff) && !rereading.has(block.key)
-        && draftEligible(thread, mailbox, ownHere, Boolean(unsubscribeLink), !!ownDraft.get(accountId, block.key)),
+      draftEligible: !isOwnMessage({ from: actorEmail(newestRow), raw: newestRow.raw }, own) && !(lookbackThreads.has(block.key) && newestRow.ts < openCutoff) && !rereading.has(block.key)
+        && draftEligible(thread, mailbox, own, Boolean(unsubscribeLink), !!ownDraft.get(accountId, block.key)),
     });
   }
   return out;

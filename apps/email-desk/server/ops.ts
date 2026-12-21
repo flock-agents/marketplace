@@ -20,12 +20,12 @@ import {
 import { deleteDraft, draftStatus, getDraft, lockDraft, openDraftForThread, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
 import { answeredMessage, publishDraftCard, withdrawDraftCard } from "./drafts/card";
 import { sendDraft } from "./drafts/send";
-import { addressingForDraft, composedReplyOf, confirmedAddressing, confirmedByWrite, type DraftAddressing, type ReplyAddressing } from "./drafts/addressing";
+import { addressingForDraft, composedReplyOf, confirmedByWrite } from "./drafts/addressing";
 import { releaseThreadHold, settleUnconfirmedSend, threadSendInDoubt } from "./drafts/send-check";
 import { tryAfterText, voiceStateFor, voiceLearningUntil } from "./voice/crawl";
 import { processTimezone } from "./lib/local-day";
 import { resolveDeskThread } from "./desk-thread";
-import { ownAddressesOn } from "./own-addresses";
+import { ownAddresses } from "./own-addresses";
 import { followUpAwaitingDraft, markFollowUpDrafted } from "./routines/follow-up-store";
 
 export interface OpCtx {
@@ -184,7 +184,8 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
     await withdrawDraftCard(ctx.platform, open.id);
   }
 
-  const answered = answeredMessage(db, accountId, threadId, await ownAddressesOn(ctx.platform, accountId, threadId));
+  const own = await ownAddresses(ctx.platform);
+  const answered = answeredMessage(db, accountId, threadId, own);
   // Gmail's own Reply all sets who the reply reaches; the skill still asks for a `to` and a subject.
   const params: Record<string, unknown> = { threadId, to: answered?.address || answered?.from || "", body };
   if (answered?.subject) params.subject = answered.subject;
@@ -197,19 +198,14 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
   if (!ids) return gmailRefusal("save the draft", written.ok ? str(written.data?.reason) || "the draft did not show up in Gmail" : written.reason);
 
   const saved = written.ok ? str(written.data?.bodyAsSaved) : "";
-  // Who the reply reaches: the thread's fresh live read, when Gmail opened the reply that reaches them, and only when Gmail's
-  // read taken now, after the draft was written, shows the same newest message: a message that came in since the read
-  // would have been the one Reply all answered (Ruling P3-R5, drafts/addressing.ts).
+  // Who a rule may send this to: the people the thread's fresh live read names, and only when Gmail's own recipients on the
+  // reply it composed are exactly them (drafts/addressing.ts). Else none, and the draft waits for the person's Send.
   // An "always follow up" rule's draft (owner decision 2026-11-23): made in a routine run on a thread the follow-up routine
   // woke the agent for. It answers the person's own message, so it reaches that message's To and Cc.
   const automated = typeof ctx.routineId === "string" && ctx.routineId.length > 0;
   const followUp = automated && followUpAwaitingDraft(accountId, threadId);
   const candidate = written.ok ? addressingForDraft(accountId, threadId, written.data?.replyMode, followUp) : null;
-  // The write's own read of the reply it composed (gmail 1.6.8+) proves the set without reading the thread again; when it
-  // cannot (an older skill, a half it could not read, anything that differs), the thread is read after the write as before.
-  const replyAll = candidate
-    ? confirmedByWrite(candidate, written.ok ? written.data : null) ?? await confirmAfterWrite(ctx.platform, accountId, threadId, candidate, followUp)
-    : null;
+  const replyAll = candidate && written.ok ? confirmedByWrite(candidate, written.data, own) : null;
   const draft = recordDraft(db, {
     accountId, threadId, draftId: ids.draftId, draftMessageId: ids.draftMessageId,
     bodyWritten: saved || body, answeredMessageRef: answered?.eventId ?? "", why, replyAll,
@@ -221,17 +217,6 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
   if (followUp) markFollowUpDrafted(accountId, threadId, draft.id);
   await publishDraftCard(ctx.platform, draft);
   return { id: draft.id };
-}
-
-/** The draft's set, confirmed by a read of the thread after the draft was written; null on any doubt (never fails the draft). */
-async function confirmAfterWrite(
-  platform: PlatformContext, accountId: string, threadId: string, candidate: DraftAddressing, followUp = false,
-): Promise<ReplyAddressing | null> {
-  try {
-    const { liveThreadRead } = await import("./reply-context");
-    const reread = await liveThreadRead(platform, accountId, threadId);
-    return confirmedAddressing(candidate, reread, await ownAddressesOn(platform, accountId, threadId), followUp);
-  } catch { return null; }
 }
 
 /** update_draft: the person's edit (with a press token) or the agent's change (never over the person's). */

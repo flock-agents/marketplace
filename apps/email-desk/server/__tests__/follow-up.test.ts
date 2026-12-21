@@ -250,14 +250,32 @@ describe("runFollowUpForAccount", () => {
     expect(getFollowUp(ACCT, THREAD)).toMatchObject({ status: "offered", ownerMsgKey: ownerMsgKey({ date: OLD }), recipientName: "Priya", offeredAt: NOW });
   });
 
-  test("the person's own other mailbox is the person: its answer is theirs to follow up, and it is never who is followed up with", async () => {
+  test("the person's own other mailbox is never who is followed up with", async () => {
     const HOME = "me@home.com";
     const w = world({ otherMailboxes: [HOME], threads: {
-      [THREAD]: th(me(OLDER), msg(`Me <${HOME}>`, OLD, { to: [OWNER, "Priya Shah <priya@acme.com>"], cc: [] })),
+      [THREAD]: th(me(OLD, { to: [HOME, "Priya Shah <priya@acme.com>"], cc: [] })),
       "t-self": th(me(OLD, { to: [HOME], cc: [] })),
     }, rows: [{ id: THREAD, dateFull: OLD }, { id: "t-self", dateFull: OLD }] });
     await run(w);
     expect(w.published.map((p) => [p.sourceRef, p.title])).toEqual([[`follow-up:${THREAD}`, "Follow up with Priya"]]);
+  });
+
+  test("a thread held in two of the person's mailboxes raises one follow-up, from the mailbox that wrote last; the other's comes down", async () => {
+    const HOME = "me@home.com";
+    // The shared mail went out from the work mailbox first: its follow-up is up.
+    const first = world({ otherMailboxes: [HOME], threads: { [THREAD]: th(me(OLDER)) }, rows: [{ id: THREAD, dateFull: OLDER }] });
+    await run(first);
+    expect(first.published).toHaveLength(1);
+    // Then the person wrote again from home, their work mailbox on Cc. Each mailbox holds the thread under its own id.
+    const LATER = "Wed, 30 Sept 2026, 18:00", now = () => Date.parse("2026-10-07T12:00:00+05:30");
+    const shared = th(me(OLDER), msg(`Me <${HOME}>`, LATER, { to: ["Priya Shah <priya@acme.com>"], cc: [OWNER] }));
+    const work = world({ otherMailboxes: [HOME], now, threads: { [THREAD]: shared }, rows: [{ id: THREAD, dateFull: LATER }] });
+    const home = world({ otherMailboxes: [HOME], now, threads: { "t-home": shared }, rows: [{ id: "t-home", dateFull: LATER }] });
+    await run(work);
+    await runFollowUpForAccount(home.ctx, "other-0", HOME, CFG, home.deps);
+    expect(work.withdrawn).toEqual([`follow-up:${THREAD}`]);
+    expect(work.published).toEqual([]);
+    expect(home.published.map((p) => [p.sourceRef, p.context.accountId, p.title])).toEqual([["follow-up:t-home", "other-0", "Follow up with Priya"]]);
   });
 
   test("a second run raises nothing more for the same thread (idempotent across runs)", async () => {

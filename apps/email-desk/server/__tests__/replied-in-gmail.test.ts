@@ -129,12 +129,12 @@ describe("the person replied in Gmail", () => {
     expect(getDraft(db, draft.id)!.sentBy).toBe("replied-in-gmail");
   });
 
-  test("a reply from an alias Gmail marks me on the thread's listed row counts as the person's", async () => {
+  test("a mail from someone who calls themselves \"me\" is not the person's: nothing closes", async () => {
     const draft = seedDraft();
     appendEvents(db, ACCT, [normalizeInboxRow({ id: THREAD, from: "me <desk@example.com>", subject: "MSA", chips: [{ name: "me", email: "desk@example.com" }] }, ACCT)]);
     const out = await closeIfRepliedInGmail(platform().p, ACCT, THREAD, read(priya(PRIYA_AT), me(MY_REPLY_AT, "desk@example.com")));
-    expect(out.draftClosed).toBe(true);
-    expect(getDraft(db, draft.id)!.sentBy).toBe("replied-in-gmail");
+    expect(out.draftClosed).toBe(false);
+    expect(getDraft(db, draft.id)!.sentAt).toBeNull();
   });
 
   test("a second read of the same thread does not call Flock again", async () => {

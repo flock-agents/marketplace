@@ -11,9 +11,9 @@
 // closed). The set is kept on the draft's row, so every publish of its card carries the same.
 //
 // Gmail's Reply all answers whatever message is newest when the draft is composed, which may be newer than the read the
-// set came from. So the set is bound to the read's newest message (newestMessageKey), and create_draft reads the thread
-// again once the draft is written (confirmedAddressing): only when that read's newest message is the same one, reaching
-// the same people, does the draft keep the set. A message that came in between, or a read that fails, gives none.
+// set came from, and a plain Reply reaches the sender alone. So a rule gets the set only when createReplyDraft reports whom
+// the reply it composed really goes to, and they are exactly the set (confirmedByWrite). Not reported, or anyone more or
+// fewer: no set, and the draft waits for the person's Send.
 import { extractEmailAddress } from "../lib/email-address";
 import { isOwnAddress, isOwnMessage, type OwnAddresses } from "../lib/own-message";
 
@@ -113,7 +113,7 @@ export function noteThreadRead(
 }
 
 /** Who the draft just written on the thread may reach: the thread's last live read, while fresh, when Gmail opened the reply
- *  that reaches them (`replyMode` from createReplyDraft). Null otherwise. Still to be confirmed (confirmedAddressing).
+ *  that reaches them (`replyMode` from createReplyDraft). Null otherwise. Still to be confirmed (confirmedByWrite).
  *  `followUp`: the draft is an "always" rule's follow-up, so the set is the person's own newest message's (and only it). */
 export function addressingForDraft(accountId: string, threadId: string, replyMode: unknown, followUp = false): DraftAddressing | null {
   const read = reads.get(keyOf(accountId, threadId));
@@ -124,26 +124,15 @@ export function addressingForDraft(accountId: string, threadId: string, replyMod
   return fits ? { addressing: set, newestKey: read.newestKey } : null;
 }
 
-/** The set, when Gmail's read of the thread taken after the draft was written (`reread`, null when it failed) shows the
- *  same newest message reaching the same people; else null. */
-export function confirmedAddressing(candidate: DraftAddressing, reread: unknown, own: OwnAddresses, followUp = false): ReplyAddressing | null {
-  if (!reread || newestMessageKey(reread) !== candidate.newestKey) return null;
-  const now = followUp ? followUpAddressingOf(reread, own) : replyAddressingOf(reread, own);
-  if (!now || now.to !== candidate.addressing.to || now.cc !== candidate.addressing.cc
-    || now.recipients.join(",") !== candidate.addressing.recipients.join(",")) return null;
-  return candidate.addressing;
-}
-
 const oneSpace = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
- * The set, confirmed by what createReplyDraft read from the reply it had just composed (gmail 1.6.8+, 2026-11-24): the
- * compose's own recipients (`reply`, what Gmail's Reply all put on it) and the thread's newest message (`newestMessage`,
- * the one Reply all answered). Holds only when that message is the read's newest (same sender, same time) and the compose
- * reaches exactly the set, no one more, no one less, no Bcc. Null is not "no set": it means the write cannot prove it, and
- * the caller reads the thread again as before (confirmedAddressing).
+ * The set, confirmed by what createReplyDraft read from the reply it had just composed (gmail 1.6.8+): the compose's own
+ * recipients (`reply`) and the thread's newest message (`newestMessage`, the one it answers). Holds only when that message is
+ * the read's newest (same sender, same time) and the compose reaches exactly the set, the person's own addresses aside (their
+ * other mailbox can be on the thread): no one more, no one less, no Bcc. Null otherwise.
  */
-export function confirmedByWrite(candidate: DraftAddressing, written: unknown): ReplyAddressing | null {
+export function confirmedByWrite(candidate: DraftAddressing, written: unknown, own: OwnAddresses): ReplyAddressing | null {
   const w = (written ?? {}) as { reply?: { to?: unknown; cc?: unknown; bcc?: unknown }; newestMessage?: { from?: unknown; date?: unknown } };
   const newest = w.newestMessage;
   const reply = w.reply;
@@ -158,7 +147,7 @@ export function confirmedByWrite(candidate: DraftAddressing, written: unknown): 
   for (const raw of (lists as unknown[][]).flat()) {
     const a = address(raw);
     if (!a) return null;
-    if (!reached.includes(a)) reached.push(a);
+    if (!isOwnAddress(a, own) && !reached.includes(a)) reached.push(a);
   }
   const want = candidate.addressing.recipients;
   if (reached.length !== want.length || !want.every((a) => reached.includes(a))) return null;

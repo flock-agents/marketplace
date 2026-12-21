@@ -8,15 +8,15 @@
 //   - no set when the draft is written long after the read, or with no read at all, or when Gmail did not open Reply all
 //     for a reply that reaches more than one person;
 //   - every publish of the draft's card (an update re-publishes it) carries the same set;
-//   - review fix 1: Gmail's Reply all answers the message newest when the draft is composed, so the set holds only when a
-//     read taken after the draft was written shows the same newest message reaching the same people. A message that came
-//     in between the read and the draft (another sender, the same sender again, someone added), or a failed re-read: no set.
+//   - no set unless Gmail reports whom the reply it composed really goes to, and they are exactly the set (the person's own
+//     addresses aside), answering the read's newest message. So a standing rule never sends a draft to anyone else.
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { createOpsRouter } from "@flock/app-sdk";
+import { extractEmailAddress } from "../lib/email-address";
 import { openStore, _setStoreForTesting } from "../store";
 import { appendEvents, normalizeInboxRow, setEventBody, GMAIL_SOURCE } from "../journal";
 import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
@@ -52,7 +52,7 @@ function platform(): any {
       exec: async (req: any) => {
         if (req.functionName === "getThread") { threadReads++; return gmailFails ? { ok: false, reason: "mailbox busy" } : { ok: true, data: gmailThread }; }
         if (req.functionName === "createReplyDraft") {
-          return { ok: true, data: { draftId: "gm-1", draftMessageId: "m-1", bodyAsSaved: String(req.params.body), ...(replyMode ? { replyMode } : {}), ...(writeFacts ?? {}) } };
+          return { ok: true, data: { draftId: "gm-1", draftMessageId: "m-1", bodyAsSaved: String(req.params.body), ...(replyMode ? { replyMode } : {}), ...(writeFacts ?? composed()) } };
         }
         if (req.functionName === "getDraft") return { ok: true, data: { draftId: req.params.draftId, body: "Hi all, Tuesday works.", threadId: T1 } };
         if (req.functionName === "updateDraft") return { ok: true, data: { ok: true, draftId: req.params.draftId, bodyAsSaved: String(req.params.body) } };
@@ -61,6 +61,19 @@ function platform(): any {
     },
     memory: { search: async () => ({ ok: true, data: { facts: [] } }) },
     tasks: { publish: async (t: any) => { published.push(t); return { ok: true, data: {} }; }, withdraw: async () => ({ ok: true, data: undefined }) },
+  };
+}
+
+/** What Gmail reports of the reply it composed on the thread as it stands: Reply all reaches the newest message's sender, To and
+ *  Cc without the mailbox itself; plain Reply its sender alone. On the mailbox's own message both reach its To (and Cc). */
+function composed() {
+  const last = gmailThread.messages.at(-1);
+  const others = (list: string[]) => list.map((a) => extractEmailAddress(a)).filter((a) => a !== ME);
+  const all = replyMode !== "reply";
+  const sender = others([last.from]);
+  return {
+    reply: { to: sender.length ? [...sender, ...(all ? others(last.to) : [])] : others(last.to), cc: all ? others(last.cc) : [], bcc: [] },
+    newestMessage: { id: "m-9", from: last.from, date: last.date },
   };
 }
 
@@ -117,6 +130,29 @@ describe("the person's other mailbox is the person", () => {
     await call("create_draft", { threadId: T1, body: "Hi all, Tuesday works." });
     expect(cardContext().replyAllRecipients).toEqual(STAMP);
   });
+  test("someone who calls themselves \"me\" stays in the card's set, so a rule without them never sends", async () => {
+    appendEvents(db, A1, [normalizeInboxRow({ id: T1, from: "me <sam@acme.com>", subject: "Tuesday?", snippet: "Hi", dateFull: "Mon, Nov 23, 2026, 9:01 AM",
+      chips: [{ name: "me", email: "sam@acme.com" }] }, A1, new Date(Date.UTC(2026, 10, 23, 9, 1)))]);
+    await call("reply_context", { threadId: T1 });
+    await call("create_draft", { threadId: T1, body: "Hi all, Tuesday works." });
+    expect(cardContext().replyAllRecipients).toEqual(STAMP);
+  });
+  test("a rule still sends to the others when it is on Cc: Gmail puts it on the reply, and it is the person", async () => {
+    gmailThread = threadWith({ cc: ["sam@acme.com", "ravi@acme.com", "me@home.com"] });
+    await call("reply_context", { threadId: T1 });
+    await call("create_draft", { threadId: T1, body: "Hi all, Tuesday works." });
+    expect(cardContext().replyAllRecipients).toEqual(STAMP);
+  });
+  test("it wrote last and Gmail opened a plain Reply, to it alone: the follow-up carries no set, so no rule sends it", async () => {
+    gmailThread = { threadId: T1, subject: "Re: Tuesday?", messages: [newest(),
+      { ...newest(), from: "Me <me@home.com>", to: ["Asha Rao <asha@acme.com>"], cc: [], date: "Tue, 17 Nov 2026, 10:00", body: "Tuesday at 4 then?" }] };
+    replyMode = "reply";
+    putFollowUp({ accountId: A1, threadId: T1, ownerMsgKey: "k", status: "drafting", checkedAt: now, offeredAt: now, recipientName: "Asha" });
+    await call("reply_context", { threadId: T1 });
+    await call("create_draft", { threadId: T1, body: "Hi Asha, just checking in on Tuesday." }, { "x-flock-routine-id": "routine-follow-up" });
+    expect(cardContext()).toMatchObject({ followUp: true, automated: true });
+    expect(cardContext().replyAllRecipients).toBeUndefined();
+  });
   test("a follow-up on a message sent from it reaches that message's To and Cc, the person left out", () => {
     const sent = { messages: [newest({ from: "Me <me@home.com>", to: ["me@acme.com", "Asha Rao <asha@acme.com>"], cc: ["sam@acme.com"], replyTo: ["me@home.com"] })] };
     expect(followUpAddressingOf(sent, BOTH)).toEqual({ to: "Asha Rao <asha@acme.com>", cc: "sam@acme.com", recipients: ["asha@acme.com", "sam@acme.com"] });
@@ -148,7 +184,7 @@ describe("the draft's card carries who the reply reaches", () => {
     await call("reply_context", { threadId: T1 });
     const made = await call("create_draft", { threadId: T1, body: "Hi all, Tuesday works." });
     expect(made.id).toBeTruthy();
-    expect(threadReads).toBe(2); // reply_context's read, then the one confirming the newest message after the write
+    expect(threadReads).toBe(1);
     expect(cardContext()).toMatchObject({ to: "Asha Rao <asha@acme.com>", cc: "sam@acme.com, ravi@acme.com", replyAllRecipients: STAMP });
     // An update re-publishes the card with the same people.
     published = [];
@@ -229,9 +265,9 @@ describe("the draft's card carries who the reply reaches", () => {
     unstamped();
   });
 
-  test("review fix 1: the read after the write fails: no set", async () => {
+  test("Gmail does not report whom the reply goes to: no set", async () => {
     await call("reply_context", { threadId: T1 });
-    gmailFails = true;
+    writeFacts = {};
     await call("create_draft", { threadId: T1, body: "Hi all, Tuesday works." });
     unstamped();
   });
@@ -329,12 +365,9 @@ describe("a follow-up draft the routine woke the agent for", () => {
   });
 });
 
-// 2026-11-24 (speed, owner-approved): createReplyDraft reads, from the compose it just wrote, who Gmail's Reply all put on
-// it (`reply`: bare To/Cc/Bcc) and the thread's newest message (`newestMessage`: sender and time). Expectations, written
-// before the code: the set holds without a second thread read only when that newest message is the read's newest (same
-// sender, same time) AND the compose reaches exactly the set; anything else (a half missing, another sender or time, one
-// person more or less, a Bcc) is no proof either way, and the read after the write decides exactly as before.
-describe("the write's own facts confirm the set without a second read", () => {
+// What createReplyDraft reads from the compose it just wrote (`reply`, `newestMessage`) is the only proof of whom a draft goes
+// to: any difference from the set, or a half it could not read, and the card carries no set, so no standing rule sends it.
+describe("only the write's own facts confirm the set", () => {
   const facts = (over: { reply?: unknown; newestMessage?: unknown } = {}) => ({
     reply: { to: ["asha@acme.com"], cc: ["sam@acme.com", "ravi@acme.com"], bcc: [] },
     newestMessage: { id: "m-9", from: "Asha Rao <asha@acme.com>", date: "Mon, 23 Nov 2026, 09:00" },
@@ -350,6 +383,8 @@ describe("the write's own facts confirm the set without a second read", () => {
   });
 
   for (const [why, over] of [
+    ["one person more on the compose", { reply: { to: ["asha@acme.com"], cc: ["sam@acme.com", "ravi@acme.com", "kim@acme.com"], bcc: [] } }],
+    ["someone else on the compose", { reply: { to: ["kim@acme.com"], cc: ["sam@acme.com", "ravi@acme.com"], bcc: [] } }],
     ["one person fewer on the compose", { reply: { to: ["asha@acme.com"], cc: ["sam@acme.com"], bcc: [] } }],
     ["a Bcc on the compose", { reply: { to: ["asha@acme.com"], cc: ["sam@acme.com", "ravi@acme.com"], bcc: ["x@acme.com"] } }],
     ["another newest message (time)", { newestMessage: { id: "", from: "Asha Rao <asha@acme.com>", date: "Mon, 23 Nov 2026, 09:05" } }],
@@ -357,29 +392,21 @@ describe("the write's own facts confirm the set without a second read", () => {
     ["no recipients read", { reply: undefined }],
     ["no newest message read", { newestMessage: undefined }],
   ] as const) {
-    test(`${why}: not proof; the read after the write decides, as before`, async () => {
+    test(`${why}: no set, so no rule sends it`, async () => {
       writeFacts = facts(over as any);
       await call("reply_context", { threadId: T1 });
       await call("create_draft", { threadId: T1, body: "Hi all, Tuesday works." });
-      expect(threadReads).toBe(2);
-      expect(cardContext()).toMatchObject({ replyAllRecipients: STAMP });
+      expect(threadReads).toBe(1);
+      expect(cardContext().replyAllRecipients).toBeUndefined();
     });
   }
 
-  test("facts that do not confirm never stamp on their own: the failed read after the write leaves no set", async () => {
-    writeFacts = facts({ reply: { to: ["asha@acme.com"], cc: [], bcc: [] } });
-    await call("reply_context", { threadId: T1 });
-    gmailFails = true;
-    await call("create_draft", { threadId: T1, body: "Hi all, Tuesday works." });
-    expect(cardContext().replyAllRecipients).toBeUndefined();
-  });
-
   test("confirmedByWrite: order and case of addresses do not matter; spacing in the time does not either", () => {
     const candidate = { addressing: replyAddressingOf(threadWith(), OWN)!, newestKey: newestMessageKey(threadWith())! };
-    expect(confirmedByWrite(candidate, facts({ reply: { to: ["ASHA@acme.com"], cc: ["ravi@acme.com", "sam@acme.com"], bcc: [] } }))).toEqual(candidate.addressing);
-    expect(confirmedByWrite(candidate, facts({ newestMessage: { from: "asha@acme.com", date: "Mon,\u202f23 Nov 2026,  09:00" } }))).toEqual(candidate.addressing);
-    expect(confirmedByWrite(candidate, null)).toBeNull();
-    expect(confirmedByWrite(candidate, facts({ reply: { to: "asha@acme.com", cc: [], bcc: [] } }))).toBeNull();
-    expect(confirmedByWrite(candidate, facts({ reply: { to: [], cc: ["asha@acme.com", "sam@acme.com", "ravi@acme.com"], bcc: [] } }))).toBeNull();
+    expect(confirmedByWrite(candidate, facts({ reply: { to: ["ASHA@acme.com"], cc: ["ravi@acme.com", "sam@acme.com"], bcc: [] } }), OWN)).toEqual(candidate.addressing);
+    expect(confirmedByWrite(candidate, facts({ newestMessage: { from: "asha@acme.com", date: "Mon,\u202f23 Nov 2026,  09:00" } }), OWN)).toEqual(candidate.addressing);
+    expect(confirmedByWrite(candidate, null, OWN)).toBeNull();
+    expect(confirmedByWrite(candidate, facts({ reply: { to: "asha@acme.com", cc: [], bcc: [] } }), OWN)).toBeNull();
+    expect(confirmedByWrite(candidate, facts({ reply: { to: [], cc: ["asha@acme.com", "sam@acme.com", "ravi@acme.com"], bcc: [] } }), OWN)).toBeNull();
   });
 });

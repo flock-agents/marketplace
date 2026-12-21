@@ -17,15 +17,14 @@ const ACCOUNT = "acct-1", THREAD = "thread-1", ME = "me@acme.com";
 const own = ownAddressSet([ME, "Me <me@home.com>"]);
 
 describe("isOwnMessage", () => {
-  test("a sent row, any of their addresses in any case, and the address Gmail labels me (an alias)", () => {
+  test("a sent row, and any of their addresses in any case", () => {
     expect(isOwnMessage({ from: "", raw: { folder: "sent" } }, own)).toBe(true);
     expect(isOwnMessage({ from: "Me <ME@acme.com>" }, own)).toBe(true);
     expect(isOwnMessage({ from: "me@home.com" }, own)).toBe(true);
-    expect(isOwnMessage({ from: "hello@acme.com", raw: { chips: [{ name: "me", email: "hello@acme.com" }] } }, own)).toBe(true);
   });
-  test("someone else, also with the person's name or a me chip of another message on the row; no sender", () => {
+  test("someone else, also with the person's name or called \"me\" on the row; no sender", () => {
     expect(isOwnMessage({ from: "Me <me@other.com>" }, own)).toBe(false);
-    expect(isOwnMessage({ from: "asha@acme.com", raw: { chips: [{ name: "me", email: ME }, { name: "Asha", email: "asha@acme.com" }] } }, own)).toBe(false);
+    expect(isOwnMessage({ from: "me <asha@acme.com>", raw: { chips: [{ name: "me", email: "asha@acme.com" }] } }, own)).toBe(false);
     expect(isOwnMessage({ from: "" }, own)).toBe(false);
   });
 });

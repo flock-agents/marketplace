@@ -40,7 +40,7 @@ import { extractEmailAddress } from "../lib/email-address";
 import { decideNudgeEligibility, nextFollowUpAction, ownerMsgKey, businessDaysSetting, type NudgeThread, type FollowUpStatus } from "../lib/follow-up-rules";
 import { followUpKindForTo } from "../lib/reply-context";
 import { isOwnAddress, isOwnMessage, ownAddressSet } from "../lib/own-message";
-import { ownAddresses, withThreadAliases } from "../own-addresses";
+import { ownAddresses } from "../own-addresses";
 import { addBusinessDays } from "../lib/business-days";
 import { parseGmailDate, parseGmailDateTime } from "../lib/gmail-date";
 import { processTimezone } from "../lib/local-day";
@@ -223,7 +223,8 @@ export async function runFollowUpForAccount(
   if (!me) { deps.log(`[email-desk] follow-up ${accountId}: no mailbox address, skipped`); return tally; }
   const now = deps.now();
   const tz = deps.tz();
-  const accountsOwn = ownAddressSet([me, ...(await ownAddresses(ctx.platform))]);
+  const own = ownAddressSet([me, ...(await ownAddresses(ctx.platform))]);
+  const otherMailboxes = ownAddressSet([...own].filter((a) => a !== me));
 
   // Today's room under the daily limit: TODOs already raised today (a second Run now) count.
   const today = localDateKey(now, tz);
@@ -305,8 +306,8 @@ export async function runFollowUpForAccount(
         prev = getFollowUp(accountId, row.id);
       }
       const last = thread?.messages?.[thread.messages.length - 1];
-      const own = withThreadAliases(accountsOwn, accountId, row.id);
-      const lastIsOwner = !!last && isOwnMessage(last, own);
+      // Sent from another of the person's mailboxes: that one's pass follows it up, so a thread both hold raises one TODO.
+      const lastIsOwner = !!last && isOwnMessage(last, own) && !isOwnAddress(last.from, otherMailboxes);
       const key = lastIsOwner ? ownerMsgKey(last!) : null;
       const action = nextFollowUpAction(prev, { lastIsOwner, ownerMsgKey: key });
       if (action === "settle_replied") {

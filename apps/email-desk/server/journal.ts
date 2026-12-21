@@ -10,7 +10,7 @@ import type { Database } from "bun:sqlite";
 import type { JournalEntry, StoredJournalEntry } from "./lib/journal-entry";
 import { parseGmailDate, parseGmailDateTime } from "./lib/gmail-date";
 import { isAddress } from "./lib/email-address";
-import { meChipAddress, SENT_FOLDER } from "./lib/own-message";
+import { SENT_FOLDER } from "./lib/own-message";
 
 /** The journal's source id for Gmail. Every built-in desk row and cursor carries it. */
 export const GMAIL_SOURCE = "gmail";
@@ -146,8 +146,12 @@ export function sentQuery(days: number): string {
 export function sentRowSender(item: Record<string, unknown>, ownAddress: string | null | undefined): string {
   const own = (ownAddress ?? "").trim();
   if (isAddress(own)) return `me <${own}>`;
-  const me = meChipAddress(item);
-  return me ? `me <${me}>` : "me";
+  const chips = Array.isArray(item.chips) ? (item.chips as Array<Record<string, unknown>>) : [];
+  const me = chips.find((c) => {
+    const label = String((c?.name as string) || (c?.text as string) || "").trim().toLowerCase();
+    return label === "me" && isAddress(String(c?.email ?? "").trim());
+  });
+  return me ? `me <${String(me.email).trim()}>` : "me";
 }
 
 export function normalizeSentRow(item: Record<string, unknown>, accountId: string, ownAddress: string | null, now = new Date()): JournalEntry | null {
