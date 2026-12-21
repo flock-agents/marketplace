@@ -1,6 +1,6 @@
 {
   "name": "Slack Desk",
-  "version": "1.5.2",
+  "version": "1.5.3-beta.1",
   "customizable": false,
   "usage": "app",
   "slug": "slack-desk",
@@ -113,14 +113,14 @@
     {
       "id": "morning-digest",
       "name": "Morning digest",
-      "description": "Weekday mornings at 9, the agent reads what Slack Desk holds and gives you a prioritized summary of your Slack TODOs and mentions. One AI run each weekday; nothing is ever posted.",
+      "description": "Weekday mornings at 9, the agent reads what Slack Desk holds and tells you which Slack TODOs and mentions need you, the most pressing first, or nothing when nothing does. One AI run each weekday; nothing is ever posted.",
       "trigger": {
         "type": "schedule",
         "cron": "0 9 * * 1-5"
       },
       "executionMode": "llm",
       "_executionComment": "llm, not app-relay: there is nothing for the app's code to gather or gate, and an app-relay routine would reach this app's tick, which harvests for every routine it is handed.",
-      "prompt": "Morning Slack digest. Read what Slack Desk holds from the last 16 hours: the Slack TODOs it surfaced and the conversations it remembered that mention the owner. Give the owner a prioritized summary of their Slack TODOs and mentions, what needs them first at the top. If there is nothing, say so in one line."
+      "prompt": "Morning Slack digest. Read what Slack Desk holds from the last 16 hours: the Slack TODOs it surfaced and the conversations it remembered that mention the owner. This is for the owner, so they start the day knowing what on Slack needs them, the most pressing first. Whether to tell them, what and how is yours to decide; names, dates, times and links stay exactly as given. Nothing worth telling: reply exactly NOTHING_NEW."
     }
   ],
   "buildCommand": "bun run app:build",
