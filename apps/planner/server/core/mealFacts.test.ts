@@ -27,6 +27,11 @@ describe("a meal's facts", () => {
     const [f] = mealFacts([meal("Dinner", [{ who: "asha", dishes: ["Dal"], note: "less salt" }, { who: "noor", dishes: ["Dal", "Egg curry"], note: "two eggs" }])], TREE, SLOTS);
     expect(f.notes).toEqual(["two eggs for Noor"]);
   });
+  it("a meal only one person eats says who it is for; one most eat does not list them", () => {
+    const [solo, most] = mealFacts([meal("Lunch", [{ who: "noor", dishes: ["Curd rice"] }]), meal("Dinner", [{ who: "asha", dishes: ["Dal"] }, { who: "ravi", dishes: ["Dal"] }])], TREE, SLOTS);
+    expect([solo.for, solo.dishes]).toEqual(["Noor", "Curd rice"]);
+    expect(most.for).toBeUndefined();
+  });
   it("a meal for some says for whom, one with no dishes yet says so, one not cooked has its reason", () => {
     const facts = mealFacts([meal("Noor's box", [{ who: "noor", dishes: ["Rice"] }]), meal("Lunch", []), { ...meal("Dinner", []), status: "eat_out" }], TREE, SLOTS);
     expect(facts.map((f) => [f.meal, f.for, f.dishes])).toEqual([["Noor's box", "Noor", "Rice"], ["Lunch", undefined, "no dishes yet"], ["Dinner", undefined, "eating out"]]);

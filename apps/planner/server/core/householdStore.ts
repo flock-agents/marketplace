@@ -42,6 +42,9 @@ export type SetupState = {
    *  with no answer read for it (a failed read too), `since` when it was last put to them and not replied to yet (routes.ts
    *  statusNow sets it; cycle.ts countAsks counts a reply after it and clears it). */
   asks?: Record<string, { n: number; since?: string }>;
+  /** The planner's own questions given with a morning message (questions.ts), by id: the mornings each was given (setup.ts MAX_ASKS
+   *  at most), and when it last was. Given is not asked. */
+  given?: Record<string, { days: string[]; at: string }>;
   /** The setup's first plan: its days, `sentAt`, when it went (ISO; cycle.ts markFirst), and `sent`, the household day it
    *  went (the 9 am grocery question goes on a later morning: setup.ts groceryMorningDue); `changed`, when a change they asked for was first applied to it (cycle.ts: the
    *  grocery question goes with that reply). */

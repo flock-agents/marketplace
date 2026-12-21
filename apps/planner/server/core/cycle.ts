@@ -10,14 +10,14 @@ import type { ContentsBook } from "./contents";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, holdBack, keepLine, keptFacts, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
-import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
+import { ASSISTANT, type ChatLine, type HouseholdStore, type SetupState, type Stored } from "./householdStore";
 import { changeScope, dishKey, plainDislike, planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
 import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ID } from "../setupQuestions";
 import { FIRST_PLAN_LEAD_HOURS, firstPlanOpen, MAX_ASKS, firstPlanUnanswered, isOwnQuestionId, setupTold, ownQuestionId, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS } from "./setup";
-import { answerOffers, noteSpeakers } from "./grocery";
+import { answerOffers, flockTime, noteSpeakers } from "./grocery";
 import { readStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, linkLast, mealFacts, mealText, messageText, namedTree, ownerName, rangeTitle, type MealFact } from "./render";
 import { replyStep } from "./reply";
@@ -204,6 +204,9 @@ export type CycleDeps = {
   removeOption?: (key: string, meal: string, by: string) => boolean;
   /** The setup questions still open, for the read to close. */
   openQuestions: (s: Stored) => OpenSetupQuestion[];
+  /** The planner's own questions after the setup (questions.ts): is this id one, and the setup with those the read says were
+   *  answered closed (`at`: when they replied). */
+  ownQuestions: { is(id: string): boolean; answered(s: Stored, ids: readonly string[], at: string, by: string): SetupState };
   /** The setup questions are not done yet (setup.ts interviewOpen): a plan asked for now is a quick answer that offers to go on
    *  with them, never the first plan. */
   interviewOpen?: (s: Stored) => Promise<boolean>;
@@ -712,7 +715,7 @@ export function cycle(d: CycleDeps) {
 
   async function message(lines: ChatLine[], opts: { by: string }): Promise<MessageResult> {
     const trace: string[] = [];
-    const stored = d.households.load();
+    let stored = d.households.load();
     // A line already read, by its id or its very words, is never read again (a repeated call changes nothing).
     const seen = new Set(stored.setup.read);
     const fresh = lines.filter((l, n) => !(l.id && seen.has(l.id)) && !seen.has(textKey(l)) && lines.findIndex((x) => textKey(x) === textKey(l)) === n);
@@ -755,17 +758,25 @@ export function cycle(d: CycleDeps) {
     const hadPlan = ahead.length > 0;
     trace.push("read");
     // A speaker Flock names with their relation takes the node known only by that relation ("husband"), never a new one.
-    const known = nameSpeakers(stored.household, fresh, ASSISTANT);
+    let known = nameSpeakers(stored.household, fresh, ASSISTANT);
     if (known !== stored.household) d.log(`speakers named: ${known.tree.filter((n, i) => n.name !== stored.household.tree[i]?.name).map((n) => `${n.id} = ${n.name}`).join(", ")}`);
     const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored) });
+    // The read takes a while, and short writes (a question marked as asked, refill reminders, a status read's marks) never wait for
+    // it: what they saved meanwhile is loaded now, and only what the read changes goes on top.
+    const put = stored.setup;
+    stored = d.households.load();
+    known = nameSpeakers(stored.household, fresh, ASSISTANT);
     // Their reply counts the asks put to them before it (countAsks), read or not: a failed read never lets a question be asked
-    // a third time.
-    const askCount = countAsks(stored.setup, fresh);
+    // a third time. One put to them while the read ran is not what they replied to: it stays as it is.
+    const late = (stored.setup.handedOut ?? []).filter((id) => !(put.handedOut ?? []).includes(id));
+    const lateAsks = Object.fromEntries(Object.entries(stored.setup.asks ?? {}).filter(([id, a]) => a.since !== put.asks?.[id]?.since));
+    const repliedTo: SetupState = { ...stored.setup, handedOut: (stored.setup.handedOut ?? []).filter((id) => !late.includes(id)),
+      asks: Object.fromEntries(Object.entries(stored.setup.asks ?? {}).filter(([id]) => !(id in lateAsks))) };
+    const counted = countAsks(repliedTo, fresh), askCount = { ...counted, asks: { ...lateAsks, ...counted.asks } };
     if (!read.ok) {
       d.log(`read failed: ${read.code} ${read.message}`);
       if (Object.keys(stored.setup.asks ?? {}).length) {
-        const cur = d.households.load();
-        d.households.save({ ...cur, setup: capAsks({ ...cur.setup, asks: askCount.asks }, askCount.capped, new Date().toISOString()) }, opts.by);
+        d.households.save({ ...stored, setup: capAsks({ ...stored.setup, asks: askCount.asks }, askCount.capped, new Date().toISOString()) }, opts.by);
       }
       return { ok: false, notRead: true, trace };
     }
@@ -924,7 +935,7 @@ export function cycle(d: CycleDeps) {
     // A handed-out question closes only on a reply that answers it (answersAsk): lines about something else leave it open.
     const answering = answersAsk(r);
     if (!answering && (stored.setup.handedOut ?? []).length) d.log(`not an answer: ${stored.setup.handedOut!.join(", ")} stay open`);
-    const handed = closeHandedOut(stored.setup, fresh, answering);
+    const closing = closeHandedOut(repliedTo, fresh, answering), handed = { ...closing, open: [...closing.open, ...late] };
     const offer = offerAnswer(stored.setup, fresh, r);
     // Feedback on the first plan is only what is about the plan (owner, 8 Dec: a snack question for the movies counted, and
     // the grocery question never went): a change to a planned meal, a yes to the plan, a question about it, how a dish went.
@@ -942,13 +953,13 @@ export function cycle(d: CycleDeps) {
         // "Anything special?" is closed only by a reply after it was asked, never by a read that thinks
         // the lines covered it: the first plan never goes before it is asked.
         // A meal skipped now ("leave breakfast") is no longer answered, so the skip holds (skippedMealsOf).
-        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...(r.setupRestart ? [] : handed.closed.filter((id) => !isOwnQuestionId(id)))])]
+        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID && !d.ownQuestions.is(id)), ...(r.setupRestart ? [] : handed.closed.filter((id) => !isOwnQuestionId(id)))])]
           .filter((id) => !(id in MEAL_QUESTIONS && r.skipped.includes(id) && !r.answered.includes(id))),
         handedOut: handed.open,
         handedAt: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAt?.[id] ? [[id, stored.setup.handedAt[id]]] : []))),
         handedAsk: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAsk?.[id] ? [[id, stored.setup.handedAsk[id]]] : []))),
         // A skip stands until the same question is answered (a skipped meal they now ask to have planned).
-        skipped: [...new Set([...stored.setup.skipped, ...r.skipped.filter((id) => id !== SPECIAL_ID)])].filter((id) => !r.answered.includes(id) || r.skipped.includes(id)),
+        skipped: [...new Set([...stored.setup.skipped, ...r.skipped.filter((id) => id !== SPECIAL_ID && !d.ownQuestions.is(id))])].filter((id) => !r.answered.includes(id) || r.skipped.includes(id)),
         // A skipped question is never asked again in part either.
         recall: { ...stored.setup.recall, ...Object.fromEntries(r.partly.filter((p) => !r.answered.includes(p.id) && !r.skipped.includes(p.id) && !stored.setup.skipped.includes(p.id)).map((p) => [p.id, p.ask])) },
         // Before the first plan a question of the planner's stays open until a family reply after it was sent closes it
@@ -973,6 +984,9 @@ export function cycle(d: CycleDeps) {
     next.setup.answered = next.setup.answered.filter((id) => id !== REVIEW_ID);
     // A question asked MAX_ASKS times that this read did not answer is closed, and the flow moves on (setup.ts MAX_ASKS).
     next.setup = capAsks({ ...next.setup, asks: askCount.asks }, askCount.capped, now);
+    // The planner's own questions their lines answer, by the read: closed whether or not the agent said it asked them.
+    const repliedAt = Math.max(...theirs.map((l) => flockTime(l) ?? Date.parse(now)));
+    next.setup = d.ownQuestions.answered(next, [...r.answered, ...r.skipped].filter(d.ownQuestions.is), new Date(repliedAt).toISOString(), opts.by);
     // They asked to do the setup again: reopened here, after the above, so a closed offer or handed-out question never undoes it.
     if (r.setupRestart) next.setup = restartSetup(next.setup, now);
     d.households.save(next, opts.by);

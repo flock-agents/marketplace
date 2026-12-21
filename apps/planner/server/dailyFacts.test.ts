@@ -50,7 +50,7 @@ describe("what the agent is told about them", () => {
     const { facts } = await k.op("get_reminder", { which: "morning", date: TUE });
     expect(facts.prep[0]).toMatchObject({ date: TUE, day: "Tuesday", meal: "Lunch", evening: "2026-11-23" });
     expect(facts.cart[0]).toMatchObject({ for_date: TUE, items: [{ item: "Curd", for_meal: { date: TUE, day: "Tuesday", meal: "Dinner" } }] });
-    expect(JSON.stringify([facts, WEEK_NOT_PLANNED, k.rows("order_lines").map((l) => l.for_note)])).not.toMatch(/\b(today|tonight|tomorrow|next week)\b/i);
+    expect(JSON.stringify([facts, WEEK_NOT_PLANNED("2026-11-30"), k.rows("order_lines").map((l) => l.for_note)])).not.toMatch(/\b(today|tonight|tomorrow|next week)\b/i);
     expect(dailySay("morning")).toContain("Go by the dates given");
     for (const p of [dailySay("morning"), dailySay("prep")]) expect(p.replace("not by today or tomorrow", "")).not.toMatch(/\b(today|tonight|tomorrow)\b/i);
   });

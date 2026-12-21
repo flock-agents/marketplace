@@ -1138,7 +1138,7 @@
       },
       {
         "name": "question_asked",
-        "description": "You asked the family a question the Meal Planner would like answered: the open question of a daily message (get_reminder facts.open_questions), or the grocery question a focus gives you. { id: its id }. Call it in the turn you ask it, never for one you did not ask: until then the question counts as not asked and comes again. Answers { ok, id }.",
+        "description": "You asked the family a question the Meal Planner would like answered: the open question of a daily message (get_reminder facts.open_questions), or the grocery question a focus gives you. { id: its id }. Call it in the turn you ask it, or when they answer it if you had not; never for one you did not ask or were not given (refused). Until then the question counts as not asked and comes again. Answers { ok, id }.",
         "use": "Right after you ask an open question of the Meal Planner's.",
         "input": {
           "type": "object",

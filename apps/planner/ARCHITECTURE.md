@@ -104,11 +104,11 @@ connect offer) closes only on a reply that answers it (owner, 19 Dec): the read'
 else ("can you plan my son's birthday party?", a bill reminder) leaves every handed-out question open and owed (`closeHandedOut`).
 After the first plan (`setup.ts groceryStep`, 5.6.1-beta.6) the grocery question (`grocery.ts GROCERY_QUESTION`) is asked once,
 in the agent's words: it is in the focus (`setupFocus.ts GROCERY_DUE`) once they said OK to the plan or a change was made to it
-(`cycle.ts` marks `firstPlan.changed`); or, when the plan had no reply at all (owner, 18 Dec: "it was supposed to go on the 9 am
-reminder"), it is the open question of a morning message after the day the plan went, while the first plan's week runs (`setup.ts
+(`cycle.ts` marks `firstPlan.changed`); and, when it was not asked by then or the plan had no reply at all (owner, 18 Dec: "it was
+supposed to go on the 9 am reminder"), it is the open question of a morning message after the day the plan went (`setup.ts
 groceryMorningDue`, `questions.ts dueQuestion`), with the week's page beside it; on a morning with nothing else it is the only
 fact, so the routine still wakes the agent.
-Given, it is not yet asked: only `question_asked` keeps it as asked (`grocery.askedAt`) and hands it out (`apps`,
+Given, it is not yet asked: `question_asked` keeps it as asked (`grocery.askedAt`) and hands it out (`apps`,
 `connectLater`), so it never depends on the words the agent used; until then it is given again. A family line that names a known app
 before that answers it (`routes.ts answeredByNaming`). The agent passes a reply to `tell` with the question as its own line first.
 Either way, once asked a reply that answers it closes it (and the home's connect offer with it; a reply about something
@@ -272,8 +272,12 @@ planner's own question comes only in the scheduled message (`get_reminder` with 
 **The planner's own questions** (`questions.ts`) are one place: `dueQuestion` gives a morning at most one, the most useful first
 (the groceries after a first plan with no reply, refill reminders, the spouse's own account; and, only beside other facts, the
 connect offer, then the message's time), so a plain yes has one thing to answer. Being given is not being asked: the agent says
-so with `question_asked { id }`, and only that keeps it as asked and lets a reply answer it. Until then nothing is kept and the
-question comes again.
+so with `question_asked { id }` (refused for a question it was not given), or the read of their reply lists the question as answered
+(`waitingQuestions` are among the read's open questions, `answerQuestions` closes them), marked or not. Until then only the mornings
+it was given are kept (`setup.given`) and it comes again, on `setup.ts MAX_ASKS` mornings at most; then it is let go
+(`givenOut`) and the next one comes, so an unmarked question never holds back the others or keeps waking the agent.
+**Writes during a read:** `cycle.ts message` loads the home again once the model has read the lines and puts only the read's changes on
+top; short writes (`question_asked`, `set_refill_reminders`, a status read's marks, a joiner's answer) never wait for it.
 `weekly-plan` (Sunday 11:00) fills any empty day of next week the same way and wakes the agent with next week as facts
 (nothing is sent while the first plan is out and not answered, `setup.ts firstPlanUnanswered`) (cycle.ts `weekFacts`: every meal and dish, the home prep, the Week page; the days with none named; for a wake's size the observances are cut first, then whole days, named as on the Week page), and points out a festival the family likely keeps (the agent judges it
 from the people's names and their fasts; always asked, never assumed). A Flock with no model call is told to update. The two

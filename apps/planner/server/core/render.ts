@@ -147,13 +147,22 @@ function dishesInFull(m: PlannedMeal, tree: readonly TreeNode[]): string {
   }).join(", ");
 }
 
+/** Whom a meal is for when at most half of those at home are at it (a dinner one person eats): its plates' people; else none. */
+function someOnly(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
+  const who = m.status === "cook" ? m.plates.map((p) => p.who) : [];
+  if (!who.length || who.includes("household")) return [];
+  const has = (n: TreeNode | undefined): boolean => !!n && (who.includes(n.id) || has(tree.find((x) => x.id === n.parent)));
+  const home = tree.filter((n) => n.kind === "person" && n.presence?.usuallyHome !== false);
+  return home.length > 1 && home.filter(has).length * 2 <= home.length ? who : [];
+}
+
 /** Meals as facts, in chat order. Nothing the chat's list leaves out to read shorter is left out here (owner, 21 Dec: the agent
  *  decides what to share, so it is given everything): a dish also in someone's box, and the note of every plate that differs from
  *  the shared dishes, one with a dish of its own too. A note on a plate like everyone's is a standing need, never a reminder
  *  (notesFor; owner, v5-6). */
 export function mealFacts(meals: readonly PlannedMeal[], tree: readonly TreeNode[], slots: readonly RoutineMeal[]): MealFact[] {
   return inChatOrder(meals, slots).map((m) => {
-    const people = slots.find((s) => low(s.name) === low(m.meal))?.for ?? [];
+    const people = slots.find((s) => low(s.name) === low(m.meal))?.for ?? someOnly(m, tree);
     const notes = m.status === "cook" ? notesFor(m, tree) : [];
     return { date: m.date, day: dayName(weekdayOf(m.date)), meal: m.meal, ...(people.length ? { for: andNames(people.map((who) => chatName(tree, who))) } : {}),
       dishes: dishesInFull(m, tree), ...(notes.length ? { notes } : {}) };

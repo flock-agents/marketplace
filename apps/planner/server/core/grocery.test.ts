@@ -473,8 +473,8 @@ describe("a shared (group) Butler never removes anyone's grocery account", () =>
 // attached to when Navi has written there (through its paired agent), and counts only a reply that answers the ask.
 describe("the spouse's ask only where the spouse is, and only a reply to it counts", () => {
   const FAMILY = { household: { people: [{ name: "Jaya" }, { name: "Navi" }] } };
-  const home = async (agent?: null) => {
-    const k = await boot({ agent, model: fakeModel({ read: [quiet] }), now: () => NOW, household: async () => FAMILY.household });
+  const home = async (agent?: null, read: unknown[] = [quiet]) => {
+    const k = await boot({ agent, model: fakeModel({ read }), now: () => NOW, household: async () => FAMILY.household });
     k.planner.week.households.save(familyA({ answered: ["connectLater"], doneAt: "2026-12-08T09:30:00Z" }), "test");
     legacyZepto(k);
     routineEnv.week = k.planner.week;
@@ -500,6 +500,20 @@ describe("the spouse's ask only where the spouse is, and only a reply to it coun
     await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });
     expect(await morning(k, true)).toEqual(["own_account"]);
     expect(g()?.offered?.husband).toBeTruthy();
+  });
+
+  it("a yes to it still says how to connect when the agent had not marked it as asked, or marked it only after the reply", async () => {
+    for (const late of [false, true]) {
+      const { k, g } = await home(undefined, [quiet, { ...quiet, answered: ["own_account"] }]);
+      await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });
+      expect(await morning(k)).toEqual(["own_account"]);
+      const reply = said("yes", "Navi", -60, "husband");
+      if (late) await k.op("question_asked", { id: "own_account" });
+      const yes = await k.op("tell", { lines: [reply] });
+      expect(g()?.replied?.husband).toBeTruthy();
+      expect(yes.focus).toContain("sign Navi in to Zepto yourself");
+      expect(await morning(k)).not.toContain("own_account");
+    }
   });
 
   it("a planner paired to no agent asks nothing", async () => {

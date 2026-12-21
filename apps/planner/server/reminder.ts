@@ -26,7 +26,7 @@ import { cartItem, dailySay, dishNotes, filled, totalEstimate, type CartFact, ty
 import { ORDERS_FRESH_MS, readRunning } from "./ordersRead";
 import { inPrepWindow, MORNING_TIME, MOVED_NOTE, PREP_TIME, PREP_WINDOW } from "./reminderAsks";
 import { refillOn } from "./refill";
-import { dueQuestion, keepTimeAsked, spouseQuestion } from "./questions";
+import { dueQuestion, keepGiven, keepTimeAsked, spouseQuestion } from "./questions";
 
 /** The furthest evening ahead a prep is said (sprouts: two). */
 const MAX_NIGHTS = Math.max(...Object.values(PREP_RULES).map((r) => r.nights));
@@ -274,7 +274,9 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
     // puts nothing on by its cycle while a read runs (fillTomorrow). The agent never reads orders for it.
     if (deps.ordersFirst && which === "morning") deps.reads?.refresh(ORDERS_FRESH_MS);
     const own = which === "morning" && date ? spouseQuestion(db, deps.week.households.load(), await deps.household?.(), deps.attached?.() ?? null) : null;
-    return { body: buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date, link: deps.link, own }) };
+    const body = buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date, link: deps.link, own });
+    if (date) keepGiven(deps.week.households, body.facts.open_questions, runDay(date), now);
+    return { body };
   });
 }
 

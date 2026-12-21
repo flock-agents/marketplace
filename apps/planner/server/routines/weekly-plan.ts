@@ -22,7 +22,7 @@ export const WEEK_PROMPT =
   + "The Week page shows them every meal, so a short note with the link is usually enough. " + SHARE_RULE
   + " What they answer about the meals or the prep goes to tell. Plan nothing yourself: what is planned is already saved.";
 /** Why the week has no meals. */
-export const WEEK_NOT_PLANNED = "This week's meals could not be planned yet. The Meal Planner tries again every morning.";
+export const WEEK_NOT_PLANNED = (weekStart: string): string => `The meals of the week from ${dayLabel(weekStart)} could not be planned yet. The Meal Planner tries again every morning.`;
 export const FLOCK_CANNOT_PLAN = "This version of Flock cannot plan meals. Once Flock is updated, they can ask for the week to be planned.";
 
 /** The safety net of the weekly run (design 03 "After setup"): before the week goes out, the agent passes on anything new about
@@ -61,7 +61,7 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promi
     return;
   }
   const facts = cycle.weekFacts(weekStart, 7);
-  if (!facts) return wake(ctx, WEEK_PROMPT, { week_start: weekStart, facts: { failed: model ? WEEK_NOT_PLANNED : FLOCK_CANNOT_PLAN } });
+  if (!facts) return wake(ctx, WEEK_PROMPT, { week_start: weekStart, facts: { failed: model ? WEEK_NOT_PLANNED(weekStart) : FLOCK_CANNOT_PLAN } });
   // What the festival question is judged from: the family's names and their own words about fasts and observances.
   const h = week.households.load().household;
   const family = h.tree.filter((n) => n.kind !== "household").map((n) => n.name);

@@ -14,7 +14,7 @@ import { familyKnown } from "../gate";
 import { householdOf } from "../platform";
 import { buildReminder, changeRoutineTime, type Which } from "../reminder";
 import { weekLink } from "../messages";
-import { spouseQuestion } from "../questions";
+import { keepGiven, spouseQuestion } from "../questions";
 import { hasPlan } from "./starts";
 import { routineEnv, wake, type RoutineCtx } from "./ctx";
 
@@ -113,7 +113,7 @@ export async function topUpAhead(ctx: RoutineCtx, now: Date): Promise<void> {
 }
 
 /** Wakes the agent for the message when it is about something. Whether its question was asked is the agent's to say (questions.ts):
- *  the wake keeps nothing. */
+ *  the wake only counts the morning it was given, so a question alone never wakes it more often than that count allows. */
 async function remind(ctx: RoutineCtx, which: Which, now: Date): Promise<void> {
   const { db } = ctx.kit;
   const date = addDays(todayStr(now), 1);
@@ -131,6 +131,7 @@ async function remind(ctx: RoutineCtx, which: Which, now: Date): Promise<void> {
   const mine = (app: string) => (ctx.agentId ? readUntil(synced, app, `agent:${ctx.agentId}`, true) : Object.values(synced[app]).sort()[0] ?? null);
   const since = Object.fromEntries(Object.keys(synced).map((app) => [app, mine(app)]).filter((e): e is [string, string] => !!e[1]));
   await wake(ctx, REMINDER_PROMPT(which), { which, date, connected, since });
+  keepGiven(week.households, r.facts.open_questions, todayStr(now), now);
 }
 
 export const morningMessage = (ctx: RoutineCtx, now?: Date) => reminder(ctx, "morning", now);

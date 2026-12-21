@@ -136,7 +136,9 @@ describe("weekly plan", () => {
     const k = await app();
     routineEnv.cycle = standInCycle({ fill: { ok: false, code: "unavailable", filled: [] }, saved: null });
     await weeklyPlan(k.ctx(), SUN_MORNING);
-    expect(k.wakes[0]).toEqual({ message: WEEK_PROMPT, data: { week_start: MON, facts: { failed: WEEK_NOT_PLANNED } } });
+    // The week it names is the one it is about, never "this week": on Sunday that is the week behind.
+    expect(k.wakes[0].data.facts.failed).toStartWith("The meals of the week from Mon 23 Nov could not be planned yet.");
+    expect(k.wakes[0]).toEqual({ message: WEEK_PROMPT, data: { week_start: MON, facts: { failed: WEEK_NOT_PLANNED(MON) } } });
     routineEnv.cycle = standInCycle({ saved: null });
     await weeklyPlan(k.ctx(null, undefined, platformOf(undefined, false)), SUN_MORNING);
     expect(k.wakes[1]).toEqual({ message: WEEK_PROMPT, data: { week_start: MON, facts: { failed: FLOCK_CANNOT_PLAN } } });
