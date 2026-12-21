@@ -9,13 +9,12 @@
  * The safety limits are in _limits.ts: sessions, connected time, a runaway guard on calls, the send
  * limits and pacing, and a pause when WhatsApp logs the device out or keeps refusing it.
  */
-import { createHash } from "crypto";
 import {
   addConnectedTime, clearPause, connectTimeLeft, LimitHit, LIMITS, minutesLeftToday, noteConnect, pause, pausedState, unreachableMessage,
   reserveSend, takeCall, takeSession, timeZoneOf, type LimitOpts,
 } from "./_limits";
 import { Store, newestIn, type StoredChat } from "./_store";
-import { isGroupJid, type MediaNote, type StoredMessage } from "./_messages";
+import { flockMark, isDeleted, isGroupJid, type MediaNote, type StoredMessage } from "./_messages";
 import { LINK_CODE_STEPS, LINK_QR_STEPS, QR_MESSAGE, linkCodeMessage } from "./_guide";
 import { CONTACTS_COLLECTION, contactsSynced, deviceNameOf, type AuthHandle, type WASocketLike } from "./_socket";
 
@@ -134,6 +133,7 @@ class Connection {
       this.wake();
     });
     ev.on("messages.upsert", (u: any) => { store.addMessages(u?.messages, u?.type === "notify"); store.saveSoon(); this.lastMessageAt = Date.now(); });
+    ev.on("messages.update", (u: any) => { store.applyChanges(u); store.saveSoon(); });
     ev.on("chats.upsert", (c: any) => store.applyChats(c));
     ev.on("chats.update", (c: any) => store.applyChats(c));
     ev.on("contacts.upsert", (c: any) => store.applyContacts(c));
@@ -759,8 +759,8 @@ export class WhatsAppService {
   /** The next `max` messages that came after the message `after` (the `next` of an earlier page), in the order they came.
    *  One not kept any more: from the oldest kept. */
   private pageAfter(chat: StoredChat, after: string, max: number): Page {
-    const at = chat.messages.findLastIndex((m) => m.id === after || flockMark(this.shown(m)) === after);
-    const waiting = chat.messages.slice(at + 1);
+    const at = chat.messages.findLastIndex((m) => [m.id, m.markBefore, flockMark(this.shown(m))].includes(after));
+    const waiting = chat.messages.slice(at + 1).filter((m) => !isDeleted(m));
     const page = waiting.slice(0, max);
     const more = waiting.length > max;
     return {
@@ -848,10 +848,6 @@ const noteOf = (notes: string[]): { note?: string } => (notes.length ? { note: n
 /** A time in the person's time zone, in words with its day. */
 export const sentWords = (at: number, timeZone: string): string =>
   new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset" }).format(at);
-
-/** How earlier Flock versions marked the last message a routine read (they keep no message id), so it goes on from there. */
-const flockMark = (m: { from: string; time: string; text: string }): string =>
-  createHash("sha256").update(JSON.stringify([m.from, m.time, m.text])).digest("hex").slice(0, 24);
 
 /** A chat that is not on this WhatsApp (any more): final, never a hint to try again or wait. */
 export const chatGone = (chat: string, sending = false): string =>

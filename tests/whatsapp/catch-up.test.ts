@@ -227,6 +227,77 @@ describe("reading on from the last message (after)", () => {
   });
 });
 
+describe("messages edited or deleted after they came", () => {
+  const G = "1203630001@g.us";
+  const key = (id: string, remoteJid = G) => ({ remoteJid, id, participant: "919822222222@s.whatsapp.net", fromMe: false });
+  /** As the library says an edit and a deletion. */
+  const edit = (id: string, words: string) => ({ key: key(id), update: { message: { editedMessage: { message: { conversation: words } } }, messageTimestamp: 1 } });
+  const deletion = (id: string, remoteJid = G) => ({ key: key(id, remoteJid), update: { message: null, messageStubType: 1, key: key("PX") } });
+  const change = (sock: MockSocket, ...updates: any[]) => sock.emit("messages.update", updates);
+  const markOf = (m: any) => createHash("sha256").update(JSON.stringify([m.from, m.time, m.text])).digest("hex").slice(0, 24);
+
+  it("in the connection that brought them: the new words in the same place, a deleted one not given at all", async () => {
+    const w = groupWorld((sock) => { upsert(sock, waiting(5)); change(sock, edit("W1", "class moved to 5 pm"), deletion("W3")); sock.sentAll(); });
+    const r = await readPage(w, "M3");
+    expect(textsOf(r)).toEqual(["notice 0", "class moved to 5 pm", "notice 2", "notice 4"]);
+    expect(r.messages.map((m: any) => m.time)).toEqual([...r.messages.map((m: any) => m.time)].sort());
+  });
+
+  it("on a later connection, kept on disk; a reader whose last message was changed goes on from it", async () => {
+    const w = groupWorld((sock, n) => {
+      if (n === 0) { upsert(sock, waiting(3)); sock.sentAll(); return; }
+      change(sock, edit("W1", "class moved to 5 pm"), deletion("W2")); upsert(sock, waiting(2, 3)); sock.sentAll();
+    });
+    const first = await readPage(w, "M3");
+    const [, edited, deleted] = first.messages;
+    w.wa.shutdown();
+    w.wa = new WhatsAppService((w.wa as any).deps);
+    // The mark by id, and an earlier Flock's by what the message was.
+    for (const after of [first.next, markOf(deleted)]) expect(textsOf(await readPage(w, after))).toEqual(["notice 3", "notice 4"]);
+    for (const after of ["W1", markOf(edited), markOf({ ...edited, text: "class moved to 5 pm" })]) expect(textsOf(await readPage(w, after))).toEqual(["notice 3", "notice 4"]);
+    expect(textsOf(await readPage(w, "W0"))[0]).toBe("class moved to 5 pm");
+    w.wa.shutdown();
+    expect(new Store(w.dir).chatById(G)!.messages.find((m) => m.id === "W2")).toMatchObject({ text: "" });
+  });
+
+  it("a deleted last message shows nowhere: not in the last messages, the chat's preview or its newest time, nor a search", async () => {
+    const OTHER = "1203630002@g.us";
+    const w = groupWorld((sock) => { upsert(sock, waiting(3, 0, OTHER)); change(sock, deletion("W2", OTHER)); sock.sentAll(); });
+    const r: any = await w.wa.readChat({ chat: OTHER, count: 30 });
+    expect(textsOf(r)).toEqual(notices(2));
+    expect(r.freshness.newestAt).toBe(r.messages.at(-1).time);
+    expect((await readPage(w, r.next, OTHER)).messages).toEqual([]);
+    expect(((await w.wa.listChats({})) as any).chats.find((c: any) => c.id === OTHER).preview).toContain("notice 1");
+    expect(((await w.wa.search({ query: "notice 2" })) as any).messages).toEqual([]);
+  });
+
+  it("only deleted messages are left to read: nothing, and no more", async () => {
+    const w = groupWorld((sock) => { upsert(sock, waiting(40)); change(sock, ...Array.from({ length: 40 }, (_, i) => deletion(`W${i}`))); sock.sentAll(); });
+    const r = await readPage(w, "M3");
+    expect([r.messages, r.more]).toEqual([[], undefined]);
+  });
+
+  it("one not kept here, or an update that is no edit, changes nothing", async () => {
+    const w = groupWorld((sock) => {
+      upsert(sock, waiting(2));
+      change(sock, edit("never-came", "x"), deletion("W0", "1203639999@g.us"), { key: key("W0"), update: { status: 4 } }, { key: key("W1"), update: { starred: true } });
+      sock.sentAll();
+    });
+    expect(textsOf(await readPage(w, "M3"))).toEqual(notices(2));
+    expect(w.wa.store.chatById("1203639999@g.us")).toBeNull();
+  });
+
+  it("a photo's new caption", async () => {
+    const photo = (caption: string) => ({ imageMessage: { caption } });
+    const w = groupWorld((sock) => {
+      upsert(sock, [{ ...waiting(1)[0], message: photo("at 4") }]);
+      change(sock, { key: key("W0"), update: { message: { editedMessage: { message: photo("at 5") } } } });
+      sock.sentAll();
+    });
+    expect((await readPage(w, "M3")).messages[0]).toMatchObject({ text: "[photo] at 5", media: { kind: "photo", caption: "at 5" } });
+  });
+});
+
 describe("the store's room", () => {
   it("keeps each chat's last messages", () => {
     const w = track(world(() => {}));

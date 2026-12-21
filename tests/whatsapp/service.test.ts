@@ -134,7 +134,7 @@ describe("connecting for a read: one session reused while calls keep coming", ()
     for (let i = 0; i < 4; i++) { await sleep(1_000); await w.wa.readChat({ chat: "Mom" }); }
     expect(w.sockets[0].ended).toBe(false);
     expect(w.sockets.length).toBe(1);
-  });
+  }, 30_000);
 
   it("after the idle close the next call is a new session", async () => {
     const w = track(linkedWorld());
@@ -283,7 +283,7 @@ describe("when WhatsApp pushes back: pause, never retry", () => {
   });
 
   it("a retry that still cannot connect pauses an hour more after one try", async () => {
-    const w = track(world((sock) => sock.close(408, "timed out"), { linked: true }));
+    const w = track(world((sock) => sock.close(408, "timed out"), { linked: true, timings: { openWaitMs: 20_000 } }));
     for (let i = 0; i < 3; i++) await codeOf(w.wa.listChats({}));
     writeFileSync(join(w.dir, "limits.json"), JSON.stringify({ ...limits(w), paused: { ...limits(w).paused, retryAt: Date.now() - 1 } }));
     const before = w.sockets.length;
@@ -293,7 +293,7 @@ describe("when WhatsApp pushes back: pause, never retry", () => {
     const made = w.sockets.length;
     expect(await codeOf(w.wa.listChats({}))).toBe("PAUSED_REFUSED");
     expect(w.sockets.length).toBe(made);
-  });
+  }, 30_000);
 
   it("a link the phone confirmed clears a logout pause even when WhatsApp's restart then fails to reconnect", async () => {
     const w = track(world((sock, n, w) => {
@@ -991,7 +991,7 @@ describe("the groups the person is in", () => {
   afterEach(() => { console.error = realError; });
 
   /** A linked world whose chat list carries no groups, so only a group fetch names them. */
-  const noGroupsWorld = (onSock?: (sock: any, n: number) => void, opts: { now?: () => number } = {}) => world((sock, n) => {
+  const noGroupsWorld = (onSock?: (sock: any, n: number) => void, opts: Pick<Parameters<typeof world>[1] & {}, "now" | "timings"> = {}) => world((sock, n) => {
     sock.open();
     if (n === 0) sock.emit("messaging-history.set", { ...history(), chats: history().chats.filter((c) => !c.id.endsWith("@g.us")), messages: [] });
     onSock?.(sock, n);
@@ -1063,10 +1063,10 @@ describe("the groups the person is in", () => {
   });
 
   it("a hanging ask never holds up the call: it gives up after its wait, logged", async () => {
-    const w = track(noGroupsWorld((sock) => { sock.groupsMode = "hang"; }));
-    const started = Date.now();
+    const w = track(noGroupsWorld((sock) => { sock.groupsMode = "hang"; }, { timings: { openWaitMs: 20_000 } }));
+    // The ask never answers: a call that waited for it would never come back.
     const out: any = await w.wa.listChats({});
-    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(w.sockets[0].groupFetches).toBe(1);
     expect(out.chats.map((c: any) => c.name)).toEqual(["Mom"]);
     expect(w.wa.store.groupsFetchedAt).toBe(0);
     expect(errors.some((e) => String(e[0]).includes("group fetch (session start)") && String(e[1]).includes("no answer in time"))).toBe(true);

@@ -3,6 +3,7 @@
  * document or sticker as a short placeholder with what WhatsApp says about it (kind, caption, file
  * name, size). Media is never downloaded: nothing here reads a message's url or media key.
  */
+import { createHash } from "crypto";
 
 export type MediaKind = "photo" | "video" | "voice" | "audio" | "document" | "sticker" | "location" | "contact" | "poll";
 
@@ -11,7 +12,16 @@ export interface MediaNote { kind: MediaKind; caption?: string; fileName?: strin
 
 /** One message as stored. `at` is ms since the epoch. `from` is the sender's name when it came; who sent it is
  *  worked out again from `fromJid` when it is read (Store.senderOf). */
-export interface StoredMessage { id: string; at: number; fromJid: string; from: string; mine: boolean; text: string; media?: MediaNote }
+export interface StoredMessage { id: string; at: number; fromJid: string; from: string; mine: boolean; text: string; media?: MediaNote;
+  /** Its flockMark before it was edited or deleted: a reader may have marked it as it was. */
+  markBefore?: string }
+
+/** How earlier Flock versions marked the last message a routine read (they keep no message id), so it goes on from there. */
+export const flockMark = (m: { from: string; time: string; text: string }): string =>
+  createHash("sha256").update(JSON.stringify([m.from, m.time, m.text])).digest("hex").slice(0, 24);
+
+/** Deleted by its sender or an admin: its row stays, with no text, since a reader may go on from it; it is never shown. */
+export const isDeleted = (m: StoredMessage): boolean => !m.text;
 
 /** The jids that are never a chat of the person's: status updates, broadcast lists, channels. */
 export function isIgnoredJid(jid: string | null | undefined): boolean {
@@ -123,6 +133,15 @@ export function toStored(msg: any, nameOf: (jid: string) => string): StoredMessa
     text: textOf(content, media),
     ...(media ? { media } : {}),
   };
+}
+
+/** What an edit or a deletion makes of a message, from WhatsApp's update of it; null for any other update (read, starred). */
+export function changeOf(update: any): Pick<StoredMessage, "text" | "media"> | null {
+  if (update?.message === null) return { text: "", media: undefined };
+  const content = unwrap(update?.message);
+  if (isHousekeeping(content)) return null;
+  const media = mediaOf(content);
+  return { text: textOf(content, media), media };
 }
 
 /** A jid's phone number as a person reads it ("+919812345678"), or the jid's own id. */

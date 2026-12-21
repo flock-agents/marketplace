@@ -7,6 +7,7 @@
 - `read-chat` takes `after` (the `next` of an earlier answer): the messages that came since, at most 30 a page, with `more: true` while more wait. A reader goes on in the order messages came, so none is skipped: neither past 30, nor one that comes late with an earlier time. The mark an earlier Flock kept is understood.
 - Each message says when it was `sent` on the family's clock, beside the time `now`, so an old message's "today" is not taken for today.
 - While everything that waited comes in, it is on disk about 3 seconds after WhatsApp handed it over (the library alone holds it back up to 30 seconds), and at once when a connection closes or the server stops: WhatsApp never sends it again, so a hard kill loses those 3 seconds at most. 150 messages are kept per chat (was 60): over a day of the busiest group seen, so what a reader has not had yet is still here.
+- A message edited or deleted after it came is read as it is now, also when the change comes on a later connection: the new words in its place, a deleted one not at all. A change to a message already given to a routine is not given again.
 
 ## 2.3.4
 - Release of the betas below as a plain version.

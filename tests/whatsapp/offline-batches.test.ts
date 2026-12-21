@@ -25,6 +25,8 @@ let queue: Node[] = [];
 let asked = 0;
 /** WhatsApp says it sent everything once nothing is left. */
 let saysDone = true;
+/** What the server waits for before it hands over batch `n`. */
+let beforeBatch: (n: number) => Promise<void> = async () => {};
 let decode: (b: Buffer) => Promise<Node>;
 
 class FakeServer extends EventEmitter {
@@ -44,7 +46,7 @@ class FakeServer extends EventEmitter {
     }
     if (node.tag === "iq") this.give({ tag: "iq", attrs: { id: node.attrs.id, type: "result", from: SERVER }, content: [{ tag: "count", attrs: { value: "100" } }] });
     if (node.tag === "ib" && node.content?.[0]?.tag === "offline_batch") {
-      asked++;
+      await beforeBatch(++asked);
       this.give(...queue.splice(0, Number(node.content[0].attrs.count)));
       if (!queue.length && saysDone) this.give({ tag: "ib", attrs: { from: SERVER }, content: [{ tag: "offline", attrs: { count: "0" } }] });
     }
@@ -118,6 +120,25 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
       }
       expect(asked).toBe(Math.ceil(250 / BATCH));
     } finally { wa.shutdown(); }
+  }, 60_000);
+
+  it("a message edited, and one deleted, in a later batch than theirs: the edit is read, the deleted one is not", async () => {
+    saysDone = true;
+    const { wa } = await serviceWith(BATCH);
+    const changed = (id: string, protocolMessage: Record<string, unknown>): Node => {
+      const { attrs } = queue.find((n) => n.attrs.id === id)!;
+      const key = { remoteJid: attrs.from, id, participant: attrs.participant, fromMe: false };
+      return { tag: "message", attrs: { ...attrs, id: `${id}-changed` }, content: [{ tag: "plaintext", attrs: {}, content: lib.proto.Message.encode({ protocolMessage: { key, ...protocolMessage } } as any).finish() }] };
+    };
+    const { MESSAGE_EDIT, REVOKE } = lib.proto.Message.ProtocolMessage.Type;
+    const later = [changed("W50", { type: MESSAGE_EDIT, editedMessage: { conversation: "class moved to 5 pm" }, timestampMs: Date.now() }), changed("W52", { type: REVOKE })];
+    // The first batch is taken in before the second is handed over.
+    beforeBatch = async (n) => { if (n === 2) { await until(() => (wa.store.chatById(GROUPS[0])?.messages.length ?? 0) === BATCH / 2); } };
+    queue.push(...later);
+    try {
+      const r: any = await wa.readChat({ chat: GROUPS[0], count: 30, after: "W48" });
+      expect(r.messages.slice(0, 2).map((m: any) => m.text)).toEqual(["class moved to 5 pm", "notice 54"]);
+    } finally { wa.shutdown(); beforeBatch = async () => {}; }
   }, 60_000);
 
   it("what WhatsApp handed over is on disk within seconds, long before it says it is done: a hard kill loses none of it", async () => {

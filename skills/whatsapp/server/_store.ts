@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "fs";
 import { join } from "path";
-import { clean, isGroupJid, isIgnoredJid, numberOf, toNumber, toStored, chatJidOf, type StoredMessage } from "./_messages";
+import { changeOf, clean, flockMark, isDeleted, isGroupJid, isIgnoredJid, numberOf, toNumber, toStored, chatJidOf, type StoredMessage } from "./_messages";
 
 export const MAX_CHATS = 300;
 /** A full day of the busiest group seen (prod 2026-12-21: 60 messages in 14 hours, about 100 a day), and half again: what
@@ -64,7 +64,7 @@ export function sameName(a: string, b: string): boolean {
 }
 
 /** When a chat's newest message was sent (0: none). */
-export const newestIn = (c: StoredChat): number => c.messages.reduce((max, m) => Math.max(max, m.at), 0);
+export const newestIn = (c: StoredChat): number => c.messages.reduce((max, m) => (isDeleted(m) ? max : Math.max(max, m.at)), 0);
 
 const fold = (s: string) => s.normalize("NFKC").toLowerCase();
 const iso = (at: number): string | null => (at > 0 ? new Date(at).toISOString() : null);
@@ -261,7 +261,7 @@ export class Store {
 
   /** The last `max` messages of a chat, by when they were sent. */
   latest(c: StoredChat, max: number): StoredMessage[] {
-    return [...c.messages].sort((a, b) => a.at - b.at).slice(-max);
+    return c.messages.filter((m) => !isDeleted(m)).sort((a, b) => a.at - b.at).slice(-max);
   }
 
   /** Messages, from the history on linking or as they arrive. `live`: new ones, counted as unread. */
@@ -282,6 +282,17 @@ export class Store {
       added++;
     }
     return added;
+  }
+
+  /** Messages edited or deleted after they came. One not kept here changes nothing. */
+  applyChanges(updates: any[]): void {
+    for (const { key, update } of updates ?? []) {
+      const change = changeOf(update);
+      const m = change && this.data.chats[chatJidOf(key)]?.messages.find((x) => x.id === key.id);
+      if (!m) continue;
+      m.markBefore ??= flockMark({ from: this.senderOf(m), time: new Date(m.at).toISOString(), text: m.text });
+      Object.assign(m, change);
+    }
   }
 
   private trim(): void {
