@@ -87,15 +87,38 @@ export async function chat(o: { model: string; system: string; user: string; max
   throw new Error(last);
 }
 
-export type CallRow = { purpose: string; tier: string; ms: number; ok: boolean; attempts: number; out: number; think: number; cost: number; finish?: string; effort?: string };
+export type CallRow = { purpose: string; tier: string; ms: number; ok: boolean; attempts: number; out: number; think: number; cost: number; finish?: string; effort?: string; model?: string };
 
 /** An eval's per-purpose reasoning override (eval only, never the app's tiers): EVAL_REASONING_FOR="revise:high" asks every call of
  *  that purpose with reasoning { effort: "high" } on its own tier's model, with EVAL_REASONING_TOKENS (default 64000) answer room so
  *  the reasoning cannot use it all up. Several: "revise:high,plan:medium". Unset: prod's efforts. */
 export function reasoningOverride(env: string | undefined = process.env.EVAL_REASONING_FOR, tokens = Number(process.env.EVAL_REASONING_TOKENS) || 64_000):
   ((req: ModelRequest) => { reasoning: { effort: string }; maxTokens: number } | undefined) | undefined {
-  const map = new Map((env ?? "").split(",").map((x) => x.trim().split(":").map((y) => y.trim())).filter((x) => x.length === 2 && x[0] && x[1]) as [string, string][]);
-  return map.size ? (req) => { const effort = map.get(req.purpose ?? ""); return effort ? { reasoning: { effort }, maxTokens: tokens } : undefined; } : undefined;
+  const map = purposeMap(env, ":");
+  return map.size ? (req) => { const effort = map.get(purposeOf(req)); return effort ? { reasoning: { effort }, maxTokens: tokens } : undefined; } : undefined;
+}
+
+const purposeOf = (req: ModelRequest) => (req.purpose ?? "").replace(/\s+\d+\/\d+$/, "");
+const purposeMap = (env: string | undefined, sep: string) => new Map((env ?? "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => {
+  const i = x.indexOf(sep); return i > 0 ? [x.slice(0, i).trim(), x.slice(i + 1).trim()] as [string, string] : null; }).filter((x): x is [string, string] => !!x && !!x[1]));
+
+/** An eval's per-purpose model override (eval only, never the app's tiers): EVAL_MODEL_FOR="plan:openai/gpt-6.2-sol,revise:..."
+ *  sends every call of that purpose to that OpenRouter model instead of its tier's. Unset: the tier's model. */
+export function modelOverride(env: string | undefined = process.env.EVAL_MODEL_FOR): ((req: ModelRequest) => string | undefined) | undefined {
+  const map = purposeMap(env, ":");
+  return map.size ? (req) => map.get(purposeOf(req)) : undefined;
+}
+
+/** An eval's "nothing checks the plan" switch (eval only): EVAL_PASS_FOR="score" answers every plan-scorer call (core/decide.ts
+ *  scorerPrompt) itself, with no model call: each id the prompt asks for passes (fail false, no change, quality 3), so no find and
+ *  no revise run. Code's own numbers and notes still run. A score request that does not name its ids is an error, never a guess. */
+export function passAnswer(req: ModelRequest): ModelResult | undefined {
+  const pass = new Set((process.env.EVAL_PASS_FOR ?? "").split(",").map((x) => x.trim()).filter(Boolean));
+  if (!pass.has(purposeOf(req))) return undefined;
+  const m = /(?:Answer each of these ids exactly once|gave no verdict for these ids): ([^\n]+?)\.(?: Answer each of them now, with its exact id\.)?\s*$/.exec(req.user ?? "");
+  const ids = (m?.[1] ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!ids.length) return { ok: false, code: "invalid_output", message: `EVAL_PASS_FOR: the ${purposeOf(req)} request names no ids to pass` };
+  return { ok: true, json: { items: ids.map((id) => ({ id, why: "eval: passed without asking (EVAL_PASS_FOR)", fail: false, change: "", meals: [], quality: 3 })) }, model: "eval-pass" };
 }
 
 /** The app's ModelCall as Flock gives it, over OpenRouter: `upstream` per tier, temperature 0.4, the schema in the system
@@ -105,10 +128,12 @@ export function reasoningOverride(env: string | undefined = process.env.EVAL_REA
 export function appModel(o: { temperature?: number; temperatureFor?: (req: ModelRequest) => number | undefined; upstream: { balanced: string; fast: string; best?: string; "balanced-reasoning"?: string }; noThink?: boolean; prodTiers?: boolean; tokenCap?: number; retier?: (req: ModelRequest) => ModelRequest; sink?: { push: (row: CallRow) => unknown }; onFail?: (req: ModelRequest, r: Extract<ModelResult, { ok: false }>) => void;
   /** One call's reasoning and answer room, by its request (undefined: the tier's); default: reasoningOverride() from the env. */
   reasoningFor?: (req: ModelRequest) => { reasoning: object; maxTokens?: number } | undefined }) {
-  const reasoningFor = o.reasoningFor ?? reasoningOverride();
+  const reasoningFor = o.reasoningFor ?? reasoningOverride(), modelFor = modelOverride();
   return async (req0: ModelRequest): Promise<ModelResult> => {
     const req = o.retier ? o.retier(req0) : req0;
-    const t0 = Date.now(), upstream = (req.tier === "best" ? o.upstream.best : o.upstream[req.tier]) ?? o.upstream.balanced;
+    const faked = passAnswer(req);
+    if (faked) { o.sink?.push({ purpose: req.purpose ?? "", tier: req.tier, ms: 0, ok: faked.ok, attempts: 0, out: 0, think: 0, cost: 0, finish: "eval-pass", model: "eval-pass" }); if (!faked.ok) o.onFail?.(req, faked as Extract<ModelResult, { ok: false }>); return faked; }
+    const t0 = Date.now(), upstream = modelFor?.(req) ?? (req.tier === "best" ? o.upstream.best : o.upstream[req.tier]) ?? o.upstream.balanced;
     // As Flock's own routes run them: balanced and balanced-reasoning think a little (reasoning low), best medium, fast does not think.
     const over = reasoningFor?.(req);
     const reasoning = over ? over.reasoning : o.prodTiers ? (req.tier === "fast" ? { enabled: false } : { effort: req.tier === "best" ? "medium" : "low" }) : undefined;
@@ -116,7 +141,7 @@ export function appModel(o: { temperature?: number; temperatureFor?: (req: Model
     let problem = "", attempts = 0;
     const usage: Usage = { out: 0, think: 0, cost: 0 };
     const done = (r: ModelResult) => {
-      o.sink?.push({ purpose: req.purpose ?? "", tier: req.tier, ms: Date.now() - t0, ok: r.ok, attempts, ...usage, ...(over ? { effort: String((over.reasoning as { effort?: unknown }).effort ?? "set") } : {}) });
+      o.sink?.push({ purpose: req.purpose ?? "", tier: req.tier, ms: Date.now() - t0, ok: r.ok, attempts, ...usage, model: upstream, ...(over ? { effort: String((over.reasoning as { effort?: unknown }).effort ?? "set") } : {}) });
       if (!r.ok) o.onFail?.(req, r);
       return r;
     };
