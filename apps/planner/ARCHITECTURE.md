@@ -93,7 +93,7 @@ no plan (`edits.ts changesAnything`). Revise may rewrite a shown meal only when 
 changed (`changedNeeds`, by content) breaks there. The reply sees `questionsAsked` (the questions already sent, kept in
 `setup.questions` once sent) and never asks again. The setup status returns `usable` (first plan accepted) and, from then,
 `share_with` (adults in the tree, spouse first) for Flock's share offer with `family.shareReason`. Before the first plan the
-status asks only the one meals question (`setup.ts mealsAsk`, code's words) and "anything special?", with the planner's own
+status asks only the one meals question (`setup.ts mealsAsk`, what to find out) and "anything special?", with the planner's own
 follow-ups and a child's name (5.6.1-beta.6: who cooks, who eats where, the children's food and box and the
 grocery apps are no longer asked; what the family says about them is still read). No setup question is asked more than
 `MAX_ASKS` (2) times: `routes.ts statusNow` marks when each was put (`setup.asks[id].since`), `cycle.ts countAsks` counts a
@@ -101,10 +101,12 @@ family reply after it (a failed read too) and `capAsks` closes one asked twice t
 A handed-out question ("anything special?", the planner's own, a child's name, the review, the grocery question and the
 connect offer) closes only on a reply that answers it (owner, 19 Dec): the read's `answers_ask` (`read.ts`; a bare "no",
 "nothing special", "ok" or "skip" is an answer) or feedback on the plan (`cycle.ts answersAsk`). A reply wholly about something
-else ("can you plan my son's birthday party?", a bill reminder) leaves every handed-out question open and owed (`closeHandedOut`).
+else ("can you plan my son's birthday party?", a bill reminder) leaves every handed-out question open and owed, and so does a reply
+to something the assistant asked in its place (`not_asked`, below; `closeHandedOut`).
 After the first plan (`setup.ts groceryStep`, 5.6.1-beta.6) the grocery question (`grocery.ts GROCERY_QUESTION`) is asked once,
 in the agent's words: it is in the focus (`setupFocus.ts GROCERY_DUE`) once they said OK to the plan or a change was made to it
-(`cycle.ts` marks `firstPlan.changed`); and, when it was not asked by then or the plan had no reply at all (owner, 18 Dec: "it was
+(`cycle.ts` marks `firstPlan.changed`); with that change shown, whether the plan looks right now is
+asked first and this goes with the next answer; and, when it was not asked by then or the plan had no reply at all (owner, 18 Dec: "it was
 supposed to go on the 9 am reminder"), it is the open question of a morning message after the day the plan went (`setup.ts
 groceryMorningDue`, `questions.ts dueQuestion`), with the week's page beside it; on a morning with nothing else it is the only
 fact, so the routine still wakes the agent.
@@ -137,30 +139,36 @@ is asked. A home mid-way from an earlier build (first plan sent, no `doneAt`) si
 is migrated. Restarting the setup clears `doneAt` and `toldAt`. Nothing is pushed by setup itself: Flock reads the status.
 Naming apps is the yes; the main app is the
 first named (`set_shopping_apps` needs no `main`) and, once orders are read, the one ordered from most (`refill.ts afterRead`).
-**After the first plan, everything is dynamic** (owner, 19 Dec; 5.6.1-beta.8). Once `setup.firstPlan` or `setup.doneAt` is set
-(`cycle.ts afterFirstPlan`; a restart clears both), no answer to a family message carries plan text: tell's `answer()`
-(`cycle.message`), `update_plan` and `plan` answer `facts` (`cycle.ts PlanFacts`: `changed` the meals it changed, `meals` the
-meals a question is about or the days ahead, each `{ date, day, meal, dishes }` from `render.ts mealFacts`; `rules` numbered;
-`notes` short facts like `restPlanned` "The rest of the week is planned: Saturday to Tuesday." or `PLAN_FITS`; `failed`;
-`sources` for "why is that a rule"; `week_link`) with one instruction, `facts_say` (`routes.ts FACTS_SAY`): the Butler answers in
-its own words, short, dish names and days as given, the whole plan only when asked, the Week page link when the whole plan
-or the rest of the week is the subject. `message` and `post_message` are left out, so Flock passes the
-fields through. `kept` goes with the facts (`keptSay("facts")`: in the same reply). tell's `next` for an owed plan
-update is `UPDATE_PLAN_NEXT` (call update_plan in this turn, then answer from its facts); before the first plan the old
-`UPDATE_PLAN_NEXT_AS_WRITTEN` texts stand. The reply-writer call (`reply.ts`) is dropped where its words were all it gave
-(a question about the plan, `update_plan`, `plan` already planned); it is kept where its `question` is still wanted, the
-change path and the ranges tell and `plan` make (a clash of their own rules, asked as `confirm`), its words never sent (a
-confirm's reason goes as a note). The first plan itself, the setup's plans before it and the interview are still the
-planner's own words. The 9 am and 7 pm messages, an order being placed and the Sunday note are facts too (below, "Routines and
-the gate").
+**Every answer is facts** (owner, 19 Dec after the first plan; owner, 21 Dec everywhere: "Apps should not force a content
+ever"). tell's `answer()` (`cycle.message`), `update_plan` and `plan`, the setup's first plan and a quick plan among them,
+answer `facts` (`cycle.ts PlanFacts`: `changed` the meals it changed, `meals` a new plan's meals, the meals a question is about
+or the days ahead, each `{ date, day, meal, dishes }` from `render.ts mealFacts`; `rules` numbered; `notes` short facts like
+`restPlanned` "The rest of the week is planned: Saturday to Tuesday." or `PLAN_FITS`; `failed`; `sources` for "why is that a
+rule"; `week_link`; `open_questions`) with one instruction, `facts_say` (`routes.ts FACTS_SAY`, ending in `shareRule.ts`
+`SHARE_RULE`): the agent decides whether, what and how. No answer has `message` or `post_message`. `kept` goes with the facts
+(`KEPT_SAY`: in the same reply). tell's `next` for an owed plan update is `UPDATE_PLAN_NEXT` (call update_plan in this turn, then
+answer from its facts). The reply-writer call (`reply.ts`) is made only where its `question` is wanted, the change path and the
+ranges tell and `plan` make after the first plan (a clash of their own rules, asked as `confirm`), its words never sent (a
+confirm's reason goes as a note).
+**What the planner wants to know** is given as what to find out, why and what to do with the answer; the words are the agent's.
+The setup's questions are in the focus (`setupFocus.ts`, `setupQuestions.ts WHY`), kept as `handedOut` with `handedAsk`. The read
+is given each one with what it was to find out and answers `not_asked`: the ids no line of the assistant's asked, in any words
+(`cycle.ts closeHandedOut`: those stay open and are given again; every other one is closed by the family's reply). No words are
+compared in code. A question is counted as put to them at most `MAX_ASKS` times (`countAsks`, `capAsks`), whatever the read says.
+Whether the first plan looks right (`setup.ts FIRST_PLAN_QUESTION`) and whether to go on with the setup questions after a quick
+plan (`SETUP_OFFER_QUESTION`) go with the plan as its `open_questions`; `cycle.ts keepAsGiven` keeps the plan and what was to be
+found out in the read's chat, so a plain "OK" is read as the reply to it however the agent worded it. One question at a time:
+an answer that carries an open question or a `confirm` leaves the grocery or connect question for the next answer
+(`StatusInput.asking`). An adult's own account question is given in their focus with the id `own_account:<person>` until
+`question_asked` or the read of their reply (`questions.ts`), on two days at most.
 
 **People with no name of their own** (`names.ts`, owner 17 Dec). A person node whose name is only a spouse or child word or
 description ("Husband", "my little one", "the toddler") or its own id, or a group named "kids", is said to the family as the
 owner says them, lower case mid-sentence: "your husband", "your wife", "your spouse", "your son", "your daughter", "your little
 one", "the kids" (`chatName`), with a capital only at the start of a line or in the Week page's people list. Every family-facing
-renderer goes through it: `render.ts` (mealText, dishesFor, notesFor, so the plan message and the Week page), `meals.ts` (people),
+renderer goes through it: `render.ts` (mealText, dishesFor, notesFor, so the plan facts and the Week page), `meals.ts` (people),
 `keep.ts` (savedRules, recapText; savedLine, groupSaved and `shapes.ts sayShape` word the "Saved: ..." lines, which since
-owner 18 Dec never go to chat: `cycle.ts SAVED_LINE`; they become plain facts, `keep.ts keptFacts`, in the answer's `kept` { facts, plan } with `routes.ts keptSay`, and the Butler acknowledges them in its own words; with update_plan owed the facts wait in `cycle.ts keptOwed` and go with its answer; before the first plan nothing is noted); a need's stored words with the placeholder are
+owner 18 Dec never go to chat: `cycle.ts SAVED_LINE`; they become plain facts, `keep.ts keptFacts`, in the answer's `kept` { facts, plan } with `routes.ts KEPT_SAY`, and the Butler acknowledges them in its own words; with update_plan owed the facts wait in `cycle.ts keptOwed` and go with its answer; before the first plan nothing is noted); a need's stored words with the placeholder are
 said the same way (`sayPeople`). Parent and sibling words ("Dad", "Appa", "Nani") stay as names. The model's own view keeps the
 saved name (`context.ts nameOf`, `plan.ts rulesSection`). The words are the owner's: a member who writes is named by
 Flock before the read (`edits.ts nameSpeakers`), so a message to the Family group says "your husband" only of someone who has

@@ -1,5 +1,16 @@
 # Changelog
 
+## 5.6.3-beta.3
+
+The rest of your assistant's messages about meals are its own words too (owner, 21 Dec).
+
+- Setup, your first plan, a plan asked for during setup and every answer in the chat: the planner gives your assistant the facts and what it would like to know and why, and your assistant says and asks it in its own words. The first plan is still 3 days, and a plain "OK" still plans the rest of the week.
+- A question counts as asked only when your assistant really asked it, in any words. One it skipped comes again; one you were asked does not. The planner no longer compares words to find out.
+- One question at a time: when a change to your first plan is shown, whether it looks right now is asked first, and the grocery question comes with the next answer.
+- Whether you, or your partner, want to connect a grocery account of your own comes until it was really asked, on two days at most, and an unrelated "ok" is no longer taken as the answer.
+- For agents: `tell`, `update_plan` and `plan` never answer `message`, `messages`, `say`, `instructions` or `post_message`; the first plan and a quick plan answer `facts` with `open_questions`; a plan that could not be made is `facts.failed`. `question_asked` also takes `own_account:<person>`, the id a focus gives. Works on Flock 0.35.0.
+- No reply-writer model call for the first plan or a plan asked for during setup.
+
 ## 5.6.3-beta.2
 
 Your assistant decides what to tell you (owner, 21 Dec: the app informs, the agent decides what and how to share, if at all).

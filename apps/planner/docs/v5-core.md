@@ -54,8 +54,8 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    questions. Returns changes to the tree (nodes and their needs) / routine (slots, where, cooks) / weights, the setup question
    ids answered (also when their facts are already saved), `partly` (an open setup question answered in part: only its missing
    piece, worded to recall what they said; the setup status asks that in place of the question, once: the next reply that answers it
-   closes it (`answers_ask`: a bare "no" counts, a line wholly about something else does not, `cycle.ts answersAsk`), but only
-   once its ask was really sent, an assistant line since the hand-out carrying most of its words, `closeHandedOut`;
+   closes it (`answers_ask`: a bare "no" counts, a line wholly about something else does not, `cycle.ts answersAsk`), unless the
+   read says it was never asked (`not_asked`: the ids no assistant line asked, in any words, `closeHandedOut`);
    a quick plan sent in its place takes the hand-out back), `touches` (planned meals it
    changes, with what the family wants there; owner, 8 Dec: a meal named with no day, "curd rice for Aarav for dinner", is the
    next one of that meal still ahead, today's when it has not been eaten yet by the time now the read is given, else
@@ -67,9 +67,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    saved); it sets `setup.settledAt`. `plan_range { from, to } | null` is a range they ask to have planned ("the whole week",
    "till next Saturday"): after the message, those days are planned where nothing is planned yet (`planRange`, fill only), and
    it is one message with the turn's other steps (the whole plan from today). The setup's first plan is 3 days (owner, 10 Dec,
-   `FIRST_PLAN_DAYS` = 3 from its first day, and any later day the plan call asks for). Its message is the plan only (no saved
-   lines before it: the plan is what the family checks), closed by one short line (`keep.ts FIRST_PLAN_CLOSE`: does it look
-   right, the rest of the week follows); the reply's words are left out. The rest of the setup week (`SETUP_WEEK_DAYS` = 7 from
+   `FIRST_PLAN_DAYS` = 3 from its first day, and any later day the plan call asks for). Its answer is the plan's meals
+   as facts and one thing to find out, whether it looks right (`setup.ts FIRST_PLAN_QUESTION`; no saved lines: the plan is what
+   the family checks). The rest of the setup week (`SETUP_WEEK_DAYS` = 7 from
    the first plan's first day) is planned by the tell that answers it: an OK (`plan_ok`), a meal they touched or a meal the turn
    changed, in the same call and one message (`cycle.ts restOfSetupWeek`, `setup.ts restOfWeek`: the days from today with no
    saved slot-day and some slot of the family's on them, fill only); a household that answered it with days still open is
@@ -84,7 +84,7 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    ordered in that day is saved as that); from 16:00 on it starts tomorrow. Later plans and quick plans are unchanged. A meal
    nobody cooks is saved with its `skip`, never left out. The interview always completes (owner, 7 Dec): a plan asked for
    before the setup questions are done (`planner_plan`, or a `plan_range` through tell) is a quick answer, never
-   `setup.firstPlan`, whose message ends with `SETUP_OFFER` ("I have a few more questions ... Shall I continue with them?");
+   `setup.firstPlan`, given with whether to go on with the questions (`SETUP_OFFER_QUESTION`);
    `setup.offer` holds it until the next family reply, which goes on (the read's `setup_continue` true, or a setup question
    answered) or pauses the questions (`setup.paused`: no question asked until they say go on or the next plan offers again).
    Once every question is asked, the first plan is `FIRST_PLAN_DAYS`, also when fewer days are asked for. Lines not about food (school, classes, sign-ins, sharing, order
@@ -142,20 +142,18 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    model's scores x the household's weights) is higher. A round that is no better is dropped and the next one tries the failing
    meals not tried yet, also those the dropped round's scoring found on meals it did not change; the loop stops when nothing is
    left to try. The family's own edits and past days are never changed.
-5. **Reply** (`core/reply.ts` 1 call, `core/render.ts`): after a change, the message shows only the changed meals (owner, 8
+5. **Answer** (`cycle.ts PlanFacts`, `core/render.ts`): facts, never text to send (owner, 19 and 21 Dec). After a change they hold only the changed meals (owner, 8
    Dec, `cycle.ts changeShown`), with the meals a question beside it names; the whole plan from today (every planned day, in day
    and slot order) only when the change touched more than half of the planned meals ahead (`WHOLE_PLAN_SHARE` = 0.5) or they asked
    to see the plan (a `plan_question` naming no meal). A question about the plan shows only the meals its `plan_meals` name
    ("what's for dinner tonight?": tonight's dinner, `askedMeals`), the whole plan only when it names none (owner, 7 Dec); a new
-   range shows that range. One call writes the short words from what the read understood, the meals actually changed and saved,
-   and only the meals shown (owner, 8 Dec: "whats dinner tomorrow" showed Wednesday's dinner and the words named Tuesday's);
-   when those are only some of the planned meals, code checks the words (`strayDishes`: a dish of a planned meal not shown, named
-   as whole words after the shown dishes' own names are taken out), asks once more with the dishes it named, and then uses words
-   built from the shown meals ("Here is Wednesday dinner.", `shownWords`). "Why is this in the plan?" still sees the whole plan. The
+   range shows that range. The reply call (`core/reply.ts`, 1 call) runs only for its
+   question about a clash of the family's own rules: after a change, and for days planned after the first plan. Its words are never
+   sent; a confirm's reason goes as a note, checked first against the meals shown (`strayDishes`, asked once more, then
+   `shownWords`) and against the saved plates (`unsavedClaims`). The
    Week page link goes only with the whole plan (owner, 8 Dec, `cycle.ts wholePlanShown`): the first plan, a new weekly plan, a
    turn joined into the whole plan, or a change or question that shows every planned meal ahead. A one-meal answer, a change
-   showing only the changed meals, and a quick plan during the setup questions go without it (`render.ts messageText` takes the
-   link as optional). The days read as the chat lists them (owner, 10 Dec, `render.ts daysText` with the slots, `planDaysText`
+   showing only the changed meals, and a quick plan during the setup questions go without it. The plan kept for the read (`keepAsGiven`) lists its days as (owner, 10 Dec, `render.ts daysText` with the slots, `planDaysText`
    for a stored plan): each day the family's meals in reading order (Breakfast, Lunch, Dinner), then each box on its own line; a
    dish made for someone that their box that day holds goes only on the box's line, never also "for them" on the family meal's;
    people by their names, the owner too (`ownerName`: their node's own name, else the speaker Flock relays as the owner, else
@@ -163,7 +161,7 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    or a slot's list still finds wrong after the last revise round (`loop.ts unfixed`) goes to the log only, never the chat; a
    dish taken off a plate for a hard "no X" (`struck`) is still said. And, when something still fails after the loop, one short can-do question asking which way they prefer (owner, 1 Dec: the
    plan goes out with its best version and that question, never "it didn't fit"; the answer goes through tell and becomes a
-   need). Only a model call that truly failed says "Your plan is on its way." It never claims a change that
+   need). A model call that truly failed is a fact (`failed`: `PLAN_FAILED`). It never claims a change that
    was not saved, answers a question about the plan from the plan, never sees scores as numbers and is told never to mention
    checks, rules, ids or reasons. It also gets `questionsAsked`: the questions already sent (the read's and its own, kept in
    `setup.questions` only once sent, at most 20), each with whether it is closed and the family's line that followed, and never
@@ -177,10 +175,11 @@ After feedback the whole plan is checked again: an untouched meal changes only w
 | op | calls (nothing fails / each revise round adds 2) |
 |---|---|
 | update during setup | 1 (read); 0 for no new family line |
-| update / feedback touching meals | 4 (read, plan, score, reply) |
+| update / feedback touching meals | 4 (read, plan, score, reply); 3 through update_plan (no reply) |
 | update / feedback with a rule and no meal touched | 2 (read, score) when nothing fails |
-| a question about the plan | 2 (read, reply); 3 when the words named a meal not shown and were asked again |
-| plan (the first 3 days), make_plan (a week) | 3 (plan, score, reply) |
+| a question about the plan | 1 (read) |
+| plan: the first plan, a quick plan | 2 (plan, score) |
+| plan: days asked for later | 3 (plan, score, reply) |
 | status, set_answered | 0 |
 
 At most 4 revise rounds: 11 calls for a plan that keeps improving, 12 for feedback.
@@ -242,8 +241,8 @@ server/core/
   score.ts           step 3 (the LLM scorer)
   decide.ts          step 3 on the decision model (selectable), reasons only for what failed
   loop.ts            plan -> score -> revise, kept only when better
-  reply.ts           step 5's words
-  render.ts          the plain list and the message envelope
+  reply.ts           step 5's question about a clash of the family's own rules
+  render.ts          the plain list and the meals as facts
   context.ts         how the household and meals are shown to the model
   cycle.ts           the operations: message (update / feedback), plan a range
   setup.ts           status: the setup questions as the Butler asks them (before the first plan: the meals question,
@@ -267,72 +266,30 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
 - `tell { lines: [{ id?, text, who? }], butler? }`: every food or plan message from the family, word for word, several lines
   in one call: setup answers, needs, visits, swaps, how a dish went, the reminder's questions, new dishes a week, "skip that".
   Lines already read (by id or words) change nothing; one change at a time per household (an in-process lock). Answers
-  `{ applied, saved, confirm, changed, message?, post_message?, done, focus, act_now?, not_read_yet?, say? }`.
-  A `message` comes with `post_message: true`: Flock posts it in the chat itself as its own message and tells the Butler it
-  went (`message_sent`), so the focus's next question is a message of its own after it (owner, 7 Dec).
-  **After the first plan** (5.6.1-beta.8, owner 19 Dec: "everything is dynamic") there is no `message`: the grocery
-  question, when due, is in the `focus` for the Butler's own words (`question_asked` once it asked it). The rest is `facts` { changed?, meals?, rules?, notes?, failed?,
-  sources?, week_link? } (meals as `{ date, day, meal, dishes }`) with `facts_say`, the one instruction: the Butler answers
-  in its own words, short, the Week page link when the whole plan or the rest of the week is the subject. An OK to the first
-  plan answers the note "The rest of the week is planned: <day> to <day>." and the `week_link`, no day list. With a plan
-  update owed, `next` says to call update_plan in the same turn and answer from its facts.
-- `update_plan { meals? }`: re-plans the meals tell's `plan_update` named. Before the first plan `{ ok, message, changed }`;
-  after it `{ ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, kept?, kept_say? }`, or
-  `{ ok: false, facts: { failed }, facts_say }`; no reply-writer call.
-- `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week. After the first plan
-  (not a quick plan) it answers `{ ok, from, to, facts: { meals, week_link }, facts_say, confirm }` (days already
-  planned: those days' facts, `already_planned: true`).
-
-Recipes: `save_recipe`, `set_dish_video`. Shopping operations are unchanged. The app's skill (`skills/planner`) says how to use
-them; the setup skill (`skills/planner-setup`) the setup. The Week page reads `GET /api/weeks/:monday` (WeekView / MealView /
-DishView, a dish's `for_people` from the same view the message uses) and writes its own edits with `POST /api/slot-days`.
-`GET /api/family` answers only names, slot names, the house row and the shopping apps (no Family page).
-
-## Old modules: disabled, kept as reference
-
-The old modules are moved to `server/legacy/` (excluded from tsconfig, the build and the default test run; their tests are
-kept beside them). Nothing in the live server imports them. `server/legacy/README.md` lists each module, what it tried to
-handle and the eval lesson. The real cases they handled are carried into the prompts and into tests as model context, not as
-code checks; the table below says which came from where.
-
-| learning | from | now |
-|---|---|---|
-| A child's box: one simple dish, school days only, follows lunch when they say so | read.ts, plates.ts, makePlan.ts | plan prompt, test |
-| An adult carrying the home lunch stays at lunch, no separate box | makePlan.ts | plan prompt |
-| A diabetic elder's "two phulkas, no rice at night": kept by his plate's dishes; a note only where his plate differs | notes.ts, mealNotes.ts | plan prompt, render |
-| A fast until evening: off breakfast and lunch, light own plate at dinner | read.ts, exceptions.ts | plan prompt |
-| A fast with no day is asked, never applied every day | read.ts | read prompt (ask when unsure) |
-| Fast foods: sabudana, fruit; no grains; accompaniments alone are no plate | planChecks.ts | score prompt |
-| Visiting vegetarian parents: no meat anywhere they eat; their rule holds only while they stay | planChecks.ts, factChecks.ts | plan + score prompts, test |
-| A rule said about one group is that group's, not the house's | factChecks.ts (failure) | read prompt |
-| "Next Friday" is the model's ISO date, never code's | dates.ts (failure) | read prompt, test |
-| No main food twice a day (potato three times) | mainFoods.ts | score prompt (variety) |
-| One sabzi is a plate cap, not a cook cap | rules.ts, makePlan.ts | read prompt (requirement scope) |
-| Sambar and rasam are mains; curd, chutney, papad are sides | rules.ts | plan prompt |
-| A category ("Dal": which dal?, "Sabzi", "Usual sabji") is never a dish | migrateMeaning.ts, dishType.ts | plan prompt, scorer, read prompt, tests, replay report |
-| A swapped-out dish does not come back that week | changes.ts | score prompt (variety) |
-| No dish two days running or at lunch and dinner the same day | fillWeek.ts | findings (facts), score prompt (judgement) |
-| Effort is the cook's real work: shared dough or pot counts once | blocks.ts, window.ts | score prompt (sessions) |
-| The cook's time is per visit, from the family's words | visitTime.ts | score prompt |
-| An allergy: garnish is a note, a main ingredient is out | planChecks.ts, allergy.ts | plan + score prompts |
-| Eggs a few times a week, paneer 2 to 3, dal every couple of days | factors.ts, mainFoods.ts | score prompt (variety) |
-| The plan is a suggestion; the family's edits are kept | docs, changes.ts | loop (edited meals locked) |
-| Never internal reasons in replies | planLoop.ts (failure) | render.ts, score prompt, test |
-| A low score is improved in small steps, then one question | planLoop.ts | loop.ts |
+  `{ applied, saved, confirm, changed, facts?, facts_say?, kept?, kept_say?, plan_update, next?, done, focus, act_now?, not_read_yet? }`.
+  `facts` { changed?, meals?, rules?, notes?, failed?, sources?, week_link?, open_questions? } (meals as `{ date, day, meal,
+  dishes }`) come with `facts_say`, the one instruction: whether, what and how to tell them is the agent's (owner, 21 Dec). An
+  OK to the first plan answers the note "The rest of the week is planned: <day> to <day>." and the `week_link`, no day list.
+  With a plan update owed, `next` says to call update_plan in the same turn and answer from its facts.
+- `update_plan { meals? }`: re-plans the meals tell's `plan_update` named: `{ ok, changed, facts: { changed?, meals?, notes?,
+  week_link? }, facts_say, kept?, kept_say? }`, or `{ ok: false, facts: { failed }, facts_say }`; no reply-writer call.
+- `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week: `{ ok, from, to, facts: {
+  meals, week_link }, facts_say, confirm }` (days already planned: those days' facts, `already_planned: true`). The first plan
+  and a quick plan have `open_questions` in place of the `week_link`.
 
 ## Tests
 
 - `core/profile.test.ts` (M1): the real setup chats through update; the profile saved as the read gave it; dates as the model
   wrote them; scope kept; one call.
 - `core/firstPlan.test.ts` (M2): plan, score, revise, reply; "Dal" and a leaky box revised away; a worse round not kept; no
-  internal words in the message.
+  internal words in the facts.
 - `core/feedback.test.ts` (M3): feedback writes the rule, re-plans the touched meal, fixes an untouched meal that now breaks it;
   the parents' meat plate replaced; edits locked; a failed read loses nothing.
 - `core/edits.test.ts`: applying the read's changes.
 - `scripts/replay-read.ts`: the extraction replay: both families' real setup and feedback lines through the read step only, the
   saved household checked against every fact they said (also `--check-db` on an eval home).
 - `scripts/replay-v5.ts`: the real conversations (core/fixtures) on a real model, with a report (calls, categories saved as
-  dishes, internal words in messages, the household and the plan). `scripts/replay-v5.test.ts` runs it on a fake model.
+  dishes, internal words in the facts, the household and the plan). `scripts/replay-v5.test.ts` runs it on a fake model.
 - `core/plates.test.ts`: one plate per person; a weekday lunch for two adults with missi roti fails both and is revised; a
   child's missi roti beside the adults' phulka passes; no household plate stands in for people; scores kept per meal.
 - `core/slots.test.ts`: a day's meals on the Week page in the family's slot order (`meals.ts weekView`, `slots.ts inSlotOrder`), not
