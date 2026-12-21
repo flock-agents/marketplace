@@ -42,7 +42,7 @@ describe("the routines start when the planner is ready", () => {
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.35.0");
-    expect(manifest.version).toBe("5.6.3-beta.3");
+    expect(manifest.version).toBe("5.6.3-beta.5");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -180,7 +180,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.6.3-beta.3");
+    expect(manifest.version).toBe("5.6.3-beta.5");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -251,8 +251,8 @@ describe("the agent's interface", () => {
   it("the meal questions are the contract's, in its order", () => {
     // 17 Dec (owner): who cooks, the cook, her days off, who decides, who eats where and the children's food and box are not asked.
     expect(askedIds()).toEqual(["pain", "apps", "familyBreakfast", "familyLunch", "familyDinner",
-      "differently", "ownDish", "special", "subscriptions", "connectLater", "orderFindings", "final"]);
-    for (const gone of ["whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame", "childMeals", "people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn", "prepHabit"])
+      "subscriptions", "connectLater", "orderFindings", "final"]);
+    for (const gone of ["differently", "ownDish", "special", "whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame", "childMeals", "people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn", "prepHabit"])
       expect(askedIds(), gone).not.toContain(gone);
     expect(first("pain").ask).toBe("What's the hardest part of meals for you? Or something else.");
   });
@@ -260,7 +260,7 @@ describe("the agent's interface", () => {
   it("each fact is the contract's, each help names what it fills, and every meal question is read in their words", () => {
     const fills: Record<string, string[]> = {
       familyBreakfast: ["pastWeek.breakfast:text"], familyLunch: ["pastWeek.lunch:text"],
-      familyDinner: ["pastWeek.dinner:text"], differently: ["differently:text"],
+      familyDinner: ["pastWeek.dinner:text"],
     };
     for (const [id, f] of Object.entries(fills)) for (const q of setup.filter((x) => x.id === id)) {
       expect(q.fills, id).toEqual(f);
@@ -278,10 +278,6 @@ describe("the agent's interface", () => {
     for (const [id, meal] of [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"], ["familyDinner", "dinner"]])
       expect(first(id).ask).toBe(`What do you usually eat for ${meal}? Recall what you had in the last few days too. A voice note works best.`);
     for (const q of setup) expect(`${q.ask} ${q.reask ?? ""}`, q.id).not.toMatch(/orders the groceries|buys the groceries/);
-    // Allergies, fasts and the rest are "anything special", asked with the confirms after the four rounds (A1); nothing read back.
-    expect(first("special").ask).toBe("Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?");
-    for (const id of ["differently", "ownDish"]) expect(first(id).required, id).toBe("later");
-    expect(first("differently").ask).toBe("Does anyone eat differently: something they don't eat, an allergy, less spice or salt, a fasting day, or something extra on their plate?");
   });
 
 
@@ -294,7 +290,7 @@ describe("the agent's interface", () => {
 
   it("a recall carries what was heard and nothing else; {{children}} only where there are children", () => {
     const recalls = setup.filter((q) => q.recall !== undefined);
-    expect(recalls.map((q) => q.id)).toEqual(["familyBreakfast", "familyLunch", "familyDinner", "differently"]);
+    expect(recalls.map((q) => q.id)).toEqual(["familyBreakfast", "familyLunch", "familyDinner"]);
     for (const q of recalls) {
       const r = q.recall!;
       expect(r, q.id).toMatch(/\{\{heard\}\}/);

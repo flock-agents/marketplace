@@ -39,10 +39,9 @@ describe("replay-v5", () => {
 
   // 5.6.1-beta.6: no setup question is asked more than twice (setup.ts MAX_ASKS), so a read that answers nothing no longer keeps
   // the conversation from its first plan: the plan is made in it (step 6), and the broken shapes are counted on that plan.
-  // Its Butler asks "Anything special?" in its own words, which the read says (`asked`): never asked, it would stay open.
   it("a read that answers nothing still reaches the first plan (two asks at most), and counts the broken shapes on it", async () => {
     const plan = (req: ModelRequest) => ({ meals: asked(req).map((t) => ({ ...t, status: "cook", dishes: ["Egg curry", "Rice"], plates: [{ who: "household", dishes: ["Egg curry", "Rice"] }] })) });
-    const fake = fakeModel({ read: [{ asked: ["special"], answered: [], touches: [], saved: ["noted"] }], plan: [plan], revise: [plan], judge: [{ categories: [] }],
+    const fake = fakeModel({ read: [{ answered: [], touches: [], saved: ["noted"] }], plan: [plan], revise: [plan], judge: [{ categories: [] }],
       score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] }], reply: [{ message: "Here's a start.", question: "" }] });
     const rows: CallRow[] = [];
     const report = await replay("owner-exp25", { model: wrap(fake, rows), rows, now: new Date("2026-12-01T10:00:00"), label: "fake",

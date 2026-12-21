@@ -39,8 +39,6 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
    *  "no", "nothing special" or "ok" counts. False only for lines wholly about something else (a birthday party, a bill
    *  reminder): a handed-out question stays open (cycle.ts closeHandedOut). True when the read leaves it out. */
   answersAsk: boolean;
-  /** The open setup questions the assistant put to them just before these lines, in any words, by id (cycle.ts wasPut). */
-  asked: string[];
   /** Dishes they put on their options for a meal ("as an option", "sometimes"): the dish list, never a need. */
   options: OptionAsked[];
   /** They asked what is saved (rules and options), for a day and meal (null for any): code lists it (keep.ts savedRulesText). */
@@ -479,12 +477,6 @@ dinner"). False for a "later", "not now" or "skip" that answers the question jus
 "setup_restart": true only when they ask to do the setup or the meal planning over from the start ("lets start the meal planning from
 start", "do the meal planning setup again", "start over"). False otherwise, never for changing a dish ("change Saturday's dinner to
 rajma") or planning a day again ("plan tomorrow again"); it is no fact of the household either.
-"special" goes in "answered" only when the new lines themselves answer that question: what someone doesn't eat or can't have, said
-in reply to it, or that there is nothing like that ("nobody has any allergy", "nothing special", a bare "no" to the assistant's
-line that asks it). Never from what is already saved, and never for a food named in answer to something else.
-"asked": the ids of the open setup questions the assistant really put to them: a line of the assistant's among the new lines, or its
-last line before them, asks it, in any words and any language ("any allergies at home?", "kisi ko kuch mana hai?" ask "special"). []
-when none does.
 "answers_ask": true when the new lines reply to the question the assistant asked (an open setup question, a question of the
 planner's, the saved setup read back, the grocery apps question, the assistant's last question in the chat) or say anything about
 the household's meals, food or groceries. A short reply is an answer, whatever it says: "no", "nope", "nothing", "nothing
@@ -573,13 +565,12 @@ export const READ_SCHEMA = {
     setup_continue: { type: ["boolean", "null"] },
     setup_stop: { type: "boolean" },
     setup_restart: { type: "boolean" },
-    asked: { ...STRS, description: "Ids of the open setup questions an assistant line among the new lines, or its last one before them, asks, in any words; [] when none does." },
     answers_ask: { type: "boolean", description: "The new lines reply to the assistant's question (a bare \"no\", \"nothing special\", \"ok\" too) or are about the household's meals, food or groceries; false only when they are wholly about something else." },
   },
 };
 
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; setup_stop?: boolean; setup_restart?: boolean; answers_ask?: boolean; asked?: unknown[];
+  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; setup_stop?: boolean; setup_restart?: boolean; answers_ask?: boolean;
   options?: Partial<OptionAsked>[]; rules_asked?: { weekday?: unknown; meal?: unknown } | null; one_meal?: { on?: unknown; quote?: unknown; by?: unknown } | null;
   dish_contents?: { dish?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[];
   prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; cannot?: unknown[]; };
@@ -696,7 +687,6 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     setupRestart: j.setup_restart === true,
     // Left out, the lines count as an answer (the closing rule before 5.6.1-beta.7's fix): only an explicit false holds it open.
     answersAsk: j.answers_ask !== false,
-    asked: (Array.isArray(j.asked) ? j.asked : []).map(str).filter(Boolean),
     options: (Array.isArray(j.options) ? j.options : []).filter((o) => str(o?.dish) && str(o?.meal)).map((o) => ({ dish: str(o.dish), meal: str(o.meal),
       weekdays: (Array.isArray(o.weekdays) ? o.weekdays : []).map(str).filter(Boolean),
       every_days: typeof o.every_days === "number" && o.every_days > 0 ? Math.round(o.every_days) : null, quote: str(o.quote) })),

@@ -90,7 +90,7 @@ describe("the grocery question with the reply to the first plan's OK", () => {
     const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
-      setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner", "special"] } }, "test");
+      setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner"] } }, "test");
     const first = await k.op("plan", {});
     expect(first.ok).toBe(true);
     expect(k.planner.week.households.load().setup.firstPlan?.sentAt).toBe(at.toISOString());
@@ -149,7 +149,7 @@ describe("the grocery question with the reply to a change to the first plan", ()
     const k = await boot({ model: fakeModel({ read: [change], plan: [planOf("Poha"), planOf("Khichdi")], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
-      setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner", "special"] } }, "test");
+      setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner"] } }, "test");
     expect((await k.op("plan", {})).ok).toBe(true);
     const r = await k.op("tell", { lines: [{ id: `${at.getTime() + 60_000}-a`, text: "make khichdi tonight", who: "Owner" }] });
     expect(r.message).toBeUndefined();
@@ -242,7 +242,7 @@ describe("a first plan with no reply: the grocery question on the next 9 am mess
     const MON = "2026-11-23", TUE = "2026-11-24", WED = "2026-11-25";
     let t = new Date(2026, 10, 24, 9, 0).getTime();
     const k = await boot({ now: () => new Date(t), model: fakeModel({ read: [{ touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: false, question: null }] }) });
-    k.planner.week.households.save({ household: emptyHousehold(), setup: { ...emptySetup(), answered: ["familyDinner", "special"],
+    k.planner.week.households.save({ household: emptyHousehold(), setup: { ...emptySetup(), answered: ["familyDinner"],
       firstPlan: { from: TUE, to: "2026-11-26", sent: MON, sentAt: new Date(2026, 10, 23, 17, 0).toISOString() } } }, "app");
     k.kit.sqlite.run("UPDATE house SET time_asked_at = 'earlier'");
     if (o.meals !== false) k.plan([{ date: WED, slot: "Dinner", dishes: [{ name: "Rajma" }] }]);
@@ -414,7 +414,7 @@ describe("setup is done the moment the first plan went (owner, 17 and 18 Dec)", 
     const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at2 });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
-      setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner", "special"] } }, "test");
+      setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner"] } }, "test");
     expect((await k.op("plan", {})).ok).toBe(true);
     expect((await k.op("status")).done).toBe(true);
     expect(k.planner.week.households.load().setup.doneAt).toBeTruthy();

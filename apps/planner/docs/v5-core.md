@@ -55,8 +55,7 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    ids answered (also when their facts are already saved), `partly` (an open setup question answered in part: only its missing
    piece, worded to recall what they said; the setup status asks that in place of the question, once: the next reply that answers it
    closes it (`answers_ask`: a bare "no" counts, a line wholly about something else does not, `cycle.ts answersAsk`), but only
-   once its ask was really sent, an assistant line since the hand-out carrying most of its words, `closeHandedOut`; "anything special?"
-   also when the read's `asked` says it was put in other words, or its `answered` that the new lines are its answer, `wasPut`;
+   once its ask was really sent, an assistant line since the hand-out carrying most of its words, `closeHandedOut`;
    a quick plan sent in its place takes the hand-out back), `touches` (planned meals it
    changes, with what the family wants there; owner, 8 Dec: a meal named with no day, "curd rice for Aarav for dinner", is the
    next one of that meal still ahead, today's when it has not been eaten yet by the time now the read is given, else
@@ -248,7 +247,7 @@ server/core/
   context.ts         how the household and meals are shown to the model
   cycle.ts           the operations: message (update / feedback), plan a range
   setup.ts           status: the setup questions as the Butler asks them (before the first plan: the meals question,
-                     "anything special?", the planner's own follow-ups, prep, a child's name; each asked at most twice)
+                     the planner's own follow-ups, prep, a child's name; each asked at most twice)
   sendTo.ts          who is in the planner's chat (for the spouse's own ask)
   routes.ts          the HTTP routes behind the ops
   app.ts             puts it together (database, model, clock and household facts handed in)
@@ -264,7 +263,7 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
   `usable`, worded with `family.shareReason` from `flock.app.json`; the planner never asks it itself. Once a paid cook's visits
   are saved with no time of day or no time to cook, it asks for them once, recalling her days and meals (`cookTime`). A child
   known only by a description (a person node named "my toddler", "the kid") has their name asked once, merged into the next
-  round's question or the confirms (`childName`); the read renames that node on the answer, its id kept.
+  round's question or alone after it (`childName`); the read renames that node on the answer, its id kept.
 - `tell { lines: [{ id?, text, who? }], butler? }`: every food or plan message from the family, word for word, several lines
   in one call: setup answers, needs, visits, swaps, how a dish went, the reminder's questions, new dishes a week, "skip that".
   Lines already read (by id or words) change nothing; one change at a time per household (an in-process lock). Answers

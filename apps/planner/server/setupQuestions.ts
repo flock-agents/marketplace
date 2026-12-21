@@ -16,17 +16,11 @@ export const AFTER_PLAN = new Set(["apps", "connectLater", "orderFindings"]);
  *  together, what they usually eat with the last few days as examples, as ONE question (setup.ts mealsAsk); the three ids stay
  *  apart, so a skipped meal is kept per meal. Who cooks, the cook's days, who decides, who eats where and the children's food
  *  and box are not asked: what the family says about them in their own words is still read and saved, and a box is their
- *  routine only when they mention it. Then "anything special?" once, with the confirms. Nothing said or saved is read back:
- *  the first plan is what the family checks. */
+ *  routine only when they mention it. Nor is an allergy, a diet or a fast (owner, 22 Dec): one they mention is saved as any need.
+ *  Nothing said or saved is read back: the first plan is what the family checks. */
 export const ROUNDS: { name: string; ids: string[] }[] = [
   { name: "meals", ids: ["familyBreakfast", "familyLunch", "familyDinner"] },
 ];
-/** "Anything special?" (something someone doesn't eat, an allergy, a fasting day): asked once with the confirms, before the
- *  first plan; a reply that answers it closes it, a bare "no" too (a line about something else does not: cycle.ts closeHandedOut). */
-export const SPECIAL_ID = "special";
-export const SPECIAL_ASK = QUESTIONS.find((q) => q.id === SPECIAL_ID)!.ask;
 /** The meal each meals-round question is about: a skipped one ("breakfast we can decide later") is not planned until they ask
  *  for it (owner, 7 Dec). */
 export const MEAL_QUESTIONS: Record<string, string> = { familyBreakfast: "breakfast", familyLunch: "lunch", familyDinner: "dinner" };
-/** Asked by "anything special": done once it is answered. */
-export const IN_SPECIAL = new Set(["differently", "ownDish"]);
