@@ -190,6 +190,26 @@ describe("update_plan with a target still missed", () => {
     expect(r3.facts.still_short.find((x: { person: string }) => x.person === "Mom").dates).toEqual(dates);
   });
 
+  // Owner, 22 Dec: at most 3 found dishes are offered; when the scorer failed someone's target, the 3 richest in its nutrient per
+  // serving. Every found dish stays in the dish book.
+  it("found dishes offered for a target: the 3 richest in its nutrient per serving; all of them kept as suggestions", async () => {
+    const at = week[0]!, pasta = two(at.date, at.meal, ["Pasta"]);
+    const protein: Record<string, number> = { "Test dish one": 4, "Test dish two": 20, "Test dish three": 9, "Test dish four": 15, "Test dish five": 30 };
+    const fail = (req: { user: string }) => ({ items: scorerItems(req).map((x) => ({ id: x.id, fail: x.id.startsWith("T"), why: x.id.startsWith("T") ? "Mom is short on protein" : "fine",
+      change: x.id.startsWith("T") ? "more protein" : "", quality: 3 })), missing: "vegetarian breakfasts with more protein" });
+    const model = fakeModel({ plan: [{ meals: [pasta] }], score: [fail], revise: [{ meals: [pasta] }],
+      find: [{ dishes: Object.keys(protein).map((dish) => ({ dish, meal: at.meal, contains: ["moong"] })) }],
+      numbers: [numbersAnswer((dish) => ({ unit: "katori", kcal: 200, protein_g: protein[dish] ?? 6, carbs_g: 30, fat_g: 5, fibre_g: 3 }))] });
+    const k = await family(model);
+    const r = await k.op("update_plan", { change: "pasta for dad Wednesday breakfast", meals: [{ date: at.date, meal: at.meal }] });
+    expect(model.purposes()).toContain("find");
+    expect(r.facts.found.map((f: { dish: string }) => f.dish)).toEqual(["Test dish five", "Test dish two", "Test dish four"]);
+    expect(r.facts.found[0].numbers).toContain("30 g protein");
+    const { library } = await import("../db/schema");
+    const book = (k.kit.db as never as { select: () => { from: (t: unknown) => { all: () => { name: string; suggested: unknown }[] } } }).select().from(library).all();
+    expect(book.filter((x) => x.suggested).map((x) => x.name).sort()).toEqual(Object.keys(protein).sort());
+  });
+
   it("the plan and revise prompts ask for the blocker in left_out, in plain words; the schema carries its fields", async () => {
     const { PLAN_SCHEMA, REVISE_SYSTEM, TARGET_HABIT_RULE } = await import("./plan");
     const flat = (t: string) => t.replace(/\s+/g, " ");
@@ -241,5 +261,20 @@ describe("update_plan: dishes found for what the plan is missing", () => {
     const kept = await k.op("tell", { keep_dishes: ["Methi thepla"] });
     expect(kept).toMatchObject({ ok: true, kept: ["Methi thepla"] });
     expect(libraryNames(db)).toContain("Methi thepla");
+  });
+
+  // Owner, 22 Dec: at most 3 offered; with no target failed, the first 3 as found.
+  it("with no target failed, the first 3 found are offered", async () => {
+    const named = { date: "2026-12-02", meal: "Dinner" };
+    const fail = (req: { user: string }) => ({ items: scorerItems(req).map((x) => ({ id: x.id, fail: x.key === "2026-12-02 Dinner", why: "the same sabzi again",
+      change: x.key === "2026-12-02 Dinner" ? "a different dinner" : "", quality: x.key === "2026-12-02 Dinner" ? 1 : 3 })), missing: "new vegetarian dinners" });
+    const names = ["Test dish one", "Test dish two", "Test dish three", "Test dish four", "Test dish five"];
+    const model = fakeModel({ plan: [{ meals: [meal("2026-12-02", "Dinner", ["Roti", "Aloo gobi"])] }], score: [fail],
+      find: [{ dishes: names.map((dish) => ({ dish, meal: "Dinner", contains: ["moong"] })) }],
+      numbers: [numbersAnswer((dish) => ({ unit: "katori", kcal: 200, protein_g: 10 + 5 * names.indexOf(dish), carbs_g: 20, fat_g: 8, fibre_g: 3 }))],
+      revise: [{ meals: [meal("2026-12-02", "Dinner", ["Roti", "Test dish two"])] }] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    const r = await k.op("update_plan", { change: "something new Wednesday dinner", meals: [named] });
+    expect(r.facts.found.map((f: { dish: string }) => f.dish)).toEqual(["Test dish one", "Test dish three", "Test dish four"]);
   });
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.6
+
+- update_plan offers at most 3 of the dishes it found and did not use: for someone's target the scorer failed, the 3 richest in that nutrient per serving (for a limit only, the 3 lightest in it); otherwise the first 3 found. Every found dish is still kept in the dish book.
+
 ## 5.8.0-beta.5
 
 - When the scorer fails a plan because the options ran out, it says what dishes are missing; the planner then finds about 8 to 12 dishes that fit the family, before its one revise. Their numbers are read (the catalog first), any a hard rule keeps off are left out, and the rest are kept in the dish book as suggestions. The revise may use them. The dishes it did not use are listed in update_plan's answer with their numbers; the Butler offers them once, and a yes keeps them as the family's own (planner_tell keep_dishes).

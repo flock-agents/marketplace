@@ -30,7 +30,7 @@ import type { Scorer } from "./score";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
 import { assumedKinds, nightsAhead, PREP_CLARIFY_START, PREP_LINE_START, prepClarifyLine, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
 import { leftOutFacts } from "./inTheWay";
-import { servingText, type FoundDish } from "./find";
+import { offeredFound, servingText, type FoundDish } from "./find";
 import { checkPlan, namedIn } from "./check";
 import { childWeightLoss, NUTRITION_ASK_ID, nutritionAskOf, targetReplacesWish, unanswered } from "./nutritionAsk";
 
@@ -912,11 +912,14 @@ export function cycle(d: CycleDeps) {
     if (uncounted) facts.notes.push(uncounted);
     if (!facts.changed.length && !done.leftOut?.length) facts.notes.push(PLAN_FITS);
     // The dishes found before the revise that the plan did not use, with their numbers, as information (owner, 21 Dec): the Butler
-    // may offer them once, and a yes makes them the family's (keepDishes).
+    // may offer them once, and a yes makes them the family's (keepDishes). At most 3 (owner, 22 Dec): when the scorer failed someone's
+    // target, the richest in its nutrient per serving; otherwise the first as found. All of them stay in the dish book.
+    const now = d.households.load().household;
     const onPlan = new Set(all.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]).map(dishKey));
     const unused = (done.found ?? []).filter((f) => !onPlan.has(dishKey(f.dish)));
-    if (unused.length) facts.found = unused.map((f) => ({ dish: f.dish, meal: f.meal, numbers: servingText(f) }));
-    const now = d.households.load().household;
+    const short = done.scores.items.find((x) => !x.ok && x.kind === "target" && x.who);
+    const target = short ? now.tree.find((n) => n.id === short.who)?.targets?.find((t) => t.nutrient === short.id.slice(short.id.lastIndexOf(":") + 1)) : null;
+    if (unused.length) facts.found = offeredFound(unused, target).map((f) => ({ dish: f.dish, meal: f.meal, numbers: servingText(f) }));
     // What the plan left out, as the planner wrote it, with code's day totals (owner, 21 Dec: the Butler phrases it).
     if (done.leftOut?.length) facts.left_out = await leftOutFacts(d.ask, { household: now, plan: all, ...(d.numbers ? { numbers: d.numbers } : {}), leftOut: done.leftOut,
       facts: (await d.facts?.().catch(() => null)) ?? null, log: d.log });

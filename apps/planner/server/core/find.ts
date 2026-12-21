@@ -9,7 +9,7 @@ import { norm } from "./catalog";
 import { checkPlan } from "./check";
 import { familyText } from "./decide";
 import { memoryStore, type IngredientGrams, type IngredientSource } from "./ingredients";
-import { LABEL, NUTRIENTS, type Measure, type Numbers } from "./nutrition";
+import { LABEL, NUTRIENTS, type Measure, type Numbers, type NutritionTarget } from "./nutrition";
 import { readNumbers } from "./numbers";
 import { presentAt } from "./presence";
 import { allNeeds, type Household, type PlannedMeal } from "./types";
@@ -77,6 +77,16 @@ export async function findDishes(ask: Ask, i: FindInput): Promise<FoundDish[]> {
   }).slice(0, MAX_FOUND);
   log(`find: found ${out.map((f) => `${f.dish} (${f.meal})`).join(", ") || "none with numbers"}`);
   return out;
+}
+
+/** The most found dishes update_plan offers the family (owner, 22 Dec: a long offer reads badly). All found stay in the dish book. */
+export const FOUND_OFFERED = 3;
+/** The found dishes offered (owner, 22 Dec): at most FOUND_OFFERED. For someone's target, the richest in its nutrient per serving
+ *  (a target with only a limit: the lightest in it); otherwise the first as found. */
+export function offeredFound(found: readonly FoundDish[], target?: Pick<NutritionTarget, "nutrient" | "min" | "max"> | null): FoundDish[] {
+  if (!target) return found.slice(0, FOUND_OFFERED);
+  const k = target.nutrient, more = target.min != null || target.max == null;
+  return [...found].sort((a, b) => (more ? b.per[k] - a.per[k] : a.per[k] - b.per[k])).slice(0, FOUND_OFFERED);
 }
 
 /** A found dish's numbers for one serving, in plain words: "one piece: 120 kcal, 8 g protein, 15 g carbs, 3 g fat, 2 g fibre". */
