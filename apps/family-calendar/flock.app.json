@@ -7,7 +7,7 @@
   },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "4.4.2",
+  "version": "4.4.3-beta.1",
   "customizable": false,
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
@@ -174,7 +174,7 @@
       },
       {
         "name": "brief",
-        "description": "The day for the family's morning or evening brief: { kind: morning | evening } (morning: today, evening: tomorrow). Answers { day, timezone, events: [{ id, title, date?: the first day, only for an event over several days, end_date: its last day (null for one day), start_time, end_time, who, location, notes, kind, status, sources, added_by, todos: { open, titles } }], changed: [{ id, title, date, status: cancelled | moved, was? }], new: [{ id, title, date, sources }], todos_due: [{ title, due, event }]: morning only, the to-dos showing; always empty in the evening }. new and changed are what came in since the last brief; each call moves that mark on. Empty lists: say nothing."
+        "description": "The day for the family's morning or evening brief: { kind: morning | evening } (morning: today, evening: tomorrow). Answers { day, timezone, events: [{ id, title, date?: the first day, only for an event over several days, end_date: its last day (null for one day), start_time, end_time, who, location, notes, kind, status, sources, added_by, todos: { open, titles } }], changed: [{ id, title, date, status: cancelled | moved | on_again, was? }], new: [{ id, title, date, sources }], todos_due: [{ title, due, event }]: morning only, the to-dos showing; always empty in the evening }. new and changed are what came in since the last brief; each call moves that mark on. A cancelled event is in changed once, whatever day it is on, and never in events: say it in one line. One a brief said was cancelled that is on again is there once too: say it is on after all. Empty lists: say nothing."
       },
       {
         "name": "get_events",
