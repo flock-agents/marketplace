@@ -15,11 +15,12 @@ export const ROUTES: Record<string, Route> = {
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
   // A joiner's own grocery apps, kept per person (core/joinerSetup.ts): joiner ctx only, never the household's apps.
   joiner_apps: (p) => ({ method: "POST", path: "/api/setup/joiner-apps", body: p }),
-  // The meals: everything the family says about food or the plan goes to tell; plan plans some days or a week (core/routes.ts).
+  // The meals (core/routes.ts): tell reads the setup's chat lines, or saves one lasting preference as given (or removes one);
+  // plan plans some days or a week; update_plan changes the meals a request names; get_plan reads the plan and what is saved.
   tell: (p) => ({ method: "POST", path: "/api/tell", body: p }),
   plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
-  // Re-plans for the change the Butler writes ({ change, meals }, with tell's plan_update fields): core/cycle.ts updatePlan.
   update_plan: (p) => ({ method: "POST", path: "/api/update-plan", body: p }),
+  get_plan: (p) => ({ method: "POST", path: "/api/get-plan", body: p }),
   // Nutrition tracking on or off for the whole family (round 4: no read, no plan; turned on, portions are assumed and read back):
   // core/cycle.ts setTracking.
   set_tracking: (p) => ({ method: "POST", path: "/api/tracking", body: p }),
@@ -67,10 +68,11 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   status: { fields: ["person"] },
   joiner_apps: { fields: ["apps", "connect_offered"] },
   plan: { fields: ["from", "days", "week_start", "replan"] },
-  update_plan: { fields: ["change", "meals", "needs", "likes", "kept", "targets"] },
+  update_plan: { fields: ["change", "meals"], need: ["change", "meals"] },
+  get_plan: { fields: ["from", "days"] },
   set_tracking: { fields: ["on", "who"], need: ["on"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
-  tell: { fields: ["lines", "butler"], flock: ["chat"] },
+  tell: { fields: ["lines", "butler", "who", "meals", "what", "kind", "target", "remove"], flock: ["chat"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
   read_until: { fields: ["app", "account"], need: ["app"] },
   record_bought_outside: { fields: ["item", "date"], need: ["item"] },

@@ -42,8 +42,6 @@ describe("the items", () => {
     const plain = scoreItems(input(plan));
     expect(plain.items.map((x) => x.id)).toEqual(["M1", "M2", "M3", "M4", "VARIETY"]);
     expect(plain.items.filter((x) => x.kind === "meal")).toHaveLength(4);
-    // Variety is always asked, never settled by code (removal round: no code counting).
-    expect(plain.settled).toEqual([]);
     // A change with one meal changed: the ask item names it; still one item a meal, never a per-meal "unasked" item.
     const changed = scoreItems(input(plan, { change: "something lighter at dinner", changes: { "2026-12-03 Dinner": "everyone: Stew A 1 bowl, was 1.5" } }));
     expect(changed.items.map((x) => x.id)).toEqual(["M1", "M2", "M3", "M4", "ASK", "VARIETY"]);
@@ -190,11 +188,10 @@ describe("variety, the scorer's own", () => {
   const plan = [...day("2026-12-03"), ...day("2026-12-04")];
   it("is always an item, on a new plan and on a change, with no code findings in it", () => {
     for (const extra of [{}, { change: "less oil" }]) {
-      const { items, settled } = scoreItems(input(plan, extra));
+      const { items } = scoreItems(input(plan, extra));
       const v = items.find((x) => x.kind === "variety")!;
       expect(v.text).toContain("VARIETY: the dishes across the plan's days (the plan above) against their recent days");
       expect(v.text).not.toMatch(/Code found|staples|Dish \w+ comes/);
-      expect(settled.some((x) => x.kind === "variety")).toBe(false);
     }
   });
   // Follow-up 2 (owner, after eval 5): code lists, from the plan's own days only, each dish at the same meal more than once, as
@@ -207,17 +204,6 @@ describe("variety, the scorer's own", () => {
     expect(v.text).not.toMatch(/Side \d:|Dish \d:/);
     const once = scoreItems(input(dates.map((d, n) => meal(d, "Dinner", [`Stew ${n}`])))).items.find((x) => x.kind === "variety")!;
     expect(once.text).not.toContain(" dinners (");
-    expect(scoreItems(input(p)).settled.some((x) => x.kind === "variety")).toBe(false);
-  });
-  // Fix round 31 (live 24 t5): the asked Mondays had no meal item, so the failing ask could not send them back. The ask alone may
-  // name a meal of the plan that has no item, by its day and meal as the plan prints it (or its key); variety and targets may not.
-  it("a failing ask may name an asked meal that has no item, by its day and meal; variety still may not", () => {
-    const { items } = scoreItems(input(plan, { toScore: plan.slice(2), changeable: plan.slice(2).map((m) => `${m.date} ${m.meal}`), change: "Stew B at both dinners" }));
-    const meals = ["M2", "Thu 3 Dec Dinner", "Thu 3 Dec: Lunch", "2026-12-05 Dinner"];
-    const got = readVerdicts({ items: [{ id: "ASK", fail: true, why: "Thursday's dinner was left out", change: "add Stew B there", meals }, { id: "VARIETY", fail: true, why: "stew", change: "swap", meals }] }, items, () => {}, plan);
-    expect(got.get("ASK")!.meals).toEqual(["2026-12-04 Dinner", "2026-12-03 Dinner", "2026-12-03 Lunch"]);
-    expect(got.get("VARIETY")!.meals).toEqual(["2026-12-04 Dinner"]);
-    expect(SCORER_SYSTEM.replace(/\s+/g, " ")).toContain("meals (for a failing ask, variety or target item: the ids of the meal items to change; for the ask, also a meal the request named that has no item, by its day and meal)");
   });
   it("names only meal items: a meal that is no item is ignored, and none named sends nothing back", () => {
     const { items } = scoreItems(input(plan, { toScore: plan.slice(2), changeable: plan.slice(2).map((m) => `${m.date} ${m.meal}`) }));
@@ -257,7 +243,7 @@ describe("the ask's fallback and the rest of the plan", () => {
 });
 
 describe("whole-plan scoring", () => {
-  it("a revise round asks only about the meal it changed; the unchanged one keeps its verdict (ruling I2)", async () => {
+  it("one scoring: a failing meal is revised once with its reason, and the revise goes out unscored (owner, 21 Dec)", async () => {
     const lunch = meal("2026-12-03", "Lunch", ["Bread", "Side B"]);
     const model = fakeModel({ plan: [{ meals: day("2026-12-03") }], score: [answer({ M1: "Asha's side is fried" }), answer()], revise: [{ meals: [lunch] }] });
     const k = await boot({ model, now: NOW, scorer: "decide" });
@@ -265,13 +251,8 @@ describe("whole-plan scoring", () => {
     k.planner.week.households.save({ ...s, household: HOME as never }, "test");
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
     expect(r.ok).not.toBe(false);
-    expect(model.purposes()).toEqual(["plan", "score", "revise", "score"]);
-    const scores = model.calls.filter((c) => c.purpose === "score");
-    expect(scores.map(idsOf)).toEqual([["M1", "M2", "VARIETY"], ["M1", "VARIETY"]]);
-    expect(scores[1]!.user).toContain("- Side B: Asha");
-    // The dinner, unchanged, is context in the second scoring, its verdict carried.
-    expect(scores[1]!.user).not.toContain("M2: ");
-    expect(scores[1]!.user).toContain("Dinner: Base, Stew A");
+    expect(model.purposes()).toEqual(["plan", "score", "revise"]);
+    expect(model.calls.filter((c) => c.purpose === "score").map(idsOf)).toEqual([["M1", "M2", "VARIETY"]]);
     // Revise gets the failing item's reason and what to change.
     expect(model.calls[2]!.user).toContain("Asha's side is fried What to change: fix M1");
     expect(k.planner.week.plans.list("2026-12-03", "2026-12-03").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Bread", "Side B"]);
@@ -292,7 +273,6 @@ describe("the planner prompt's principles (fix round 3)", () => {
     expect(all).toContain("each meal rotates through its options about as much as this family's own recent weeks do");
     expect(all).toContain("never a cycle of two options at a meal unless their own weeks show one");
     expect(all).toContain("A dish added to a plate takes the place of part of it");
-    expect(all).toContain("say in left_out which rule or target that is");
     expect(JSON.stringify(p.schema)).toContain("left_out");
   });
   // Follow-up 3 (owner, after eval 6: the revise could only swap a meal for a new unasked dish): a meal this run changed shows what it
@@ -314,12 +294,6 @@ describe("the planner prompt's principles (fix round 3)", () => {
     expect(r.system.replace(/\s+/g, " ")).toContain(line);
     expect(p.user.trim().endsWith(PLAN_LAST)).toBe(true);
     expect(r.user.trim().endsWith(REVISE_LAST)).toBe(true);
-  });
-  it("a revise is told why the last dropped try lost, as plain lines", () => {
-    const r = planPrompt({ ...base, targets: [{ date: "2026-12-03", meal: "Dinner", why: ["too heavy"] }], dropped: ["- Thu 3 Dec Dinner: still heavy"] } as never, "revise");
-    expect(r.user).toContain("Your last try at these meals was dropped");
-    expect(r.user).toContain("- Thu 3 Dec Dinner: still heavy");
-    expect(planPrompt({ ...base, targets: [{ date: "2026-12-03", meal: "Dinner", why: ["too heavy"] }] } as never, "revise").user).not.toContain("was dropped");
   });
 });
 
@@ -344,20 +318,6 @@ describe("the planner prompt's last line", () => {
 // left out with the planner's reason, and the light-meal wish.
 describe("fix round 3", () => {
   const plan = [...day("2026-12-03"), ...day("2026-12-04")];
-
-  it("a meal with a carried verdict is no item: never asked, its verdict settled as it was; ids stay the meal's own", async () => {
-    const carried = { id: "2026-12-03 Dinner", kind: "meal" as const, ok: false, why: "earlier", change: "x", meals: ["2026-12-03 Dinner"], quality: 1 };
-    const i = input(plan, { known: new Map([["2026-12-03 Dinner", carried]]) });
-    const { items, settled } = scoreItems(i);
-    expect(items.map((x) => x.id)).toEqual(["M1", "M3", "M4", "VARIETY"]);
-    expect(settled.find((x) => x.id === "2026-12-03 Dinner")).toEqual(carried);
-    const users: string[] = [];
-    const ask = (async (_p: string, prompt: { user: string }) => { users.push(prompt.user); return { ok: true, json: answer()(prompt as ModelRequest) }; }) as never;
-    const r = await planScorer(ask)(i);
-    expect(r.ok && r.json.items.find((x) => x.id === "2026-12-03 Dinner")!.ok).toBe(false);
-    // The carried meal is still read as context, in the plan printed once.
-    expect(users[0]).toContain("Dinner: Base, Stew A");
-  });
 
   const carbs = { id: "c", nutrient: "carbs_g" as const, max: 150, said: { quote: "doctor said at most 150 g carbs" } };
   const prot = { id: "p", nutrient: "protein_g" as const, min: 80, said: { quote: "80 g protein" } };
@@ -449,8 +409,9 @@ describe("fix round 6", () => {
     expect(got.get("M2")).toMatchObject({ ok: true, quality: 1 });
     expect(log.filter((l) => l.includes("WARNING") && l.includes("the fail flag is kept"))).toHaveLength(2);
     const s = SCORER_SYSTEM.replace(/\s+/g, " ");
-    expect(s).toContain("2 is the bar: a meal fails only below the bar (quality under 2), so a meal at 2 or more is no fail; a broken hard rule is always fail with quality 0");
-    expect((SCORER_SCHEMA.properties.items.items.properties.quality as { description?: string }).description).toContain("a meal fails only below 2; a broken hard rule is fail with 0");
+    expect(s).toContain("2 is the bar: a meal fails only below the bar (quality under 2), so a meal at 2 or more is no fail).");
+    expect(s).not.toContain("always fail");
+    expect((SCORER_SCHEMA.properties.items.items.properties.quality as { description?: string }).description).toBe("Meal items: 0 to 4; 2 is the bar: a meal fails only below 2. Other items: null.");
   });
 
   // Ruling 2: a dish added for one person's like goes where the family eats that kind of dish and replaces one of the same role.
@@ -462,22 +423,34 @@ describe("fix round 6", () => {
   });
   // Owner, 21 Dec (beta.24): every day, always or daily has to be said; only then a dish they ask for goes on every meal it fits.
   // Otherwise only the meals the request names (beta.25: the next such meal); the ask item fails the spread only when they said it.
-  it("a dish asked for goes on every meal only when they say every day, always or daily; else only the meals named", () => {
+  it("a request's dish goes only on the meals it names: the planner is given only those, and the ask fails only when they did not change", () => {
     const s = SCORER_SYSTEM.replace(/\s+/g, " ");
-    expect(s).toContain("A dish they ask to add belongs on every meal it fits only when they said every day, always or daily: then fail the ask when the plan leaves it off some of those meals. Otherwise it belongs only on the meals the request named: never fail the ask because it is not on every meal it could go on. When the ask fails because meals the request named were left out, list those left-out meals under meals, not only the meals that changed, so they can be fixed; name one that has no item below by its day and meal, as the plan above prints them.");
-    expect(s).not.toContain("daily target is short: judge it against those days");
+    expect(s).toContain("The ask item (only when the family asked for a change now) fails when the change was not made on the meals it names");
+    expect(s).not.toContain("every meal it fits");
     const p = planPrompt({ household: HOME, today: "2026-12-01", targets: [], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 } as never, "plan").system.replace(/\s+/g, " ");
-    expect(p).toContain("A dish the family asks to add or bring in goes on every meal it fits only when they say every day, always or daily. Otherwise it goes only on the meals the request names, never on every meal it could go on.");
+    expect(p).not.toContain("every meal it fits");
   });
 });
 
 // Fix round 31 (live 24 t12: Ekta's plate, nobody asked about it, was swapped to meet a saved wish; the ask failed the swap and the
 // meal item failed the put-back): the same rule in the scorer and in the plan and revise calls.
 describe("a plate this request does not ask about", () => {
-  it("fails only for a broken hard rule in the scorer, and stays as it is in the plan and the revise unless a hard rule breaks on it", () => {
-    expect(SCORER_SYSTEM.replace(/\s+/g, " ")).toContain("In a change, a plate that is as it was before this request (no change shown for that person at this meal) and that this request does not ask about fails only for a broken hard rule, never for a wish.");
+  it("never fails for a wish in the scorer, and stays as it is in the plan and the revise unless a hard rule breaks on it", () => {
+    expect(SCORER_SYSTEM.replace(/\s+/g, " ")).toContain("In a change, a plate that is as it was before this request (no change shown for that person at this meal) and that this request does not ask about never fails for a wish; a hard rule broken there is a strong note, as above.");
     const rule = "In a change the family asked for, a plate this request does not ask about stays as it is, unless a hard rule breaks on it or a dish asked for at that meal goes on it because the meal is cooked once.";
     const base = { household: HOME, today: "2026-12-01", targets: [], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 };
     for (const purpose of ["plan", "revise"] as const) expect(planPrompt(base as never, purpose).system.replace(/\s+/g, " ")).toContain(rule);
+  });
+});
+
+// The simple chat path (owner, 21 Dec 2026): a broken hard rule is a strong note for the scorer, never a fail by itself, and what
+// the family asks now beats a wish they saved before.
+describe("hard rules guide the scorer", () => {
+  it("a hard rule code finds broken is a strong note, never an automatic fail; the request now beats a saved wish", () => {
+    const s = SCORER_SYSTEM.replace(/\s+/g, " ");
+    expect(s).toContain("A hard rule code finds broken on a plate is a strong note: weigh it heavily when you judge that meal. It is guidance, not a verdict: whether the meal fails is your call.");
+    expect(s).toContain("What the family asks now beats a wish they saved before");
+    expect(s).not.toContain("a hard rule is broken on any plate");
+    expect(JSON.stringify(SCORER_SCHEMA)).not.toContain("hard rule");
   });
 });

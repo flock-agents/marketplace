@@ -42,7 +42,8 @@ describe("plates are stored under tree ids", () => {
     const model = fakeModel({ plan: [{ meals: [FIRST] }], score: [SON_FAILS, allPass([BY_ID], ["rolls"])], revise: [{ meals: [BY_NAME] }, { meals: [BY_ID] }], reply: [REPLY] });
     const k = await home(model);
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
-    expect(model.purposes()).toEqual(["plan", "score", "revise", "revise", "score"]);
+    // One score; the revise (asked again for the ids) goes out unscored (owner, 21 Dec 2026).
+    expect(model.purposes()).toEqual(["plan", "score", "revise", "revise"]);
     const [revise, again] = model.calls.filter((c) => c.purpose === "revise");
     // The revise prompt names who eats by id, and the schema allows only the tree's ids.
     expect(revise.user).toContain("  eating: dad (dad), son (Augustu, packed); not at this meal: Ankita");

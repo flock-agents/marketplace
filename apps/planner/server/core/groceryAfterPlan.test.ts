@@ -14,9 +14,6 @@ import { connectLineDue } from "../reminderAsks";
 import { boot } from "../testkit";
 import { routines } from "../routines";
 import { routineEnv } from "../routines/ctx";
-import { readFileSync } from "fs";
-import { join } from "path";
-import { UPDATE_PLAN_NEXT, UPDATE_PLAN_NEXT_THEN } from "./routes";
 import { allPass, fakeModel, said } from "./fakeModel.fixture";
 
 const NOW = new Date("2026-12-01T10:00:00");
@@ -355,43 +352,5 @@ describe("setup is done the moment the first plan went (owner, 17 and 18 Dec)", 
     expect(old.step.do).toBe("done");
     expect(old.next).toBe(SETUP_DONE_TOLD);
     expect(old.groceryAsk).toBeUndefined();
-  });
-});
-
-// Merged into 5.7.0-beta.5: stage's UPDATE_PLAN_NEXT_THEN (the grocery question as tell's own `message`, posted by Flock) is not in
-// 5.7's answers; the question goes in tell's `ask` as worded, and update_plan's `next` is the same either way. Owner to decide.
-describe("tell owes a plan update and holds the grocery question (routes.ts UPDATE_PLAN_NEXT_THEN, 17 Dec fix)", () => {
-  // Family-b (a plan out for Saturday 12 Dec), as just past its first plan: OK'd, its week behind it, the grocery question due.
-  const NOW_B = new Date("2026-12-08T12:00:00+05:30");
-  const fixture = () => JSON.parse(readFileSync(join(import.meta.dir, "../../evals/families/family-b.json"), "utf8"));
-  const touch = { touches: [{ date: "2026-12-12", meal: "Dinner", want: "rajma", keep: "this_time" }], answered: [], skipped: [], partly: [], saved: ["rajma on Saturday dinner."], plan_ok: false, question: null };
-  async function home(grocery: Stored["setup"]["grocery"] = {}) {
-    const k = await boot({ model: fakeModel({ read: [touch] }), now: () => NOW_B });
-    const f = fixture();
-    k.planner.week.households.save({ household: { tree: f.tree, routine: f.routine, weights: f.weights, bars: f.bars },
-      setup: { ...f.setup, doneAt: null, firstPlan: { from: "2026-12-01", to: "2026-12-03", sent: "2026-12-08", sentAt: new Date("2026-12-08T11:00:00+05:30").toISOString() }, ...OKD, grocery } }, "fixture");
-    k.planner.week.plans.save(f.plans, "fixture");
-    return k;
-  }
-
-  it("next tells the Butler to answer from update_plan's facts and send this answer's own message (the grocery question) as written", async () => {
-    const k = await home();
-    const r = await k.op("tell", { lines: [{ id: `${NOW_B.getTime() + 1000}-x`, text: "change Saturday dinner to rajma", who: "Lata" }] });
-    // Owner, 21 Dec: plan_update only says a change is needed; the Butler writes the change and its meals.
-    expect(r.plan_update).toEqual({ kept: ["Saturday dinner: rajma, for this Saturday only"] });
-    expect(r.message).toBe(GROCERY_ASK);
-    expect(r.next).toBe(UPDATE_PLAN_NEXT_THEN);
-    expect(UPDATE_PLAN_NEXT_THEN).toContain("This answer's own `message` is the Meal Planner's own question: it goes too, exactly as written, as its own message");
-    expect(r.post_message).toBe(true);
-    expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeTruthy();
-  });
-
-  it("with no message of its own (the grocery question already asked): update_plan alone", async () => {
-    const k = await home({ askedAt: "2026-12-08T05:00:00.000Z" });
-    const r = await k.op("tell", { lines: [{ id: `${NOW_B.getTime() + 1000}-x`, text: "change Saturday dinner to rajma", who: "Lata" }] });
-    // Owner, 21 Dec: plan_update only says a change is needed; the Butler writes the change and its meals.
-    expect(r.plan_update).toEqual({ kept: ["Saturday dinner: rajma, for this Saturday only"] });
-    expect(r.message).toBeUndefined();
-    expect(r.next).toBe(UPDATE_PLAN_NEXT);
   });
 });

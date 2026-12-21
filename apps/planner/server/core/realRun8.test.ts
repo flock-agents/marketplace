@@ -172,28 +172,6 @@ describe("E: a small fix stays small", () => {
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-07").map((m) => m.dishes.join(", "));
     expect(saved).toEqual(WEEK.filter((m) => m.date <= "2026-12-07").map((m) => m.dishes.join(", ")));
   });
-
-  it("a meal that now breaks the stated need changes too (bread toast on another day)", async () => {
-    // Review 2 I2: a change run revises only the meals it changed. The plan call (which may change every meal ahead for the change)
-    // changes Saturday's breakfast too, still with bread toast; the scorer fails it and the revise fixes it (removal round: never a
-    // plan-again).
-    const touched = [meal("2026-12-08", "Breakfast", ["Masala omelette", "Chapati"]), meal("2026-12-05", "Breakfast", ["Egg bhurji", "Bread toast", "Green chutney"])];
-    const withToast = WEEK.map((m) => (m.date === "2026-12-05" && m.meal === "Breakfast" ? meal(m.date, m.meal, ["Egg bhurji", "Bread toast"]) : m));
-    const fails = { ...allPass(after(touched), [...NEEDS]), needs: [...NEEDS.map((id) => ({ id, met: true, why: "", meals: [] })),
-      { id: "no-bread-toast-chapati-with-the-omelette", met: false, why: "Saturday breakfast has bread toast", meals: ["2026-12-05 Breakfast"] }] };
-    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-08", meal: "Breakfast", want: "chapati, no bread toast" }],
-      needs: { upsert: [{ node: "household", text: "no bread toast; chapati with the omelette", meals: ["Breakfast"], hard: false, said: said("we dont really do bread toast") }] }, answered: [], saved: [],
-      replan: true, change: "we dont really do bread toast" }],
-      plan: [{ meals: touched }], revise: [{ meals: [meal("2026-12-05", "Breakfast", ["Egg bhurji", "Phulka"])] }], score: [fails, allPass(after(touched), NEEDS)], reply: [{ message: "No more bread toast.", question: "" }] });
-    const k = await boot({ model, now: NOW });
-    const stored = k.planner.week.households.load();
-    k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-04" } } }, "test");
-    k.planner.week.plans.save(withToast, "app");
-    await tellAndUpdate(k, { lines: [{ text: "we dont really do bread toast, just chapati with the omelette", who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "plan", "score", "revise", "score"]);
-    expect(model.calls[3].user).toContain("- 2026-12-05|Breakfast");
-    expect(k.planner.week.plans.list("2026-12-05", "2026-12-05").find((m) => m.meal === "Breakfast")!.dishes).toEqual(["Egg bhurji", "Phulka"]);
-  });
 });
 
 describe("F: a setup question already answered is never asked again", () => {

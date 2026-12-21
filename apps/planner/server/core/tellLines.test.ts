@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { tellLines, UPDATE_PLAN_NEXT, UPDATE_PLAN_NEXT_AS_WRITTEN, UPDATE_PLAN_NEXT_THEN, UPDATE_PLAN_NEXT_THEN_AS_WRITTEN, WRITE_CHANGE } from "./routes";
+import { tellLines } from "./routes";
 import { ASSISTANT } from "./householdStore";
 
 describe("tell's lines", () => {
@@ -26,40 +26,26 @@ describe("tell's lines", () => {
     const guide = readFileSync(join(import.meta.dir, "../../skills/planner/instructions.md"), "utf8").replace(/\s+/g, " ");
     expect(tell.description).toContain("your own last message before them too, whole and exactly as they saw it, any choices in it included, who: your name;");
     expect(tell.description).not.toContain("your own question before them too");
-    expect(guide).toContain("Several messages in a row go in one call, with your own last message before them, whole and exactly as they saw it, any choices in it included (who: your name).");
+    // Owner, 21 Dec 2026: after the setup, lines go to tell only for the app's own questions (the grocery connect answer).
+    expect(guide).toContain("Pass their reply to `tell` as lines too (the app keeps that it was answered).");
     expect(READ_SYSTEM.replace(/\s+/g, " ")).not.toContain("A short reply to choices");
   });
 
-  test("the Butler writes the whole change for update_plan; tell's plan_update only says one is needed, with none of its words (owner, 21 Dec)", () => {
+  // Owner, 21 Dec 2026: no plan_update; the Butler calls update_plan itself with the family's request in their words and the dated
+  // meals it names, and the planner changes only those.
+  test("update_plan takes the family's request and the dated meals it names; nothing about plan_update is left", () => {
     const m = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8"));
     const ops = m.agentInterface.operations as { name: string; description: string; use: string; input: { properties: Record<string, { description: string }> } }[];
-    const tell = ops.find((o) => o.name === "tell")!, up = ops.find((o) => o.name === "update_plan")!;
+    const up = ops.find((o) => o.name === "update_plan")!;
     const guide = readFileSync(join(import.meta.dir, "../../skills/planner/instructions.md"), "utf8").replace(/\s+/g, " ");
     const setup = readFileSync(join(import.meta.dir, "../../skills/planner-setup/instructions.md"), "utf8").replace(/\s+/g, " ");
-    const said = "who it is for, which meals, what it adds or what it replaces, in the family's words where you can";
-    expect(up.description).toContain(`You write the whole change yourself, from what the family said and what you said just before: ${said}.`);
-    expect(up.description).toContain("tell's plan_update only says a change is needed; it carries no words of it.");
-    expect(up.use).toContain("with the whole change written by you");
-    // Owner, 21 Dec (beta.24): a pick of a choice keeps the choice's own words; every day only when the choice says every day.
-    expect(up.input.properties.change.description).toBe(`The whole change, written by you: ${said}. When they pick one of the choices you gave, it keeps that choice's own words (the dish, who, the meal, the days, what it replaces); when the choice says every day, the change says every day.`);
-    expect(guide).toContain("is what the planner would change if the family allowed it, with code's numbers: nothing changes unless they ask, and a pick of one is written in update_plan's `change` in that choice's own words, every day only when the choice says every day;");
-    // Fix round 31 (live 24 t5: the Butler passed no meals and only one of three named dinners changed): every meal the change
-    // names, one per date and meal, and the planner changes only those; the planner no longer decides which meals change.
-    expect(up.input.properties.meals.description).toBe("Every meal the change names, one entry per date and meal: the planner changes only these. None when the change names no meal.");
-    expect(up.description).toContain("meals?: every meal the change names, one entry per date and meal, [{ date: YYYY-MM-DD, meal, want?, remove? }] (the planner changes only these; none when the change names no meal)");
-    expect(up.description).not.toContain("the planner decides which meals change");
-    expect(up.use).toContain("meals: every meal the change names, one entry per date and meal.");
-    expect(tell.description).toContain("else only that the plan needs a change, with what update_plan needs from this message (needs, likes, kept, targets) and no words of the change (call update_plan next and write the whole change yourself");
-    expect(m.agentInterface.instructions).toContain("tell answers plan_update: null, or that the plan must change; then call update_plan next in that turn, writing the whole change yourself: who, which meals, what it replaces, in their words;");
-    expect(guide).toContain("`planner_tell` answers `plan_update`: null, or only that the plan needs a change (it carries no words of the change).");
-    expect(guide).toContain(`Write the whole change yourself, from what the family said and what you said just before: ${said}; \`meals\`: every meal the change names, one entry per date and meal (the planner changes only these; none when it names no meal). Its \`needs\`, \`likes\`, \`kept\` and \`targets\` go as tell gave them.`);
-    expect(setup).toContain("`planner_tell` answers `plan_update`: null, or only that the plan needs a change.");
-    expect(WRITE_CHANGE).toBe("plan_update only says the plan needs a change: write the whole change yourself, from what the family said and what you said just before (who it is for, which meals, what it replaces or adds, in the family's words where you can), list each meal it names in `meals`, one entry per date and meal, and pass plan_update's own fields as they are");
-    for (const next of [UPDATE_PLAN_NEXT, UPDATE_PLAN_NEXT_THEN, UPDATE_PLAN_NEXT_AS_WRITTEN, UPDATE_PLAN_NEXT_THEN_AS_WRITTEN]) expect(next).toStartWith(`Call planner_update_plan now (${WRITE_CHANGE})`);
-    for (const text of [tell.description, up.description, up.use, up.input.properties.change.description, m.agentInterface.instructions, guide, setup, UPDATE_PLAN_NEXT]) {
-      expect(text).not.toContain("exactly as it is");
-      expect(text).not.toContain("every field");
-      expect(text).not.toContain("hint");
+    expect(up.input.properties.change.description).toBe("The family's request, in their words.");
+    expect(up.input.properties.meals.description).toBe("Every dated meal the request names, one entry per date and meal: the planner changes only these.");
+    expect(up.description).toContain("The planner changes only those meals");
+    expect(up.use).toContain("Ask first when it is unclear who it is for, which meal, or whether it lasts; a meal with no day said is the next one ahead.");
+    for (const text of [JSON.stringify(m), guide, setup]) {
+      expect(text).not.toContain("plan_update");
+      expect(text).not.toContain("write the whole change yourself");
     }
   });
 

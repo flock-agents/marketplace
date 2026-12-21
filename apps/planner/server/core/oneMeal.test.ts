@@ -250,7 +250,7 @@ describe("round ranking: hard needs first, then removed dishes left, then the sc
       return { ok: true, json: { items: [verdict(`${SAT} Lunch`, !bad, bad ? "egg on Appa's plate" : "", bad ? 1 : 4)] } as Scores };
     };
     return planLoop(ask as any, scorer, { household, today: "2026-12-08", range: [now], targets: [{ date: SAT, meal: "Lunch", want: "no egg curry", remove: ["Egg curry"] }],
-      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null });
+      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1 });
   };
   it("the round with Appa's allergen never beats the clean one, though it took the egg curry off", async () => {
     const r = await run();
@@ -287,7 +287,8 @@ describe("a hard no-X need is found in code (fix round 4)", () => {
     expect(hardNeedBreaks([m], household)).toHaveLength(1);
   });
 
-  it("the break reaches the scorer as a finding on his plate; failed there, it is revised, and the clean round is kept", async () => {
+  // Owner, 21 Dec 2026: one score; the revise goes out unscored.
+  it("the break reaches the scorer as a finding on his plate; failed there, it is revised once, and the revise goes out", async () => {
     const ids2 = (prompt: { user: string }) => [...prompt.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
     const purposes: string[] = [];
     const ask = async (purpose: string, prompt: any) => {
@@ -304,10 +305,10 @@ describe("a hard no-X need is found in code (fix round 4)", () => {
       return { ok: true, json: { items: [verdict(`${SAT} Lunch`, !notes.length, notes.map((n) => n.text).join(" "), notes.length ? 1 : 3)] } as Scores };
     };
     const r = await planLoop(ask as any, scorer, { household, today: "2026-12-08", range: [lunch(["Rice"], ["Rice"])], targets: [{ date: SAT, meal: "Lunch", want: "make egg curry for everyone" }],
-      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null });
+      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1 });
     expect(purposes).toEqual(["plan", "revise"]);
     expect(seen[0].some((f) => f.includes("the plate has Egg curry"))).toBe(true);
-    expect(seen[1]).toEqual([]);
+    expect(seen).toHaveLength(1);
     expect(r.ok && r.plan[0].plates.find((p) => p.who === "appa")!.dishes).toEqual(["Steamed rice", "Dal"]);
   });
 
@@ -328,7 +329,7 @@ describe("a hard no-X need is found in code (fix round 4)", () => {
     const scorer: Scorer = async (i) => ({ ok: true, json: { items: i.toScore.map((m) => verdict(`${m.date} ${m.meal}`, !found(i, m), found(i, m), found(i, m) ? 1 : 4)) } as Scores });
     const logs: string[] = [];
     const r = await planLoop(ask as any, scorer, { household, today: "2026-12-08", range: [lunch(["Rice"], ["Rice"]), sunday], targets: [{ date: SAT, meal: "Lunch", want: "make egg curry for everyone" }],
-      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null }, (l) => logs.push(l));
+      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1 }, (l) => logs.push(l));
     expect(planned).toEqual([[`${SAT}|Lunch`], [`${SAT}|Lunch`]]);
     expect(r.ok && r.plan.find((m) => m.date === SUN)).toEqual(sunday);
     expect(r.ok && r.unfixed).toEqual([`2026-12-13 Lunch: Sun 13 Dec Lunch, Appa: the rule says "${household.tree.find((n: any) => n.id === "appa")!.needs[0].text}"; the plate has Egg curry.`]);

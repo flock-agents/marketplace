@@ -75,7 +75,7 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     // No "Saved for this Saturday only." (owner 18 Dec): the plan update says what Saturday became, and `kept` its scope, once.
     expect(told(r)).not.toMatch(/Saved/);
     expect(r.facts.changed.map((x: any) => `${x.day} ${x.meal}`)).toEqual(["Saturday Lunch"]);
-    expect(r.kept.facts.filter((f: string) => f.endsWith("for this Saturday only"))).toHaveLength(1);
+    expect(told(r).match(/Changed this Saturday only\./g)).toHaveLength(1);
   });
 
 
@@ -625,11 +625,11 @@ describe("Task 9 fix round 2", () => {
     const tueDinner = { date: TUE, meal: "Dinner", status: "cook", dishes: ["Phulka", "Paneer butter masala"], plates: [], cook: "the cook", note: null };
     k.planner.week.plans.save([...fixture().plans, tueDinner] as any, "fixture");
     const satLunch = JSON.stringify(k.planner.week.plans.list(SAT, SAT).find((x: any) => x.meal === "Lunch")?.dishes);
-    // The Butler writes the change (owner, 21 Dec): tonight's dinner only, the option being no change to Saturday's lunch.
-    const r: any = await tellAndUpdate(k, { lines: [{ text: MIXED, who: "Manish", relation: "husband" }] }, { meals: [{ date: TUE, meal: "Dinner", want: "no paneer", remove: ["Paneer butter masala"] }] });
+    // The read re-plans tonight's dinner in the same call (owner, 21 Dec 2026); the option is no change to Saturday's lunch.
+    const r: any = await tellAndUpdate(k, { lines: [{ text: MIXED, who: "Manish", relation: "husband" }] });
     expect(factsOf(r)).toContain("Added to your Saturday lunch options.");
-    // tell's own words say it is saved (owner, 10 Dec); update_plan's message, joined before them, shows what tonight became.
-    expect(factsOf(r)).toContain("Tuesday dinner: no paneer, no Paneer butter masala, for this Tuesday only");
+    // tell's own words say it is saved (owner, 10 Dec), and what tonight became.
+    expect(factsOf(r)).toContain("Changed this Tuesday only.");
     const tue = k.planner.week.plans.list(TUE, TUE).find((x: any) => x.meal === "Dinner");
     expect(tue?.dishes).not.toContain("Paneer butter masala");
     expect(JSON.stringify(k.planner.week.plans.list(SAT, SAT).find((x: any) => x.meal === "Lunch")?.dishes)).toBe(satLunch);

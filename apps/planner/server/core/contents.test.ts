@@ -172,7 +172,7 @@ describe("the model reads a new dish once, batched, in a plan run", () => {
       return { ok: true, json: { meals: ids(prompt).map((id) => ({ id, status: "cook", dishes: [], plates: [{ who: "appa", dishes: appa }, { who: "me", dishes: ["Nani's special rice"] }] })) } as any };
     };
     return planLoop(ask, scorer, { household: H, today: "2026-12-08", range: [], targets: [{ date: SAT, meal: "Lunch" }], locked: new Set(), history: [], dishNotes: [],
-      newDishesPerWeek: 1, changedNeeds: null, contents: book }, (l) => log.push(l)).then((r) => ({ r, calls }));
+      newDishesPerWeek: 1, contents: book }, (l) => log.push(l)).then((r) => ({ r, calls }));
   };
   const eggy = (asked: string[]) => ({ dishes: asked.map((dish) => ({ dish, ingredients: ["rice", "egg", "onion"], groups: ["egg", "onion"] })) });
 

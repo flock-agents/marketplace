@@ -8,7 +8,7 @@ import { routineEnv } from "../routines/ctx";
 import { reminder } from "../routines/reminders";
 import { getHouse, houseView } from "../family";
 import { house } from "../db/schema";
-import { fakeModel, said as factsOf } from "./fakeModel.fixture";
+import { allPass, fakeModel, said as factsOf } from "./fakeModel.fixture";
 import { adultsToConnect, appName, askedApp, carriesGroceryAsk, connectNamedAsk, connectionsOf, namesShopApp, ownAsk, GROCERY_ASK, GROCERY_NUDGE, groceryNudge, personOf, planningAdults } from "./grocery";
 import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { HOW_IT_WORKS_NEXT, HOW_IT_WORKS_NO_SHOP, setupStatus, type StatusInput } from "./setup";
@@ -107,19 +107,19 @@ describe("the grocery question never replaces the reply (Task 9 fix round 1, fam
     const comment = { ...quiet, ratings: [{ dish: "Kadhi", date: "2026-12-09", rating: "didnt_work", note: "too sour", again: null }],
       needs: { upsert: [{ node: "household", text: "Less sour kadhi", meals: ["Dinner"], hard: false, said: { quote: "the kadhi was too sour, make it less sour", by: "Jaya" } }] },
       replan: true, change: "the kadhi was too sour, make it less sour" };
-    const k = await boot({ model: fakeModel({ read: [comment], plan: [{ meals: [] }], score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "ok", meals: [] }, needs: [] }] }), now: () => NOW });
+    // During the setup the read still re-plans in the same call (owner, 21 Dec 2026: nothing is owed to update_plan); the planner
+    // gives every meal back as it was.
+    const plan = PLAN.map((m) => ({ ...m, plates: ["self", "husband", "son"].map((who) => ({ who, dishes: m.dishes })) }));
+    const asIs = { meals: plan.map((m) => ({ id: `${m.date}|${m.meal}`, status: m.status, dishes: m.dishes, plates: m.plates })) };
+    const k = await boot({ model: fakeModel({ read: [comment], plan: [asIs], score: [allPass(plan)] }), now: () => NOW });
     k.planner.week.households.save({ ...home(), setup: emptySetup() }, "test");
-    k.planner.week.plans.save(PLAN, "app");
+    k.planner.week.plans.save(plan, "app");
     const r = await k.op("tell", { lines: [{ text: "the kadhi was too sour, make it less sour", who: "Jaya", relation: "self" }] });
-    // Saved, and owed (5.4.0-exp.2): no grocery question before the first plan (5.6.1-beta.6); update_plan then checks the plan
-    // ahead against the saved need, and it already fits it (the generic path, owner 10 Dec).
-    // What it kept is for the Butler only before the first plan (`saved`), never a "Saved" line (owner 18 Dec).
+    // No grocery question before the first plan (5.6.1-beta.6). What it kept is for the Butler only before the first plan (`saved`),
+    // never a "Saved" line (owner 18 Dec); nothing had to change, so no canned "already fits" sentence (round 4) and no message.
     expect(factsOf(r)).toBe("less sour kadhi");
-    expect(r.plan_update).not.toBeNull();
-    // Nothing had to change: no canned "already fits" sentence (round 4), nothing changed, no message.
-    const done = await k.op("update_plan", r.plan_update);
-    expect(done.ok).toBe(true);
-    expect(done.message ?? "").toBe("");
+    expect(r.plan_update).toBeUndefined();
+    expect(r.message ?? "").toBe("");
   });
 });
 

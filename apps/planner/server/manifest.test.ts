@@ -39,7 +39,7 @@ describe("the routines start when the planner is ready", () => {
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.35.0");
-    expect(manifest.version).toBe("5.7.0-beta.31");
+    expect(manifest.version).toBe("5.8.0-beta.1");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -156,7 +156,7 @@ describe("the agent's interface", () => {
   it("no setupApply: each reply goes to tell; each help is only the reply's facts", () => {
     expect(manifest.setupApply).toBeUndefined();
     const { joiner: _joiner, ...ownerSetup } = manifest.agentInterface.setup;
-    expect(ownerSetup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "set_tracking", "import_order_history", "set_shopping_apps", "set_reminder_time"] });
+    expect(ownerSetup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "set_tracking", "import_order_history", "set_shopping_apps", "set_reminder_time"] });
     // Open in setup (live replay 9 Dec): set_shopping_apps, so the apps named at the first question are saved and the connect
     // offer follows; set_reminder_time, because the morning message runs before the setup is done (a connected app, no plan yet)
     // and asks it: the reply "send it at 8" was refused (403 setup_tools).
@@ -177,7 +177,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.7.0-beta.31");
+    expect(manifest.version).toBe("5.8.0-beta.1");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -376,7 +376,7 @@ describe("the agent's interface", () => {
     expect(skill).toContain("Never drop it, never swap it for a later topic.");
     expect(skill).toContain("Your own lines are only messages you really sent");
     expect(skill).not.toContain("message_sent");
-    expect(operations.find((o) => o.name === "tell")!.description).toContain("A message (the first plan's answers before then, or the Meal Planner's own grocery question) is sent exactly as written, as its own message");
+    expect(operations.find((o) => o.name === "tell")!.description).toContain("A message in it is the app's own: send it exactly as written, as its own message.");
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
@@ -386,9 +386,10 @@ describe("the agent's interface", () => {
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
     const g = guide.replace(/\s+/g, " ");
     expect(setupSkill).toContain("Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.");
-    expect(g).toContain("Send it in that turn, exactly as written, as its own message (a line with only `---` between it and your words), even when the turn is about something else");
-    expect(g).toContain("(the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`.");
-    expect(g).toContain("(only the household read below is allowed); operations are fine.");
+    expect(g).toContain("send it in that turn, exactly as written, as its own message (a line with only `---` between it and your words), never reworded.");
+    // Owner, 21 Dec: plan questions go to the read-only get_plan.
+    expect(g).toContain("**Reading:** the plan, a day, a week, the numbers or what is saved: `planner_get_plan`.");
+    expect(g).toContain("Never write a table or read the planner's pages with `api` to answer about the plan");
     // Owner 19 Dec: after the first plan everything is dynamic: facts answered in the Butler's own words, as facts_say says.
     for (const text of [g, setupSkill]) expect(text).toContain("`facts_say`");
     expect(g).toContain("**Once the first plan is made, everything is yours to say:**");
@@ -401,10 +402,10 @@ describe("the agent's interface", () => {
 
   it("the Butler gives nutrition numbers only as the facts give them (owner, 20 Dec)", () => {
     const g = guide.replace(/\s+/g, " ");
-    expect(g).toContain("`nutrition` (each tracked person's day totals for the meals in `meals`)");
-    // Fix round 31: a fact the Butler words itself, never told to offer it as choices.
-    expect(g).toContain("its `in_the_way`, when given, is what the planner would change if the family allowed it, with code's numbers: nothing changes unless they ask");
-    expect(g).not.toContain("said once as choices");
+    expect(g).toContain("`nutrition` (each tracked person's day totals)");
+    // Owner, 21 Dec: what the planner left out is a fact as it wrote it; code turns nothing into choices.
+    expect(g).toContain("`left_out`: what the planner could not fit and why, with the day totals");
+    expect(g).not.toContain("in_the_way");
     expect(g).toContain("Each plate and its numbers stay on the Week page.");
     expect(manifest.agentInterface.instructions).toContain("numbers only as the facts give them");
   });
@@ -412,8 +413,7 @@ describe("the agent's interface", () => {
   it("the instructions and the guide name only operations the app has", () => {
     const known = new Set<string>(OPERATION_NAMES);
     // Written like an operation (a verb, then "_"), and not one: the app's tables, and a tool of Zepto's own connection.
-    const notOurs = new Set<string>([...manifest.tables, "get_payment_methods", "list_order_history", "get_order_detail", "get_orders", "set_menu", "plan_update"]);   // set_menu: a value of set_cook's new_recipes
-    // plan_update: a field of tell's answer (the meals update_plan takes), not an operation.
+    const notOurs = new Set<string>([...manifest.tables, "get_payment_methods", "list_order_history", "get_order_detail", "get_orders", "set_menu"]);   // set_menu: a value of set_cook's new_recipes
     const verb = /^(set|plan|save|import|place|ask|add|record|cancel|remember|get|list|answer|edit|move|skip|ack|search|write|remove|have)_[a-z_]+$/;
     for (const text of [guide, instructions])
       for (const [word] of text.matchAll(/\b[a-z]+_[a-z_]+\b/g))
@@ -427,19 +427,18 @@ describe("the agent's interface", () => {
       "Remove any, or say order", "`order_cart { app }` FIRST"]) expect(guide, said).toContain(said);
     for (const gone of ["answer_running_low", "STOCK_REPLIES", "taken_off", "fine for a week", "`group`"]) expect(guide, gone).not.toContain(gone);
     for (const n of Object.keys(ROUTES)) expect(operations.map((o) => o.name), n).toContain(n);
-    expect(guide).toContain("every food or plan message from the family goes to tell");
+    expect(guide).toContain("- `planner_tell`: only what lasts.");
+    for (const text of [guide, JSON.stringify(manifest)]) expect(text).not.toContain("plan_update");
   });
 
   it("the Butler hands nutrition to the planner: never says tracking is on, never offers another tracker (owner, 15 Dec)", () => {
     const g = guide.replace(/\s+/g, " ");
-    for (const said of ["Anything else about tracking, a nutrition target or how much someone eats goes to `tell` as the family said it",
-      "tracking is one switch for the whole family", "goes to `planner_set_tracking { on, who: the sender's name }`, never to `tell`: it plans nothing",
-      "except one that only starts or stops nutrition tracking for the family, \"stop tracking\", \"track our food again\": `planner_set_tracking`", "at least N g",
-      "never say tracking is on yourself", "never offer or build another tracker or app for it", "any number is a firm target", "no number: a need like any other"]) expect(g, said).toContain(said);
+    for (const said of ["A daily number someone states goes to `planner_tell` as a `target`, with the number they said, never one you work out; a wish with no number is a `wish`.",
+      "tracking is one switch for the whole family", "goes to `planner_set_tracking { on, who: the sender's name }`: it plans nothing",
+      "never say tracking is on yourself", "never offer or build another tracker or app for it"]) expect(g, said).toContain(said);
     for (const gone of ["an aim: dishes lean toward it", "give me nutrition info"]) expect(g, gone).not.toContain(gone);
     // Round 6: the same exception in tell's own text and in the setup skill, so no reader sends a tracking switch to tell.
     const tell = operations.find((o: { name: string }) => o.name === "tell") as { description: string; use: string };
-    expect(tell.description).toContain("except a message that only starts or stops nutrition tracking for the family: that goes to set_tracking");
     expect(tell.use).toContain("except one that only starts or stops nutrition tracking for the family (set_tracking)");
     // Owner, 16 Dec: one family-level switch; set_tracking names no person.
     const st = operations.find((o: { name: string }) => o.name === "set_tracking") as { description: string; input: { properties: object; required: string[] } };
@@ -570,15 +569,15 @@ describe("the shops' orders are the planner's to read (shopReads.ts)", () => {
   });
 });
 
-// Fix round 5 (live 15 t9): "Change Tuesday dinner" was answered "what would you like instead?". A change naming no dish goes
-// straight to tell, and the Meal Planner picks; update_plan takes plan_update.targets as tell gives it.
+// Fix round 5 (live 15 t9): "Change Tuesday dinner" was answered "what would you like instead?". Owner, 21 Dec: a meal named with
+// no dish goes to update_plan and the Meal Planner picks; a meal with no day is the next one; only an unclear who or meal is asked.
 describe("a change naming no dish", () => {
-  it("the skill sends it straight to tell, never asking what instead; update_plan takes targets", () => {
-    expect(guide.replace(/\s+/g, " ")).toContain("A change that names no dish (\"change Tuesday dinner\", \"something else for lunch\") goes to `planner_tell` straight away");
-    // Fix round 31 (live 24 t9: "Which Tuesday, and what instead?"): a day with no date is the next one ahead; nothing is asked.
-    expect(guide.replace(/\s+/g, " ")).toContain("and on to the Meal Planner as it is: the Meal Planner picks the new dish. A day named with no date is the next one ahead. Never ask them which one or what they want instead.");
+  it("the skill sends it to update_plan with its meals, never asking what instead; update_plan takes the request and the meals only", () => {
+    const g = guide.replace(/\s+/g, " ");
+    expect(g).toContain("A meal with no day said is the next one ahead, and only that one. A meal named with no dish is clear: the planner picks. When it is unclear who it is for, which meal, or whether it lasts, ask them first, one short question, then call the tool it needs.");
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
-    const op = JSON.stringify(manifest).includes("tell's plan_update.targets, as it is.");
-    expect(op).toBe(true);
+    const op = manifest.agentInterface.operations.find((o: { name: string }) => o.name === "update_plan");
+    expect(Object.keys(op.input.properties)).toEqual(["change", "meals"]);
+    expect(op.input.required).toEqual(["change", "meals"]);
   });
 });

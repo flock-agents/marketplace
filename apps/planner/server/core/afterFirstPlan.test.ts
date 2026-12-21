@@ -7,9 +7,9 @@ import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import type { Stored } from "./householdStore";
-import { factsSay, SEND_ASK, SEND_PLAN, UPDATE_PLAN_NEXT, UPDATE_PLAN_NEXT_AS_WRITTEN } from "./routes";
+import { factsSay, SEND_ASK, SEND_PLAN } from "./routes";
 import { GROCERY_ASK } from "./grocery";
-import { PLAN_FITS, restPlanned } from "./cycle";
+import { namedLeftOut, PLAN_FITS, restPlanned } from "./cycle";
 import { FIRST_PLAN_CLOSE } from "./keep";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
@@ -38,57 +38,54 @@ async function home(model: ReturnType<typeof fakeModel>, setup: Partial<Stored["
 }
 const noText = (r: any) => { expect(r.message ?? null).toBeNull(); expect(r.post_message).toBeUndefined(); expect(r.messages).toBeUndefined(); };
 
-describe("a change after the first plan: facts, never the plan sent", () => {
-  it("tell owes the update and says nothing to send; update_plan answers the changed meal as facts, with no reply call", async () => {
+// Owner, 21 Dec 2026: the Butler calls update_plan straight away with the family's request and the dated meals it names; no read.
+describe("a change after the first plan: update_plan, facts, never the plan sent", () => {
+  it("changes only the meals named, with no read and no reply call; answers the changed meal as facts", async () => {
     const curd = meal("2026-12-03", "Dinner", ["Curd rice"]);
-    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-03", meal: "Dinner", want: "curd rice", keep: "this_time" }], answered: [], saved: [] }],
-      plan: [{ meals: [curd] }], score: [allPass([...WEEK, curd])], reply: [{ message: "Thursday dinner is curd rice now.", question: "" }] });
+    const model = fakeModel({ plan: [{ meals: [curd] }], score: [allPass([...WEEK, curd])] });
     const k = await home(model);
-    const told = await k.op("tell", { lines: [{ text: "make thursday dinner curd rice", who: "Riya" }] });
-    noText(told);
-    expect(told.next).toBe(UPDATE_PLAN_NEXT);
-    expect(UPDATE_PLAN_NEXT).not.toContain("word for word");
-    // Owner, 21 Dec: plan_update only says a change is needed, with no change words or meals; the Butler writes the change.
-    expect(told.plan_update).toEqual({ kept: ["Thursday dinner: curd rice, for this Thursday only"] });
-    const done = await k.op("update_plan", { change: "Curd rice at Thursday's dinner", meals: [{ date: "2026-12-03", meal: "Dinner", want: "curd rice" }], ...told.plan_update });
+    const done = await k.op("update_plan", { change: "Curd rice at Thursday's dinner", meals: [{ date: "2026-12-03", meal: "Dinner" }] });
     expect(done.ok).toBe(true);
     noText(done);
+    expect(model.purposes()).toEqual(["plan", "score"]);
+    // The plan call is given only the meal named, with the family's words.
+    expect(model.calls[0]!.user).toContain(`What the family asked now, about the meals listed to plan: "Curd rice at Thursday's dinner"`);
+    expect([...model.calls[0]!.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1])).toEqual(["2026-12-03|Dinner"]);
     expect(done.facts.changed).toEqual([{ date: "2026-12-03", day: "Thursday", meal: "Dinner", dishes: "Curd rice" }]);
-    // A small change: no days ahead, no link.
     expect(done.facts.meals).toBeUndefined();
-    expect(done.facts.week_link).toBeUndefined();
     expect(done.facts_say).toBe(factsSay(false));
-    expect(done.facts_say).toContain("Answer in your own words");
-    expect(done.facts_say).toContain("Keep dish names, days and rule numbers exactly as given here");
     expect(done.send_to).toBeDefined();
-    // The planner's own reply writer is not called: its sentence would never be sent.
-    expect(model.purposes()).not.toContain("reply");
-    // What it says about what was kept is one reply with the facts.
-    expect(done.kept).toMatchObject({ plan: "changed" });
-    expect(String(done.kept_say)).toContain("same reply as `facts`");
+    expect(done.kept).toBeUndefined();
   });
 
-  it("a rule the plan already fits: no message, the fit as a fact", async () => {
-    // 5.7 (the slim cycle, owner 20 Dec): the read says whether to re-plan, and the Butler writes the change (owner, 21 Dec); the
-    // plan changes no meal for it.
-    const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no mushrooms", hard: true, said: { quote: "nobody eats mushrooms" } }] }, touches: [], answered: [], saved: [],
-      replan: true, change: "nobody eats mushrooms" }], plan: [{ meals: [] }], score: [allPass(WEEK)] });
+  it("a request the plan already fits: no message, the fit as a fact", async () => {
+    const model = fakeModel({ plan: [{ meals: [meal("2026-12-03", "Dinner", ["Chapati", "Lauki sabzi"])] }], score: [allPass(WEEK)] });
     const k = await home(model);
-    const told = await k.op("tell", { lines: [{ text: "nobody eats mushrooms", who: "Riya" }] });
-    noText(told);
-    const done = told.plan_update ? await k.op("update_plan", { change: "nobody eats mushrooms", ...told.plan_update }) : told;
+    const done = await k.op("update_plan", { change: "something light on Thursday night", meals: [{ date: "2026-12-03", meal: "Dinner" }] });
     noText(done);
-    expect(model.purposes()).not.toContain("reply");
-    // Either tell (nothing owed) or update_plan carries that the plan fits, as a fact, never a line to send.
-    const fits = (done.facts?.notes ?? []).includes(PLAN_FITS) || done.kept?.plan === "already fits";
-    expect(fits).toBe(true);
+    expect(done.facts.notes).toContain(PLAN_FITS);
+  });
+
+  it("a meal named that is past or not planned is said as not changed, and nothing is planned for it", async () => {
+    const model = fakeModel({});
+    const k = await home(model);
+    const done = await k.op("update_plan", { change: "pasta on the 20th", meals: [{ date: "2026-12-20", meal: "Dinner" }, { date: "2026-11-30", meal: "Dinner" }] });
+    expect(done.ok).toBe(true);
+    expect(done.facts.notes).toEqual([namedLeftOut({ date: "2026-12-20", meal: "Dinner" }, "not planned"), namedLeftOut({ date: "2026-11-30", meal: "Dinner" }, "past")]);
+    expect(model.purposes()).toEqual([]);
+  });
+
+  it("the request and its meals are required: no meal named is refused, never guessed", async () => {
+    const k = await home(fakeModel({}));
+    const none = await k.op("update_plan", { change: "something lighter" });
+    expect(String(none.error ?? none.reason ?? JSON.stringify(none))).toMatch(/meals/);
+    const words = await k.op("update_plan", { meals: [{ date: "2026-12-03", meal: "Dinner" }] });
+    expect(String(words.error ?? words.reason ?? JSON.stringify(words))).toMatch(/change/);
   });
 
   it("update_plan failing: the reason as a fact, never a `say` to send", async () => {
-    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-03", meal: "Dinner", want: "curd rice", keep: "this_time" }], answered: [], saved: [] }] });
-    const k = await home(model);
-    const told = await k.op("tell", { lines: [{ text: "make thursday dinner curd rice", who: "Riya" }] });
-    const done = await k.op("update_plan", { change: "Curd rice at Thursday's dinner", meals: [{ date: "2026-12-03", meal: "Dinner" }], ...told.plan_update });
+    const k = await home(fakeModel({}));
+    const done = await k.op("update_plan", { change: "Curd rice at Thursday's dinner", meals: [{ date: "2026-12-03", meal: "Dinner" }] });
     expect(done.ok).toBe(false);
     expect(done.say).toBeUndefined();
     expect(done.facts.failed).toMatch(/couldn't update the plan/);
@@ -202,19 +199,6 @@ describe("a plan asked for after the first plan: facts", () => {
 });
 
 describe("before the first plan: as before", () => {
-  it("a change with a quick plan out and no first plan: update_plan's message, sent as written", async () => {
-    const curd = meal("2026-12-03", "Dinner", ["Curd rice"]);
-    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-03", meal: "Dinner", want: "curd rice", keep: "this_time" }], answered: [], saved: [] }],
-      plan: [{ meals: [curd] }], score: [allPass([...WEEK, curd])], reply: [{ message: "", question: "" }] });
-    const k = await home(model, {});
-    const told = await k.op("tell", { lines: [{ text: "make thursday dinner curd rice", who: "Riya" }] });
-    expect(told.facts).toBeUndefined();
-    expect(told.next).toBe(UPDATE_PLAN_NEXT_AS_WRITTEN);
-    const done = await k.op("update_plan", { change: "Curd rice at Thursday's dinner", meals: [{ date: "2026-12-03", meal: "Dinner" }], ...told.plan_update });
-    expect(done.facts).toBeUndefined();
-    expect(String(done.message)).toStartWith("Updated the plan:");
-  });
-
   it("the first plan itself: posted as written with its close", async () => {
     const at = new Date("2026-12-03T05:00:00");
     const asked = (req: any) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m: any) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });

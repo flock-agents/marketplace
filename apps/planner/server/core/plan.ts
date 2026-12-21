@@ -1,6 +1,6 @@
-// Step 2, Plan (and Revise): the model plans the meals asked, with the rest of the range as fixed context. With a change the family
-// asked for, every unlocked meal of the range is listed as one it may change, and it returns only those it changes (owner, 20 Dec:
-// "the plan call sees the whole plan and decides what to change"). Code keeps every meal it returns as the model gave it, dish names
+// Step 2, Plan (and Revise): the model plans the meals asked, with the rest of the range as fixed context. With a request from the
+// family, the meals it names are the meals asked, each with what it is now (owner, 21 Dec: the planner changes only the meals the
+// request names). Code keeps every meal it returns as the model gave it, dish names
 // included; the catalog is only a list of ideas in the prompt. A revise is small and focused:
 // only the failing meals, each with its reasons, the needs that hold there and the findings that name it; the rest of the range
 // only as dish names, for variety.
@@ -22,8 +22,6 @@ import { addedLine, densityText, LABEL, per100kcal, portionHolders, targetsText,
 export type Target = { date: string; meal: string; now?: PlannedMeal | null; want?: string | null; why?: string[];
   /** For a revise: the meal as it was before this request (its plan line), when this run changed it. */
   before?: string;
-  /** A meal the plan may change for the family's change but need not: returned only when it changes (never asked again). */
-  optional?: boolean;
   /** The dishes the family asked to take off this meal: on no plate of it. */
   remove?: string[];
   /** The family's option dishes due at this meal (dishBook.ts dueOptions): brought in here unless they do not suit it. */
@@ -58,8 +56,6 @@ const MEAL_RULES = `How a meal is planned:
   (eating lighter, less or more) changes only that person's portions or their own dish; the others' plates stay as they were.
 - A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it
   breaks, gets a separate dish of their own on their plate instead.
-- A dish the family asks to add or bring in goes on every meal it fits only when they say every day, always or daily. Otherwise
-  it goes only on the meals the request names, never on every meal it could go on.
 - A dish liked by one person goes at a meal where this family eats that kind of dish (their own days and words for that meal), and
   takes the place of a dish of the same role on the plate (a base for a base, a main for a main), never beside it.
 - A dish added to a plate takes the place of part of it (another dish, or part of one): the plate stays about that person's usual
@@ -172,12 +168,6 @@ in, and the dish on their plate it replaces (none when it goes beside what they 
 dishes spread over the days it stays short, each on some of those days, never one dish on every meal. A change really meant for
 every day has every day it stays short as its days. A hard rule is never one of these.`;
 
-/** Where a dish the family likes goes when they name no meal for it (owner, 20 Dec): a meal or two this week, for everyone (cooked
- *  once), where it costs anyone's target least; when no meal fits, it waits for the next plan. */
-export const LIKED_DISH_RULE = `A dish the family says they like, naming no meal, goes in a meal or two this week where it fits, for
-everyone at that meal (it is cooked once), at the meal where it costs any person's nutrition target least, taking the place of part
-of that meal. Leave it out only when every meal it could go in would break one of their rules or a target, and then say in
-left_out which rule or target that is.`;
 /** A target the family was already told is not reachable with their meals (owner, 20 Dec): neither chased nor lowered. */
 export const RESTING_TARGET_RULE = `A target marked "told not reachable": the family already knows their meals cannot reach it. Do not
 chase it (no change to any meal for it), and do not lower it (no change that takes that person's day further from it).`;
@@ -234,7 +224,7 @@ export type PlanInput = {
   dishNotes: string[]; newDishesPerWeek: number;
   /** Code's automatic observations about the plan as it is (its findings on each meal). */
   findings?: string[];
-  /** The change the family asked for, in their words: the optional targets are the meals the plan may change for it. */
+  /** The family's request, in their words, for the meals asked. */
   change?: string;
   /** Dishes' numbers, with the family's own dish names (`theirs`): each one's nutrient per 100 kcal for the targets, as text
    *  (owner, 17 Dec: code computes the density, the model judges). */
@@ -242,8 +232,6 @@ export type PlanInput = {
   theirs?: readonly string[];
   /** When the family was told a person's target is not reachable with their meals, else null (RESTING_TARGET_RULE). */
   told?: (who: string, nutrient: Nutrient) => string | null;
-  /** For a revise: why the last try at these meals was dropped (its failing items, with the checker's why), one line each. */
-  dropped?: string[];
 };
 
 /** A target's id, as the prompt names it and the answer gives it back. */
@@ -385,16 +373,13 @@ export function targetsSection(h: Household, told?: PlanInput["told"]): string[]
 
 /** The prompts' last and most important line (owner, 20 Dec: "emphasize the dont change meals if not asked rule by keeping it in the
  *  last and emphasizing it"): said once, at the very end of the plan and the revise prompts. */
-export const PLAN_LAST = "MOST IMPORTANT: change only the meals this request needs, and return only those (none, when no meal needs to change). Leave every other meal exactly as it is.";
+export const PLAN_LAST = "MOST IMPORTANT: plan only the meals listed to plan, and return each of them. Leave every other meal exactly as it is, and never return it.";
 export const REVISE_LAST = "MOST IMPORTANT: change only the meals listed to fix, as their reasons ask. Leave every other meal exactly as it is, and never return it.";
 
-/** The change the family asked for, and the meals the plan may change for it (owner, 20 Dec). */
+/** The family's request, in their words: it is about the meals listed to plan. */
 function changeSection(i: PlanInput): string[] {
   if (!i.change) return [];
-  const open = i.targets.filter((t) => t.optional);
-  return [`What the family asked now: "${i.change}"`,
-    LIKED_DISH_RULE, PORTION_RULE, "",
-    ...(open.length ? ["Meals you may change for it:", ...open.map((t) => targetLine(i.household, t, false, true)), ""] : [])];
+  return [`What the family asked now, about the meals listed to plan: "${i.change}"`, PORTION_RULE, ""];
 }
 
 /** The plan prompt; a revise gets the small, focused one. */
@@ -405,7 +390,6 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
     `Today: ${i.today}.`, "", ...sameDay,
     "Meals to fix:", ...i.targets.map((t) => targetLine(i.household, t, true)), "",
     ...reviseContext(i),
-    ...(i.dropped?.length ? ["Your last try at these meals was dropped: it was no better than the plan kept. Still failing in it (the checker's why); fix these another way:", ...i.dropped, ""] : []),
     "The rest of the plan (dishes only, for variety):", dishesText(i.fixed), "",
     "Recent meals (dishes only):", dishesText(i.history), "",
     REVISE_LAST,
@@ -417,7 +401,7 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
     ...targetsSection(i.household, i.told),
     ...densitySection(i),
     ...changeSection(i),
-    ...(i.targets.some((t) => !t.optional) ? ["Meals to plan:", ...i.targets.filter((t) => !t.optional).map((t) => targetLine(i.household, t, false)), ""] : []),
+    ...(i.targets.length ? ["Meals to plan:", ...i.targets.map((t) => targetLine(i.household, t, false, !!i.change)), ""] : []),
     ...rulesSection(i.household),
     "Other meals in this range (dishes only):", dishesText(i.fixed), "",
     "Recent meals (dishes only):", dishesText(i.history), "",
@@ -545,13 +529,13 @@ export async function planStep(ask: Ask, i: PlanInput, purpose: "plan" | "revise
   const skipped = first.meals.filter((m) => unfounded(i, m)).map(mealKey);
   first.meals = first.meals.filter((m) => !skipped.includes(mealKey(m)));
   const newToFamily = (Array.isArray(r.json.new_to_family) ? r.json.new_to_family : []).map(name).filter(Boolean);
-  const missing = i.targets.filter((t) => !t.optional && !first.meals.some((m) => mealKey(m) === mealKey(t)));
+  const missing = i.targets.filter((t) => !first.meals.some((m) => mealKey(m) === mealKey(t)));
   const own = (ms: PlannedMeal[]) => ms.map((m) => perPerson(m, i.household));
   const leftOut = leftOutOf(r.json);
   const lo = leftOut.length ? { leftOut } : {};
   if (!missing.length) return { ok: true, json: { meals: own(first.meals), newToFamily, ...lo } };
   log(`plan: ${missing.length} of ${i.targets.length} meals not answered${first.stray.length ? ` (answered under unknown ids: ${first.stray.join(", ")})` : ""}${first.unknown.length ? ` (plates for ids not in the household: ${first.unknown.join(", ")})` : ""}; asked once more`);
-  const again = planPrompt({ ...i, targets: missing, change: undefined }, purpose);
+  const again = planPrompt({ ...i, targets: missing }, purpose);
   const reason = `\n\nYour last answer did not plan these meals${skipped.length ? ` (it marked ${skipped.join(", ")} as not cooked, but nothing the family said makes that day's meal not cooked: plan them with dishes: the fixed meals listed on other dates are those dates' own, never these days', and a fast is a plate with no dishes)` : ""}${first.stray.length ? ` (it used ids that are not in the list: ${first.stray.join(", ")})` : ""}.`
     + (first.unknown.length ? ` It gave plates for ${first.unknown.join(", ")}, which are not ids in this household: a plate's who is the id listed under eating (${tree.map((n) => n.id).join(", ")}).` : "")
     + ` Plan each of them now, with its exact id (a meal nobody cooks too, with its status): ${missing.map(targetId).join(", ")}.`;

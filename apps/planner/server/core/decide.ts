@@ -2,17 +2,17 @@
 // behind every item: would this family object? Code builds the items and gives each an id; one model call answers every item, each
 // with pass or fail, the reason and what to change in the same answer, keyed by that id (never by a name the model writes). An id it
 // leaves out is asked once more; still missing, the item passes, with a warning in the log. Minor issues are overlooked.
-//   - Each meal (one item a meal, naming whose plate fails): a hard rule broken, and each plate against what that person said, the
+//   - Each meal (one item a meal, naming whose plate fails): each plate against what that person said (a hard rule code finds broken
+//     is a strong note, never a fail by itself: owner, 21 Dec), the
 //     parts this family always has at that meal (their own recent days), a main dish with a base their cuisine does not eat it with,
 //     and their usual portion. An empty or leftovers meal is judged too. A quality of 0 to 4 per meal, logged; the fail flag decides.
 //   - The plan: the ask (a change run only: not made, far bigger than their words, or others' food changed when sharing did not need
-//     it; a like left out passes only on the planner's reason; it may name an asked meal that has no item, by its day and meal) and variety (the plan's days, printed once, against their recent
-//     days: the scorer judges it itself; it may name only meal items, so only meals in the run's scope).
+//     it; something left out passes only on the planner's reason) and variety (the plan's days, printed once, against their recent
+//     days: the scorer judges it itself; it may name only meal items).
 //   - Each person with a target, from code's day numbers (before this request → now on a change).
-//   - A meal a revise round left as it was keeps its verdict (`known`): never asked again.
 // The rubric is principles grounded in the family's own data code passes in (their recent days, words, code's numbers and findings,
-// which are facts to weigh, not verdicts): no word lists, dish names or example meals. Pass = no item fails; the loop keeps a round
-// only when it fails fewer items. A call that fails is asked once more (fix round 2, 21 Dec).
+// which are facts to weigh, not verdicts): no word lists, dish names or example meals. Pass = no item fails; a plan that fails is
+// revised once and goes out (loop.ts). A call that fails is asked once more (fix round 2, 21 Dec).
 import { dayLabel, weekdayOf } from "../dates";
 import { STOP_CODES } from "../model";
 import type { Ask, Asked } from "./ask";
@@ -36,8 +36,11 @@ are facts to weigh, not verdicts: you decide whether each one makes its item fai
 plan is printed once, day by day: a meal with no item below is context, read only for variety and for what the plan already has
 around the meals you judge.
 
+A hard rule code finds broken on a plate is a strong note: weigh it heavily when you judge that meal. It is guidance, not a
+verdict: whether the meal fails is your call. What the family asks now beats a wish they saved before: people change their minds,
+and an older saved wish never fails a meal that gives what they ask now.
+
 A meal item fails when:
-- a hard rule is broken on any plate;
 - a person's plate goes against what that person, or the family for them, said, or does not give what the family asked for that
   meal. Their words describe the kind of meal they have, not a closed list: a dish of the same kind and weight, or one their recent
   days show them eating at that meal, fits. A wish about a nutrient with no number is met over their day and week, never at each
@@ -59,18 +62,14 @@ A meal item fails when:
 - a portion is far from that person's usual (their usual is given; a small step is fine);
 - an empty or leftovers meal leaves someone without a real meal they would eat then.
 In a change, a plate that is as it was before this request (no change shown for that person at this meal) and that this request
-does not ask about fails only for a broken hard rule, never for a wish.
+does not ask about never fails for a wish; a hard rule broken there is a strong note, as above.
 Name whose plate fails and why. It is one item for the whole meal: never answer per person.
 
-The ask item (only when the family asked for a change now) fails when the change was not made (judge by code's "what changed" and
-numbers: a note on a plate changes no amount), when it is far bigger than their words imply (small words ask for a small change), or
-when other people's food changed although cooking one meal for all did not need it. A dish they like, naming no meal, that is on no meal fails the
-ask, unless the planner left it out with a reason naming the rule or target that every meal it could go in would break, and that
-reason holds for this family's meals. A dish they ask to add belongs on every meal it fits only when they said every day, always or
-daily: then fail the ask when the plan leaves it off some of those meals. Otherwise it belongs only on the meals the request
-named: never fail the ask because it is not on every meal it could go on. When the ask fails because meals the request named
-were left out, list those left-out meals under meals, not only the meals that changed, so they can be fixed; name one that has no
-item below by its day and meal, as the plan above prints them. A meal changed although nobody asked is judged as a meal like any other, not here.
+The ask item (only when the family asked for a change now) fails when the change was not made on the meals it names (judge by
+code's "what changed" and numbers: a note on a plate changes no amount), when it is far bigger than their words imply (small words
+ask for a small change), or when other people's food changed although cooking one meal for all did not need it. Something the
+planner left out, with a reason naming the rule or target it would break, does not fail the ask when that reason holds for this
+family's meals.
 
 The variety item is about the dishes that make each meal what it is. It fails when one of them comes at the same meal so often the
 family would tire of it: at that meal on about every other day of the week or more, clearly past what their recent days show, or
@@ -98,15 +97,14 @@ name a swap as dense in that nutrient, or for a limit no heavier in it.
 
 Answer every item id exactly once: why (one or two plain sentences: what is wrong and whose, or why it is fine), fail (true or
 false), change (for a failing item: what to change, for the planner who will fix it; else empty), meals (for a failing ask, variety
-or target item: the ids of the meal items to change; for the ask, also a meal the request named that has no item, by its day and
-meal), quality (meal items only: 0 to 4 for the meal as a whole, 4 fits everyone well, 2
+or target item: the ids of the meal items to change), quality (meal items only: 0 to 4 for the meal as a whole, 4 fits everyone well, 2
 acceptable, 0 not a meal for them; 2 is the bar: a meal fails only below the bar (quality under 2), so a meal at 2 or more is no
-fail; a broken hard rule is always fail with quality 0). Return JSON.`;
+fail). Return JSON.`;
 
 export const SCORER_SCHEMA = { type: "object", properties: { items: { type: "array", items: { type: "object", properties: {
   id: { type: "string" }, why: { type: "string" }, fail: { type: "boolean" }, change: { type: "string" },
   meals: { type: "array", items: { type: "string" } },
-  quality: { type: ["number", "null"], description: "Meal items: 0 to 4; 2 is the bar: a meal fails only below 2; a broken hard rule is fail with 0. Other items: null." } }, required: ["id", "why", "fail", "change"] } } }, required: ["items"] };
+  quality: { type: ["number", "null"], description: "Meal items: 0 to 4; 2 is the bar: a meal fails only below 2. Other items: null." } }, required: ["id", "why", "fail", "change"] } } }, required: ["items"] };
 
 /** One item to judge: `id` code's (M1.. a meal, ASK, VARIETY, T1.. a target), `key` what the verdict is kept under (the meal's key,
  *  "ask", "variety", "<who>:<nutrient>"), `meals` a meal item's own key, `fallback` the meals to change when a failing ask or
@@ -174,7 +172,7 @@ function mealText(i: ScoreInput, m: PlannedMeal, id: string): string {
   const plates = platesFor(m, present, h.tree);
   const want = i.wants?.[key], removed = i.removed?.[key] ?? [];
   const lines = [`${id}: ${dayLabel(m.date)} ${m.meal} (${key})`];
-  if (want) lines.push(`  The family asked for this meal: "${want}" (for this meal it beats their standing wishes, never a hard rule)`);
+  if (want) lines.push(`  The family asked for this meal: "${want}" (for this meal it beats their saved wishes)`);
   if (removed.length) lines.push(`  Taken off this meal by the family: ${removed.join(", ")}`);
   if (m.status === "leftovers") {
     const prev = mealBefore(i, m);
@@ -253,18 +251,14 @@ export function repeatLines(plan: readonly PlannedMeal[]): string[] {
   return [...seen.values()].filter((e) => e.dates.length > 1).map((e) => `  - ${e.dish}: ${e.dates.length} ${plural(e.meal)} (${e.dates.map(weekdayOf).join(", ")})`);
 }
 
-/** Every item for a plan, with code's ids, and the meals settled without asking (a revise round's unchanged meals, `known`). */
-export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdict[] } {
-  const h = i.household, items: ScoreItem[] = [], settled: Verdict[] = [];
+/** Every item for a plan, with code's ids. */
+export function scoreItems(i: ScoreInput): { items: ScoreItem[] } {
+  const h = i.household, items: ScoreItem[] = [];
   const order = h.routine.meals.map((s) => s.name.trim().toLowerCase());
   const rank = (m: PlannedMeal) => order.indexOf(m.meal.trim().toLowerCase());
   const meals = [...i.toScore].sort((a, b) => a.date.localeCompare(b.date) || rank(a) - rank(b));
-  // A meal's id is its place among the meals in scope, carried or not (verdicts are kept by the meal's key, never by its id).
-  meals.forEach((m, n) => {
-    const id = `M${n + 1}`, carried = i.known?.get(mealKey(m));
-    if (carried) settled.push(carried);
-    else items.push({ id, kind: "meal", key: mealKey(m), text: mealText(i, m, id), meals: [mealKey(m)], fallback: [mealKey(m)] });
-  });
+  // A meal's id is its place among the meals judged (verdicts are kept by the meal's key, never by its id).
+  meals.forEach((m, n) => { const id = `M${n + 1}`; items.push({ id, kind: "meal", key: mealKey(m), text: mealText(i, m, id), meals: [mealKey(m)], fallback: [mealKey(m)] }); });
   const scored = new Set(meals.map(mealKey));
   const changeable = i.changeable.filter((k) => scored.has(k));
   const changedKeys = Object.keys(i.changes ?? {}).filter((k) => changeable.includes(k)).sort();
@@ -315,7 +309,7 @@ export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdic
       ...(sized.length ? [`  Portions changed for them at a meal: ${sized.join("; ")}`] : []),
     ].join("\n") });
   });
-  return { items, settled };
+  return { items };
 }
 
 const dateBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
@@ -351,14 +345,10 @@ const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /** The verdicts an answer gives, by item id (trimmed, any case); an answer under an id that is no item's is dropped, and one with no
  *  yes-or-no is no answer. A plan or target item's meals are meal items' ids (or keys); a meal that is no item is ignored, never
- *  sent back; none named, its fallback (variety has none). The ask alone may also name a meal of `plan` that has no item, by its
- *  day and meal as the plan is printed ("Mon 21 Dec Dinner") or by its key (fix round 31, live 24 t5: the asked Mondays had no
- *  item, so the ask could not send them back): the loop decides whether it may change. */
-export function readVerdicts(raw: Raw, items: readonly ScoreItem[], log: (l: string) => void = () => {}, plan: readonly Pick<PlannedMeal, "date" | "meal">[] = []): Map<string, Verdict> {
+ *  sent back; none named, its fallback (variety has none). */
+export function readVerdicts(raw: Raw, items: readonly ScoreItem[], log: (l: string) => void = () => {}): Map<string, Verdict> {
   const byId = new Map(items.map((x) => [x.id.toLowerCase(), x]));
   const mealOf = new Map(items.filter((x) => x.kind === "meal").flatMap((x) => [[x.id.toLowerCase(), x.key], [x.key.toLowerCase(), x.key]] as const));
-  const loose = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const planOf = new Map(plan.flatMap((m) => [[loose(mealKey(m)), mealKey(m)], [loose(`${dayLabel(m.date)} ${m.meal}`), mealKey(m)]] as const));
   const out = new Map<string, Verdict>();
   for (const a of Array.isArray(raw?.items) ? raw.items : []) {
     const it = byId.get(str(a?.id).toLowerCase());
@@ -368,8 +358,7 @@ export function readVerdicts(raw: Raw, items: readonly ScoreItem[], log: (l: str
     // The model's fail flag decides (fix round 6, ruling 6 follow-up): a quality that disagrees with it never overrides it, logged.
     const ok = !a.fail;
     if (it.kind === "meal" && q !== null && (q >= QUALITY_BAR) !== ok) log(`decide: WARNING ${it.id} answered fail ${a.fail} at quality ${q} (the bar is ${QUALITY_BAR}): the fail flag is kept`);
-    const named = (Array.isArray(a.meals) ? a.meals : []).map((x) => mealOf.get(str(x).toLowerCase()) ?? (it.kind === "ask" ? planOf.get(loose(str(x))) : undefined))
-      .filter((x): x is string => !!x);
+    const named = (Array.isArray(a.meals) ? a.meals : []).map((x) => mealOf.get(str(x).toLowerCase())).filter((x): x is string => !!x);
     out.set(it.id, { id: it.key, kind: it.kind, ok, why: str(a.why), change: ok ? "" : str(a.change),
       meals: ok ? [] : it.kind === "meal" ? it.meals : [...new Set(named.length ? named : it.fallback)],
       quality: it.kind === "meal" ? q : null, ...(it.who ? { who: it.who } : {}) });
@@ -381,7 +370,7 @@ export function readVerdicts(raw: Raw, items: readonly ScoreItem[], log: (l: str
 export function planScorer(ask: Ask, log: (line: string) => void = () => {}): Scorer {
   return async (i: ScoreInput): Promise<Asked<Scores>> => {
     const started = Date.now();
-    const { items, settled } = scoreItems(i);
+    const { items } = scoreItems(i);
     const got = new Map<string, Verdict>();
     if (items.length) {
       // A call that fails (no JSON, the answer cap reached) is asked once more (fix round 2); a stop (credits, budget) is not.
@@ -391,12 +380,12 @@ export function planScorer(ask: Ask, log: (line: string) => void = () => {}): Sc
         r = await ask<Raw>("score", scorerPrompt(i, items));
       }
       if (!r.ok) { log(`decide: the scorer did not answer (${r.code}): ${r.message}`); return { ok: false, code: r.code, message: `The plan could not be scored: ${r.message}` }; }
-      for (const [k, v] of readVerdicts(r.json, items, log, i.plan)) got.set(k, v);
+      for (const [k, v] of readVerdicts(r.json, items, log)) got.set(k, v);
       const missing = items.filter((x) => !got.has(x.id));
       if (missing.length) {
         log(`decide: no verdict for ${missing.map((x) => x.id).join(", ")}: asked once more`);
         const again = await ask<Raw>("score", scorerPrompt(i, missing, true));
-        if (again.ok) for (const [k, v] of readVerdicts(again.json, missing, log, i.plan)) got.set(k, v);
+        if (again.ok) for (const [k, v] of readVerdicts(again.json, missing, log)) got.set(k, v);
         else log(`decide: asking again failed (${again.code})`);
       }
     }
@@ -406,8 +395,7 @@ export function planScorer(ask: Ask, log: (line: string) => void = () => {}): Sc
       log(`decide: WARNING no verdict for ${x.id} (${x.key}) after asking again: counted as a pass`);
       return { id: x.key, kind: x.kind, ok: true, why: "", change: "", meals: [], quality: null, ...(x.who ? { who: x.who } : {}) };
     });
-    const all = [...verdicts, ...settled];
-    log(`decide: ${items.length} items, ${all.filter((x) => !x.ok).length} failing (${Date.now() - started}ms)`);
-    return { ok: true, json: { items: all } };
+    log(`decide: ${items.length} items, ${verdicts.filter((x) => !x.ok).length} failing (${Date.now() - started}ms)`);
+    return { ok: true, json: { items: verdicts } };
   };
 }

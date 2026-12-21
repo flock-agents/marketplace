@@ -7,13 +7,13 @@ import { datesFrom } from "./calendar";
 import { houseAppNames, isObject, namedApps, refuse, shoppingApps, writeRoutes, type Db } from "../family";
 import { joinerFocus, setupFocus } from "../setupFocus";
 import { joinerStep, nextJoinerState, readJoinerApps, type Who } from "./joinerSetup";
-import { afterFirstPlan, FIRST_PLAN_ID, SAVED_LINE, type Cycle, type MessageResult } from "./cycle";
+import { afterFirstPlan, FIRST_PLAN_ID, SAVED_LINE, type Cycle, type MessageResult, type Preference } from "./cycle";
 import { changedFact, hasFacts, shortFacts, type Facts, type PlanFacts, type Short } from "./facts";
 import { FIRST_PLAN_CLOSE, firstPlanMessage, keptFacts } from "./keep";
 import { linkLast } from "./render";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
-import { dayNumbers, MEASURES, plateNumbers, tracked, type Measure, type NumbersBook, type Portion } from "./nutrition";
+import { dayNumbers, MEASURES, plateNumbers, tracked, type Measure, type Nutrient, type NumbersBook, type Portion } from "./nutrition";
 import { plateDishes, plateKey, type PlateDishes } from "./plateDishes";
 import { portionPeople } from "./numbers";
 import { dishKey } from "./shapes";
@@ -53,22 +53,11 @@ export function withShortLines(view: string | null, short: readonly Short[], dat
 
 /** How the Butler sends a plan's message (before the first plan). */
 export const SEND_PLAN = "Send message to the family word for word as one message, only to the people in send_to; it holds the only link they need. Then end your turn.";
-/** What the Butler writes for update_plan (owner, 21 Dec): plan_update only says a change is needed and carries none of its words. */
-export const WRITE_CHANGE = "plan_update only says the plan needs a change: write the whole change yourself, from what the family said and what you said just before (who it is for, which meals, what it replaces or adds, in the family's words where you can), list each meal it names in `meals`, one entry per date and meal, and pass plan_update's own fields as they are";
-/** In tell's answer when a plan update is owed (plan_update): the instruction itself, ahead of the focus, which may say something
- *  else. After the first plan (owner 19 Dec) update_plan answers facts, which the Butler answers in its own words. */
-export const UPDATE_PLAN_NEXT = "Call planner_update_plan now (" + WRITE_CHANGE + "), in this same turn, before you reply; then answer the family from its answer as its `facts_say` says (`ok: false`: as its `facts_say` says too). Say nothing before it.";
-/** With a message of tell's own (the grocery question held for this reply): it goes too, as written (journey 17 Dec: the Butler
- *  sent only "The plan already fits that." and the grocery question, kept as asked, never went). */
-export const UPDATE_PLAN_NEXT_THEN = "Call planner_update_plan now (" + WRITE_CHANGE + "), in this same turn, before you reply; then answer the family from its answer as its `facts_say` says. This answer's own `message` is the Meal Planner's own question: it goes too, exactly as written, as its own message. Say nothing before update_plan answers.";
-/** Before the first plan (a quick plan out during the setup questions), update_plan's message is still sent as written. */
-export const UPDATE_PLAN_NEXT_AS_WRITTEN = "Call planner_update_plan now (" + WRITE_CHANGE + "), then send its message word for word. Say nothing before it.";
-export const UPDATE_PLAN_NEXT_THEN_AS_WRITTEN = "Call planner_update_plan now (" + WRITE_CHANGE + "), then send its message word for word; then send this answer's own `message` too, word for word, as its own message after it. Say nothing of your own before them.";
-/** What an answer's facts carry beyond the plan's (factsSay): each tracked person's day totals, a target still missed, and the
- *  changes that would lift it. */
-export type FactsExtra = { numbers?: boolean; short?: boolean; choices?: boolean; nextPlan?: boolean };
+/** What an answer's facts carry beyond the plan's (factsSay): each tracked person's day totals, a target still missed, and what
+ *  the plan left out. */
+export type FactsExtra = { numbers?: boolean; short?: boolean; leftOut?: boolean };
 export const factsExtra = (f: PlanFacts): FactsExtra => ({ ...(f.nutrition?.length ? { numbers: true } : {}), ...(f.still_short?.length ? { short: true } : {}),
-  ...(f.still_short?.some((x) => x.in_the_way?.length) ? { choices: true } : {}), ...(f.next_plan?.length ? { nextPlan: true } : {}) });
+  ...(f.left_out?.length ? { leftOut: true } : {}) });
 /** After the first plan (owner 19 Dec: "After the first plan is made, everything is dynamic"): how the Butler answers `facts`.
  *  `withAsk`: the answer's `message` is the Meal Planner's own question (the grocery question), posted as written. `extra`: the
  *  nutrition facts it carries (owner 20 Dec: plain numbers; the plates and numbers stay on the Week page). */
@@ -83,12 +72,9 @@ export const factsSay = (withAsk: boolean, extra: FactsExtra = {}): string =>
   // Fix round 5 (live 15 t8, t10, t11: a shortfall said before was said again).
   " A target someone falls short of that was said before and is not in `still_short` now is never said again." +
   (extra.numbers ? " `nutrition` is each tracked person's whole-day totals for each date in `meals` (every meal of that day): give a number only as given there, never one of your own." : "") +
-  (extra.short ? " `still_short` is a target still missed: say its `fact` once, plainly, keeping its numbers and days; never per day, never as progress." +
-    // Live 16 bug 3: with no choices given, the Butler made up a yes/no offer and then claimed what its "ok" did.
-    " With no `in_the_way`, say this plan can't reach it and offer nothing: no change, dish or yes/no offer of your own." : "") +
-  // Owner, 21 Dec (fix round 31): a fact only; how to put it to the family is the Butler's own.
-  (extra.choices ? " Its `in_the_way` is what the planner would change if the family allowed it, with code's numbers; nothing changes unless they ask." : "") +
-  (extra.nextPlan ? " `next_plan` is a like no meal this week fits: say plainly it is saved for the next plan, never that it is in this plan." : "") +
+  (extra.short ? " `still_short` is a target still missed: say its `fact` once, plainly, keeping its numbers and days; never per day, never as progress." : "") +
+  // Owner, 21 Dec: what the planner left out, as it wrote it, with code's numbers; how to put it to the family is the Butler's own.
+  (extra.leftOut ? " `left_out` is what the planner could not fit and why, with code's day totals where given: tell them plainly; nothing changes unless they ask." : "") +
   (withAsk ? " `message` is the Meal Planner's own question, not part of these facts: it goes exactly as written, as its own message; never repeat or reword it in your answer." : "");
 /** The planner's own question (the grocery question) when it rides with an answer after the first plan: alone in `message`. */
 export const SEND_ASK = "Send message to the family exactly as written, as its own message, only to the people in send_to.";
@@ -99,19 +85,12 @@ export const MESSAGE_GAP = "\n\n";
 export const CANNOT_SAY = "They asked for something the Meal Planner does not have (cannot). Tell them plainly, in your own words and in one short line, that you can't give it yet, e.g. \"I can't book a table for you yet.\" Never say it is saved, done or coming.";
 
 /** With `kept` in an answer (owner 18 Dec: "Planner should send to Butler and Butler can use its judgement to answer in its own
- *  words for these preferences"): what the Meal Planner just kept, as facts; the Butler acknowledges it in its own words, once.
- *  `opens`: the answer's message is the Butler's to send (update_plan's), so the acknowledgement may open it; a tell's message
- *  goes as the app's own message (Flock's own-message rule), so nothing is added to it. */
-export const keptSay = (opens: boolean | "facts"): string => opens === "facts"
-  // After the first plan (owner 19 Dec) there is no planner message to open: one reply of the Butler's covers `kept` and `facts`.
-  ? "`kept` is what the Meal Planner just kept (`plan`: whether the plan ahead already fits it or was changed), for you only. " +
-    "Acknowledge it in your own words, a few natural words with its scope when it has one (\"Okay, no onion for Rohan from now on.\", \"Sure, just this Friday.\"), " +
-    "in the same reply as `facts` when there are any: never the word \"saved\", never the facts listed back, no question, never a separate message for it."
-  : "`kept` is what the Meal Planner just kept (`plan`: whether the plan ahead already fits it or was changed), for you only. " +
-  "With no `message`, reply with one short natural line in your own words that you have it, with its scope when it has one " +
-  "(\"Okay, no onion for Rohan from now on.\", \"Sure, just this Friday.\"): never the word \"saved\", never the facts listed back, no question. " +
-  (opens ? "With a `message`, it is the reply: you may open it with those few words, in the same message, never as a message of their own."
-    : "With a `message`, it is the reply: never a separate message for `kept`.");
+ *  words for these preferences"): what the Meal Planner just kept, as facts; the Butler acknowledges it in its own words, once. */
+export const KEPT_SAY = "`kept` is what the Meal Planner just kept (`plan`: whether the plan ahead already fits it or was changed), for you only. " +
+  "Acknowledge it in your own words, a few natural words with its scope when it has one (\"Okay, no onion for Rohan from now on.\", \"Sure, just this Friday.\"), " +
+  "in the same reply as `facts` when there are any: never the word \"saved\", never the facts listed back, no question, never a separate message for it.";
+/** planner_tell's answer for a preference saved (owner, 21 Dec): `breaks` are planned meals the rule just saved breaks. */
+export const BREAKS_SAY = "`breaks` are planned meals that go against the rule just saved. Nothing in the plan changed. Tell the family, and change them with planner_update_plan only if they want that.";
 
 /** Before the first plan: what the planner kept, for the Butler only and never read back (setup skill), with no "Saved" (owner 18
  *  Dec: a line that only says something was kept is its facts). */
@@ -141,7 +120,7 @@ export function planFactsOf(f: Facts): PlanFacts {
   const out: PlanFacts = { ...(f.changed.length ? { changed: f.changed.map(changedFact) } : {}), ...(f.meals?.length ? { meals: f.meals } : {}),
     ...(f.rules?.length ? { rules: f.rules } : {}), ...(notes.length ? { notes } : {}), ...(f.failed ? { failed: f.failed } : {}),
     ...(f.sources ? { sources: f.sources } : {}), ...(f.week_link ? { week_link: f.week_link } : {}), ...(f.nutrition?.length ? { nutrition: f.nutrition } : {}),
-    ...(ss.length ? { still_short: ss } : {}), ...(f.next_plan?.length ? { next_plan: f.next_plan } : {}) };
+    ...(ss.length ? { still_short: ss } : {}), ...(f.left_out?.length ? { left_out: f.left_out } : {}) };
   return out;
 }
 /** After the first plan, the planner's own questions are asked first by the Butler, in its words (`confirm`): the which-dish
@@ -158,6 +137,9 @@ export type RouteDeps = {
 };
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+/** A target's nutrient as the Butler may name it. */
+const NUTRIENT_OF: Record<string, Nutrient> = { kcal: "kcal", calories: "kcal", protein: "protein_g", protein_g: "protein_g", carbs: "carbs_g", carbs_g: "carbs_g",
+  fat: "fat_g", fat_g: "fat_g", fibre: "fibre_g", fiber: "fibre_g", fibre_g: "fibre_g" };
 
 const NO_JOINER_ID = "a joiner's setup needs the person: Flock sends x-flock-person-id with x-flock-setup-role";
 /** Who is asking, from the headers Flock sets itself (never the payload); the name is status's person. */
@@ -290,15 +272,11 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       const facts = planFactsOf(r.facts);
       const said = r.facts.said ?? [];
       return { body: { ok: true,
-        // First, so it is read before the focus: owed meals are planned in this same turn (the live failure: the Butler answered
-        // NO_REPLY on a stale focus and never called update_plan).
-        ...(r.planUpdate ? { next: ask ? UPDATE_PLAN_NEXT_THEN : UPDATE_PLAN_NEXT } : {}),
         applied: r.applied, ...(said.length ? { saved: said } : {}), ...cannot,
-        // What this message kept, as facts the Butler answers in its own words: with update_plan owed it comes with its answer.
-        ...(r.facts.kept ? { kept: r.facts.kept, kept_say: keptSay("facts") } : {}),
+        // What this message kept, as facts the Butler answers in its own words.
+        ...(r.facts.kept ? { kept: r.facts.kept, kept_say: KEPT_SAY } : {}),
         ...(hasFacts(facts) ? { facts, facts_say: factsSay(!!ask, factsExtra(facts)), send_to: to() } : {}),
-        // That the plan needs a change (the Butler writes it for update_plan), with what update_plan's code needs; null when nothing.
-        plan_update: r.planUpdate ?? null, confirm, ...choice,
+        confirm, ...choice,
         ...(ask ? { message: ask, post_message: true, send_to: to(), instructions: SEND_ASK } : {}), ...focus } };
     }
     // Before the first plan: the plan's text is the planner's own message, posted by Flock as written (post_message, owner 7 Dec),
@@ -308,9 +286,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const pre = preFactsOf(r.facts);
     const saved = [...savedOf(r.facts), ...(r.facts.said ?? [])];
     return { body: { ok: true,
-      ...(r.planUpdate ? { next: messages.length ? UPDATE_PLAN_NEXT_THEN_AS_WRITTEN : UPDATE_PLAN_NEXT_AS_WRITTEN } : {}),
       applied: r.applied, saved, ...cannot, ...(hasFacts(pre) ? { facts: pre, facts_say: factsSay(false, factsExtra(pre)) } : {}),
-      plan_update: r.planUpdate ?? null, confirm, ...choice,
+      confirm, ...choice,
       // The plan's answer and the planner's own question go as one bubble, a blank line between them: Flock posts `message` as it
       // is, never split.
       ...(messages.length ? { message: messages.join(MESSAGE_GAP), ...(messages.length > 1 && ask ? { messages } : {}), post_message: true,
@@ -427,10 +404,20 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return { body: { ok: true, apps: next.apps ?? [], ...(read.unknown.length ? { not_ours: read.unknown } : {}), ...joinerFocus(joinerStep(next), who.name ?? next.name ?? null) } };
   });
 
-  // tell { lines?: [{ id?, text, who?, relation? }], chat?: [{ id, who, text, relation? }] }: everything the family says about food or the plan,
-  // several lines read together. `chat` is Flock's own: the setup chat's lines since the last passed on, with Flock's ids
-  // (its Butler's lines as "Butler"); the Butler's `lines` follow, a line already there by id or words kept once.
+  // tell: two shapes. { lines?: [{ id?, text, who?, relation? }], chat?: [...] }: the setup's chat, read as before (the setup and its
+  // first plan's feedback). { who, meals?, what, kind, target? } or { remove }: a lasting preference after the setup, saved exactly
+  // as given, no read (owner, 21 Dec; cycle.ts savePreference); its answer lists the planned meals a hard rule just saved breaks.
   write("/api/tell", async (b, by) => {
+    const body = (b ?? {}) as Record<string, unknown>;
+    if (body.remove !== undefined) {
+      const r = await d.cycle.removePreference(str(body.remove) || refuse("remove must be the id of a saved preference, as get_plan lists it"), by);
+      return r.ok ? { body: { ok: true, removed: r.removed } } : refuse(r.reason);
+    }
+    if (body.kind !== undefined) {
+      const r = await d.cycle.savePreference(preferenceOf(body), by);
+      if (!r.ok) return refuse(r.reason);
+      return { body: { ok: true, saved: r.saved, ...(r.breaks.length ? { breaks: r.breaks, breaks_say: BREAKS_SAY } : {}) } };
+    }
     const named = tellLines(b);
     if (!named.length) refuse("lines is required: [{ id?, text, who? }], what the family said, word for word");
     const household = await d.household().catch(() => null);
@@ -439,6 +426,29 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const setupDone = !!before.doneAt || !!before.firstPlan;
     const r = await d.cycle.message(named, { by });
     return answer(r, setupDone, household, named);
+  });
+  /** A preference's fields, checked: who, what and a kind; a target's nutrient, a positive amount and its bound. */
+  const preferenceOf = (b: Record<string, unknown>): Preference => {
+    const kind = str(b.kind);
+    if (!["wish", "always", "never", "target"].includes(kind)) refuse("kind must be wish, always, never or target");
+    const who = str(b.who) || "family";
+    const meals = b.meals === undefined || b.meals === null ? [] : Array.isArray(b.meals) ? b.meals.map(str).filter(Boolean) : refuse("meals must be a list of meal names");
+    if (kind !== "target") return { who, meals, what: str(b.what) || refuse("what is required"), kind: kind as Preference["kind"] };
+    const t = (b.target ?? {}) as { nutrient?: unknown; amount?: unknown; bound?: unknown };
+    const nutrient = NUTRIENT_OF[str(t.nutrient).toLowerCase()] ?? refuse("target.nutrient must be kcal, protein, carbs, fat or fibre");
+    const amount = typeof t.amount === "number" && Number.isFinite(t.amount) && t.amount > 0 ? t.amount : refuse("target.amount must be a number above 0");
+    const bound = str(t.bound);
+    if (bound !== "at_least" && bound !== "at_most") refuse("target.bound must be at_least or at_most");
+    return { who, meals: [], what: str(b.what) || `${bound.replace("_", " ")} ${amount} ${nutrient} a day`, kind: "target", target: { nutrient, amount, bound: bound as "at_least" | "at_most" } };
+  };
+
+  // get_plan { from?, days? }: read only (owner, 21 Dec). The plan for those days (from today, a week, by default) as facts with
+  // each tracked person's day totals, and the saved preferences by id (a remove names one).
+  write("/api/get-plan", async (b) => {
+    const body = (b ?? {}) as { from?: unknown; days?: unknown };
+    const from = body.from === undefined || body.from === null ? todayStr(householdClock(d.now())) : dateOf(body.from, "from");
+    const r = d.cycle.getPlan(from, daysOf(body.days, 7));
+    return { body: { ok: true, facts: r.facts, preferences: r.preferences } };
   });
 
   /** A plan's answer. After the first plan (`dynamic`, owner 19 Dec) its meals and the Week page link as facts, its questions as
@@ -470,43 +480,22 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   // never the first plan, and its ask offers to go on with the questions. Once they are all asked, the first plan is
   // FIRST_PLAN_DAYS (owner, 10 Dec: 3 days), also when fewer days are asked for, and any later day they asked for: the days
   // already planned are kept. The rest of the setup week follows by tell once they OK it.
-  // update_plan { change?, meals?, needs?, likes?, kept?, targets? }: re-plans for the change the Butler writes, with the meals it is
-  // about, and tell's plan_update fields as they are (cycle.ts updatePlan). After the first plan it answers facts { ok, facts, facts_say, send_to, kept?, kept_say?,
-  // confirm } (or { ok: false, facts: { failed }, facts_say }); before it { ok, message } (sent word for word) or { ok: false, say }.
-  // { ok: true, nothing_owed: true } when there is nothing to plan.
+  // update_plan { change, meals: [{ date, meal }] } (owner, 21 Dec): the family's request in their words and the dated meals it
+  // names; the planner changes only those meals (cycle.ts updatePlan). It answers facts { ok, facts, facts_say, send_to, confirm? }
+  // (or { ok: false, facts: { failed }, facts_say }).
   write("/api/update-plan", async (b) => {
-    const body = (b ?? {}) as { meals?: unknown; change?: unknown; needs?: unknown; likes?: unknown; kept?: unknown; targets?: unknown };
-    const raw = body.meals;
-    if (raw !== undefined && raw !== null && !Array.isArray(raw)) refuse("meals must be a list of { date, meal }");
-    if (body.change !== undefined && body.change !== null && typeof body.change !== "string") refuse("change must be the family's words");
-    const words = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
-    const meals = Array.isArray(raw) ? raw.map((m) => {
-      const x = (m ?? {}) as { date?: unknown; meal?: unknown; want?: unknown; remove?: unknown };
-      const remove = words(x.remove);
-      return { date: dateOf(x.date, "date"), meal: str(x.meal) || refuse("meal must be named"), ...(str(x.want) ? { want: str(x.want) } : {}),
-        ...(remove.length ? { remove } : {}) };
-    }) : [];
-    // What tell's answer needs from it rides inside plan_update (review 2 I6): the needs changed, the likes the re-plan was forced
-    // for, what was kept. Anything else in those fields is dropped.
-    const likes = Array.isArray(body.likes) ? body.likes.flatMap((x) => {
-      const l = (x ?? {}) as { id?: unknown; who?: unknown; text?: unknown };
-      return str(l.id) && str(l.who) && str(l.text) ? [{ id: str(l.id), who: str(l.who), text: str(l.text) }] : [];
-    }) : [];
-    const r = await d.cycle.updatePlan({ change: typeof body.change === "string" ? body.change : null, meals, needs: words(body.needs), likes, kept: words(body.kept), targets: words(body.targets) });
+    const body = (b ?? {}) as { meals?: unknown; change?: unknown };
+    const change = str(body.change) || refuse("change is required: the family's request, in their words");
+    if (!Array.isArray(body.meals) || !body.meals.length) refuse("meals is required: [{ date, meal }], each meal the request names");
+    const meals = (body.meals as unknown[]).map((m) => {
+      const x = (m ?? {}) as { date?: unknown; meal?: unknown };
+      return { date: dateOf(x.date, "date"), meal: str(x.meal) || refuse("meal must be named") };
+    });
+    const r = await d.cycle.updatePlan({ change, meals });
     const household = await d.household().catch(() => null);
-    const nothing = r.ok && r.nothing_owed ? { nothing_owed: true } : {};
-    if (r.dynamic) {
-      // After the first plan (owner 19 Dec): facts, never a message to send; a failure's reason is a fact too.
-      if (!r.ok) return { body: { ok: false, ...factsBody({ failed: r.facts.failed }, household) } };
-      const facts = planFactsOf(r.facts), confirm = asksOf(r.facts);
-      return { body: { ok: true, ...nothing, ...(r.facts.kept ? { kept: r.facts.kept, kept_say: keptSay("facts") } : {}), ...(hasFacts(facts) ? factsBody(facts, household) : {}),
-        ...(confirm.length ? { confirm } : {}) } };
-    }
-    if (!r.ok) return { body: { ok: false, say: r.facts.failed } };
-    const pre = preFactsOf(r.facts);
-    const text = messageOf(r.facts);
-    return { body: { ok: true, ...nothing, ...(text ? { message: text } : {}), ...(r.facts.kept ? { kept: r.facts.kept, kept_say: keptSay(true) } : {}),
-      ...(hasFacts(pre) ? { facts: pre, facts_say: factsSay(false, factsExtra(pre)) } : {}) } };
+    if (!r.ok) return { body: { ok: false, ...factsBody({ failed: r.facts.failed }, household) } };
+    const facts = planFactsOf(r.facts), confirm = asksOf(r.facts);
+    return { body: { ok: true, ...(hasFacts(facts) ? factsBody(facts, household) : {}), ...(confirm.length ? { confirm } : {}) } };
   });
 
   // set_tracking { on, who? } (round 4 C; owner 16 Dec: one family-level switch): nutrition tracking on or off for the whole

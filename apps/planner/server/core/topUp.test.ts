@@ -283,9 +283,6 @@ describe("plan { from, days } and { week_start } plan only the days not planned 
     const r = await k.op("plan", { from: "2026-12-14", days: 7 });
     expect(r).toMatchObject({ ok: true, already_planned: true });
     expect("message" in r).toBe(false);
-    const none = await k.op("update_plan", {});
-    expect(none).toMatchObject({ ok: true, nothing_owed: true });
-    expect("message" in none).toBe(false);
   });
 
   // Review 2 M5: "redo the week" with every meal of it locked plans nothing, and says so: never answered as planned, never as a

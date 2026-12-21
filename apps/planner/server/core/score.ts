@@ -75,8 +75,8 @@ export const SCORE_SCHEMA = {
 
 /** One of code's findings on a meal (loop.ts): `who` the person whose plate it is about, null for the meal as a whole. */
 export type Note = { key: string; who: string | null; text: string };
-/** `toScore`: the meals judged, every round the same (the meals in the run's scope); `changeable`: the meals a failure may name
- *  for change; `notes`: code's findings on each meal (a hard rule, a
+/** `toScore`: the meals judged (the meals the plan was given and the meals it changed); `changeable`: the meals a failure may name
+ *  for change (the ones the plan was given); `notes`: code's findings on each meal (a hard rule, a
  *  dish taken off still there, new dishes past the allowance); `changes`: each changed meal's "what changed" line against the plan
  *  before the request, portions included, by key; `change`: what the family asked, in their words. */
 export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; changeable: string[];
@@ -94,8 +94,6 @@ export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: P
   told?: (who: string, nutrient: Nutrient) => string | null;
   /** The family's own saved dishes (the dish book's). */
   dishes?: readonly string[];
-  /** A revise round's meals it left as they were, by key, with the kept plan's verdict: carried, never asked again. */
-  known?: ReadonlyMap<string, Verdict>;
   /** What the planner left out of the change, with its reason (fix round 3: a like left out only for a rule or target). */
   leftOut?: readonly { what: string; why: string }[] };
 
@@ -185,12 +183,10 @@ export async function scoreStep(ask: Ask, i: ScoreInput): Promise<Asked<Scores>>
   return { ok: true, json: llmItems(r.json) };
 }
 
-/** How many items a scoring fails: a failing meal counts once, then the ask, variety, each target (and a 5.6 need). The keep rule's
- *  first measure (owner, 20 Dec); on an equal count, a round that fixes an item the kept plan failed wins (loop.ts keepCandidate). */
+/** How many items a scoring fails: a failing meal counts once, then the ask, variety, each target (and a 5.6 need). For the log. */
 export const failingCount = (s: Scores): number => s.items.filter((x) => !x.ok).length;
 
-/** The meals' quality, 0 to 1 (the mean of each meal's 0 to 4): the keep rule's last tie-break, on an equal failing count when the
- *  round fixes no item the kept plan failed (loop.ts keepCandidate). No meal with a quality: 1. */
+/** The meals' quality, 0 to 1 (the mean of each meal's 0 to 4), for the log. No meal with a quality: 1. */
 export function total(s: Scores): number {
   const q = s.items.filter((x) => x.kind === "meal" && x.quality !== null).map((x) => x.quality! / 4);
   return q.length ? q.reduce((a, b) => a + b, 0) / q.length : 1;

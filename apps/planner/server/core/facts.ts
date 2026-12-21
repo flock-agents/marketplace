@@ -7,6 +7,7 @@ import { dishesFor, mealText, type MealFact } from "./render";
 import { platesFor, presentAt } from "./presence";
 import { trackingOf, type DayNumbers, type Gap } from "./nutrition";
 import type { Household, PlannedMeal, TreeNode } from "./types";
+import type { LeftOutFact } from "./inTheWay";
 
 /** A meal this turn changed: its day, the meal, and its dishes before and after ("Vegetable pulao for <name>" for a dish of one
  *  person's own). `from` is [] for a meal that had no dishes (eaten out, not planned); `to` is [] for one that has none now.
@@ -24,18 +25,11 @@ export type Short = { person: string; what: string; day: string; date: string; h
   why?: string;
   /** How many whole days of this person's the answer checked against the target, when known (owner, 19 Dec: "let it say it's not
    *  possible": short on every one of them is said as not reachable with the current meals). */
-  of?: number;
-  /** What stands in the way (inTheWay.ts; owner, 21 Dec): the changes the planner's last round said the family's rules keep out
-   *  (who, meal, days, dish, what it replaces), each with the day totals code computed over the days it changes, and with more than
-   *  one, the day totals with all of them together. Facts only (facts_say): how to put them is the Butler's; nothing changes unless
-   *  the family asks. */
-  options?: string[] };
+  of?: number };
 /** A target still missed, as the Butler reads it (owner, 19 Dec: "Keep it as it is. Let it say it's not possible."): one entry a
  *  person and target, never one a day. `have`: their range on the short days ("58–78 g"); `days`: how many days are short, `of`:
- *  of how many checked (when known), `dates` the short days; `fact`: the one plain line said once; `in_the_way`: when the last
- *  round left it short, the family's own rules as the changes that would lift it, each with the day totals it would reach (a
- *  fact: routes.ts factsSay). */
-export type ShortFact = { person: string; what: string; aim: string; have: string; days: number; of?: number; dates: string[]; fact: string; in_the_way?: string[] };
+ *  of how many checked (when known), `dates` the short days; `fact`: the one plain line said once. */
+export type ShortFact = { person: string; what: string; aim: string; have: string; days: number; of?: number; dates: string[]; fact: string };
 /** An open question for the family, as data the Butler asks in its own words. `options`: the two answers of a this-time-or-every-
  *  week choice. `exact`: its words are matched when it comes back (the grocery question), so it is asked as worded. */
 export type AskFact = { id: string; text: string; options?: string[]; exact?: true };
@@ -53,10 +47,10 @@ export type Facts = { saved: string[]; changed: ChangedMeal[]; still_short: Shor
   sources?: string;
   /** After the first plan (PlanFacts): the meals a question is about, or the days ahead when the whole plan is the subject; the
    *  Week page link with them; the saved rules as numbered; why nothing could be done; each tracked person's day totals for
-   *  `meals`; what this message kept (never before the first plan, never while update_plan is owed: its answer carries it). */
+   *  `meals`; what this message kept (never before the first plan). */
   meals?: MealFact[]; week_link?: string; rules?: string[]; failed?: string; nutrition?: DayTotal[]; kept?: Kept;
-  /** A like newly saved that no meal of the plan ahead took: it is saved for the next plan ("<name>: <the like>"). */
-  next_plan?: string[];
+  /** What the plan left out, as the planner wrote it, with code's day totals (inTheWay.ts). */
+  left_out?: LeftOutFact[];
   /** What the read understood, in its own words, when code worded nothing it kept: for the Butler only, never read back. */
   said?: string[] };
 
@@ -90,9 +84,9 @@ export type ChangedFact = MealFact & { portions?: string[]; people?: string[] };
  *  as numbered, when asked; `notes`, short fact lines (the plan already fits, an option added, the rest of the week planned, the
  *  first plan's close); `failed`, why nothing could be done; `sources`, who said each rule the plan follows; `week_link`, the Week
  *  page, when the whole plan or the rest of the week is the subject; `nutrition`, each tracked person's day totals for `meals`;
- *  `still_short`, a target still missed, only when new or asked about. */
+ *  `still_short`, a target still missed, only when new or asked about; `left_out`, what the plan left out, as the planner wrote it. */
 export type PlanFacts = { changed?: ChangedFact[]; meals?: MealFact[]; rules?: string[]; notes?: string[]; failed?: string; sources?: string; week_link?: string;
-  nutrition?: DayTotal[]; still_short?: ShortFact[]; next_plan?: string[] };
+  nutrition?: DayTotal[]; still_short?: ShortFact[]; left_out?: LeftOutFact[] };
 export const hasFacts = (f: PlanFacts | undefined): f is PlanFacts => !!f && Object.values(f).some((v) => (Array.isArray(v) ? v.length > 0 : !!v));
 /** A changed meal as a fact: its dishes after the change (a meal with none now: "nothing planned"). */
 export const changedFact = (c: ChangedMeal): ChangedFact => ({ date: c.date, day: c.day, meal: c.meal, dishes: c.to.length ? c.to.join(", ") : "nothing planned",
@@ -224,9 +218,7 @@ export function shortFacts(short: readonly Short[]): ShortFact[] {
     const fact = all
       ? `${target} is not reachable with the family's current meals: ${have} a day, ${s.length === 1 ? "short on the one day checked" : s.length === 2 ? "short on both days" : `short on all ${s.length} days`}.`
       : `${target} is not reachable on ${of !== undefined ? `${s.length} of ${of} days` : s.length === 1 ? "one day" : `${s.length} days`} with the family's current meals (${andList(s.map((x) => x.day))}): ${have} ${s.length === 1 ? "that day" : "on those days"}.`;
-    const options = [...new Set(s.flatMap((x) => x.options ?? []))];
-    return { person: first.person, what: first.what, aim: first.aim, have, days: s.length, ...(of !== undefined ? { of } : {}), dates: s.map((x) => x.date), fact,
-      ...(options.length ? { in_the_way: options } : {}) };
+    return { person: first.person, what: first.what, aim: first.aim, have, days: s.length, ...(of !== undefined ? { of } : {}), dates: s.map((x) => x.date), fact };
   });
 }
 

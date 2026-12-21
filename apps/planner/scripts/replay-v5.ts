@@ -28,7 +28,6 @@ import { appModel, openRouterKey, type CallRow } from "../evals/lib/model";
 import { conversation, type Line } from "../server/core/fakeModel.fixture";
 import type { Household, PlannedMeal } from "../server/core/types";
 import { mealText, notesFor } from "../server/core/render";
-import { maxRounds } from "../server/core/loop";
 import { checkPlan, codeChecked } from "../server/core/check";
 import { tierOf } from "../server/core/tiers";
 
@@ -155,15 +154,16 @@ function summary(rows: CallRow[], steps: Step[], logs: string[]): string[] {
   const perPurpose = purposes.map((p) => { const ms = rows.filter((r) => r.purpose === p).map((r) => r.ms);
     return `${p} ${ms.length} (avg ${s(ms.reduce((a, b) => a + b, 0) / ms.length)}, max ${s(Math.max(...ms))})`; });
   const loops = steps.filter((x) => x.calls.some((c) => c.startsWith("score")));
-  const rounds = loops.map((x) => x.log.filter((l) => /^loop: (round|revise failed)/.test(l)).length);
+  // One score and at most one revise a loop (owner, 21 Dec 2026).
+  const revised = loops.filter((x) => x.log.some((l) => /^loop: revised /.test(l))).length;
   const count = (re: RegExp) => logs.filter((l) => re.test(l)).length;
   const lastScores = [...logs].reverse().find((l) => l.startsWith("scores ("));
   const biggest = rows.reduce((a, r) => (r.out > a.out ? r : a), rows[0]);
   return [
     `Total time: ${s(steps.reduce((a, x) => a + x.ms, 0))}; slowest step: ${s(Math.max(...steps.map((x) => x.ms)))}`,
     `Per purpose (count, avg, max): ${perPurpose.join("; ")}`,
-    `Loops: ${loops.length}; revise rounds per loop: ${rounds.join(", ") || "none"}; at the cap of ${maxRounds()}: ${rounds.filter((n) => n >= maxRounds()).length}`,
-    `Revise: kept ${count(/^loop: round \d+ kept/)}, answered but not better ${count(/not better, dropped/)}, no answer or cut off ${count(/^loop: revise failed/)}; score failed in a loop ${count(/^loop: score failed/)}`,
+    `Loops: ${loops.length}; revised: ${revised}`,
+    `Revise: went out ${count(/^loop: revised /)}, no answer or cut off ${count(/^loop: revise failed/)}; plan not scored ${count(/^loop: WARNING the plan could not be scored/)}`,
     `Biggest reply (thinking included): ${biggest ? `${biggest.out} tokens (${biggest.purpose}, think ${biggest.think})` : "none"}`,
     "", "Still failing at the last scoring:", ...(lastScores ? lastScores.split("\n").filter((l) => /FAIL|NOT MET/.test(l)).map((l) => `- ${l}`) : ["(no scoring)"]),
   ];

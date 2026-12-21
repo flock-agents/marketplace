@@ -54,10 +54,12 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     const told = await say(k, "Ekta needs more protein");
     const ask = nAsk(told);
     expect(ask).toBeTruthy();
-    const up = await k.op("update_plan", told.plan_update ?? {});
+    // Owner, 21 Dec 2026: update_plan takes the request and the meals it names (here one with no plan, so nothing is planned).
+    const change = { change: "more protein for Ekta on the 30th", meals: [{ date: "2030-01-30", meal: "Dinner" }] };
+    const up = await k.op("update_plan", change);
     expect(nAsks(up)).toEqual([ask]);
-    // Sent once (review R4-5): a later update_plan before the family's reply (the fallback, another Butler call) does not repeat it.
-    const again = await k.op("update_plan", {});
+    // Sent once (review R4-5): a later update_plan before the family's reply (another Butler call) does not repeat it.
+    const again = await k.op("update_plan", change);
     expect(nAsks(again)).toEqual([]);
     // Still open for the family's reply.
     expect(k.planner.week.households.load().setup.nutritionAsk?.text).toBe(ask);
