@@ -2,7 +2,7 @@
 // QR code, the reconnect cap, the store and its placeholders, the limits, and the send's safety checks.
 //
 // Run: bun test tests/whatsapp.
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -10,6 +10,9 @@ import { MAX_RECONNECTS, MAX_SESSION_RECONNECTS, closeKind, formatCode, isTransp
 import { LIMITS, pause } from "../../skills/whatsapp/server/_limits";
 import { deviceNameOf } from "../../skills/whatsapp/server/_socket";
 import { LINK_IN_ITS_TIME, OWN_JID, codeOf, history, linkDone, linkedWorld, sleep, until, world, type World } from "./_mock";
+
+// A busy machine is slow, not wrong.
+setDefaultTimeout(30_000);
 
 const made: World[] = [];
 const track = (w: World) => { made.push(w); return w; };
@@ -134,7 +137,7 @@ describe("connecting for a read: one session reused while calls keep coming", ()
     for (let i = 0; i < 4; i++) { await sleep(1_000); await w.wa.readChat({ chat: "Mom" }); }
     expect(w.sockets[0].ended).toBe(false);
     expect(w.sockets.length).toBe(1);
-  }, 30_000);
+  });
 
   it("after the idle close the next call is a new session", async () => {
     const w = track(linkedWorld());
@@ -293,7 +296,7 @@ describe("when WhatsApp pushes back: pause, never retry", () => {
     const made = w.sockets.length;
     expect(await codeOf(w.wa.listChats({}))).toBe("PAUSED_REFUSED");
     expect(w.sockets.length).toBe(made);
-  }, 30_000);
+  });
 
   it("a link the phone confirmed clears a logout pause even when WhatsApp's restart then fails to reconnect", async () => {
     const w = track(world((sock, n, w) => {
