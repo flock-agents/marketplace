@@ -75,7 +75,7 @@ export async function storeTodoDone(c: Context, s: StoreApi, b: { event_id: stri
 /** The brief (calendar.ts brief) read from the store: the day's events with their open to-dos, the to-dos already showing in
  *  the morning, what came in since the last brief, and what was cancelled or moved to another day since the brief last saw it,
  *  whoever changed it and whatever day it is on. A cancelled event is told that once, in `changed` only (owner 2026-12-21); one
- *  no brief ever saw is not told at all. */
+ *  no brief ever saw is not told at all, and one told so that is on again is said once too. */
 export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "evening"): Promise<Record<string, unknown> | OpError> {
   const { sqlite } = cal.kit;
   const now = cal.now(), today = isoDate(now);
@@ -101,7 +101,7 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
   const news = fresh.map((e) => ({ id: e.id, title: e.title, date: e.date, sources: labels.get(e.id) ?? [] }));
   // The days the brief last saw its events on (the store keeps no earlier day, nor when an event was cancelled).
   const seen = getMeta<Record<string, string>>(sqlite, "brief_seen") ?? {};
-  const changed: { id: string; title: string; date: string; status: "cancelled" | "moved"; was?: string }[] = [];
+  const changed: { id: string; title: string; date: string; status: "cancelled" | "moved" | "on_again"; was?: string }[] = [];
   // Cancelled: an event the brief saw that is no longer on. One the store could not give is kept for the next brief.
   const unread: Record<string, string> = {};
   const liveIds = new Set(live.map((e) => e.id));
@@ -110,6 +110,11 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
     if (!r.ok) { if (r.code !== "not_found") unread[id] = seen[id]!; continue; }
     if (r.data.status === "cancelled") changed.push({ id, title: r.data.title, date: r.data.date, status: "cancelled" });
   }
+  // On again: one a brief told as cancelled, said once.
+  const toldOff = getMeta<Record<string, string>>(sqlite, "brief_cancelled") ?? {};
+  for (const e of live) if (toldOff[e.id]) changed.push({ id: e.id, title: e.title, date: e.date, status: "on_again" });
+  const off = new Set(listed.data.filter((e) => e.status === "cancelled").map((e) => e.id));
+  const stillOff = Object.entries(toldOff).filter(([id, date]) => !liveIds.has(id) && (off.has(id) || date >= today));
   // Moved: an event on another day than the brief last saw it on. A new time on the same day is not a move, as in 3.6.
   for (const e of live) {
     const was = seen[e.id];
@@ -120,6 +125,7 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
       .sort((a, b) => a.due.localeCompare(b.due) || a.t.title.localeCompare(b.t.title)).map(({ t, e, due }) => ({ title: t.title, due, event: e.title }))
     : [];
   setMeta(sqlite, "brief_mark", now.getTime());
+  setMeta(sqlite, "brief_cancelled", Object.fromEntries([...stillOff, ...changed.filter((c) => c.status === "cancelled").map((c) => [c.id, c.date])]));
   setMeta(sqlite, "brief_seen", { ...unread, ...Object.fromEntries(live.map((e) => [e.id, e.date])) });
   return { day, timezone: timezone(), events, changed, new: news, todos_due: due };
 }
