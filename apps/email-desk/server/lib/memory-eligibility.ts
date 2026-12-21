@@ -42,7 +42,7 @@ import { isCalendarAutoResponse } from "./calendar-auto-response";
 // row's `actor` is the RECIPIENT (the adapter has no separate field for who the
 // owner wrote to), not the sender, so the two checks below that read `actor` as
 // "who sent this" must recognise a sent row first (controller ruling R15).
-import { isSentRow } from "./sent-row";
+import { isSentRow } from "./own-message";
 import { isAutomatedSender } from "./automated-sender";
 import { PREVIEW_SEPARATOR } from "./thread-format";
 

@@ -9,7 +9,7 @@
 // `bodyWritten` is what Gmail held after our last write (the writer's own read-back, bodyAsSaved), the base of the
 // three-way compare that tells a person's edit in Gmail from our own text (draftStatus).
 import type { Database } from "bun:sqlite";
-import type { ReplyAddressing } from "./addressing";
+import type { ComposedReply, ReplyAddressing } from "./addressing";
 
 export interface DraftRecord {
   id: string;
@@ -30,6 +30,8 @@ export interface DraftRecord {
   why: string | null;
   /** Who the reply reaches, derived in code when the draft was written (drafts/addressing.ts); null when unknown. */
   replyAll: ReplyAddressing | null;
+  /** Who Gmail put on the reply it composed, for the card; null when the write did not say. */
+  composedReply: ComposedReply | null;
   /** Made in one of the copy's routine runs, on Flock's proof (Ruling P3-R15): a standing mail rule may send it. */
   automated: boolean;
 }
@@ -51,6 +53,7 @@ function toRecord(r: any): DraftRecord {
     personEdited: r.person_edited === 1,
     why: typeof r.why === "string" && r.why ? r.why : null,
     replyAll: replyAllOf(r.reply_all),
+    composedReply: r.composed_reply ? JSON.parse(r.composed_reply) : null,
     automated: r.automated === 1,
   };
 }
@@ -91,6 +94,7 @@ export interface NewDraft {
   draftMessageId?: string;
   why?: string | null;
   replyAll?: ReplyAddressing | null;
+  composedReply?: ComposedReply | null;
   automated?: boolean;
 }
 
@@ -100,14 +104,14 @@ export function recordDraft(db: Database, d: NewDraft, now = Date.now()): DraftR
   const id = crypto.randomUUID();
   db.run(
     `INSERT INTO draft_records (account_id, thread_id, draft_id, body_written, answered_message_ref, draft_message_id,
-       updated_at, sent_at, sent_by, id, person_edited, why, reply_all, automated)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 0, ?, ?, ?)
+       updated_at, sent_at, sent_by, id, person_edited, why, reply_all, composed_reply, automated)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 0, ?, ?, ?, ?)
      ON CONFLICT(account_id, thread_id) DO UPDATE SET draft_id = excluded.draft_id, body_written = excluded.body_written,
        answered_message_ref = excluded.answered_message_ref, draft_message_id = excluded.draft_message_id,
        updated_at = excluded.updated_at, sent_at = NULL, sent_by = NULL, id = excluded.id, person_edited = 0, why = excluded.why,
-       reply_all = excluded.reply_all, automated = excluded.automated`,
+       reply_all = excluded.reply_all, composed_reply = excluded.composed_reply, automated = excluded.automated`,
     [d.accountId, d.threadId, d.draftId, d.bodyWritten, d.answeredMessageRef ?? "", d.draftMessageId ?? "", now, id, d.why ?? null,
-      d.replyAll ? JSON.stringify(d.replyAll) : null, d.automated ? 1 : 0],
+      d.replyAll ? JSON.stringify(d.replyAll) : null, d.composedReply ? JSON.stringify(d.composedReply) : null, d.automated ? 1 : 0],
   );
   return getDraft(db, id)!;
 }
