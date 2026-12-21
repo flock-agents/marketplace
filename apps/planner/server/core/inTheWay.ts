@@ -1,13 +1,14 @@
 // What stands in the way of a target still short after the last round (owner, 21 Dec): the planner's last round names it itself, in
 // its left_out (plan.ts LeftOut: the family's rule in the way, and the change it would make if allowed: who, the meal, the days, the
 // dish and what it replaces). Code only drops a change whose plate breaks a hard rule (check.ts checkPlan) and works out the day
-// total each would reach; the still-short fact carries them as choices. Nothing changes until the family picks one, and a pick is
-// a normal request. No model call words them.
+// totals each would reach over the days it changes, and with more than one, the day totals with all of them together over the short
+// days (fix round 31). The still-short fact carries them as facts; how to put them to the family is the Butler's own. Nothing
+// changes unless the family asks, and an ask is a normal request. No model call words them.
 import type { Ask } from "./ask";
 import { norm } from "./catalog";
 import { checkPlan } from "./check";
 import { readUnknownNumbers } from "./loop";
-import { dayNumbers, LABEL, plateNumbers, withMealPortions, type DishNumbers, type Gap, type NumbersBook, type NumbersRead } from "./nutrition";
+import { dayNumbers, LABEL, plateNumbers, withMealPortions, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
 import type { LeftOut } from "./plan";
 import { platesFor, presentAt } from "./presence";
 import { weekdayOf } from "../dates";
@@ -24,9 +25,11 @@ function applied(m: PlannedMeal, h: Household, who: string, x: LeftOut): Planned
 
 const round = (v: number, kcal: boolean) => (kcal ? Math.round(v / 10) * 10 : Math.round(v));
 
-/** The planner's changes in the way for each short person and target ("who|nutrient"), as plain lines with the day total code
- *  computed over the short days: "dinner kept light: Paneer tikka for Mom at Dinner on Mon 7 and Wed 9, in place of Salad (about
- *  52–58 g protein a day)". One for no short person and target, no such meal on its days, or a plate breaking a rule: dropped. */
+/** The planner's changes in the way for each short person and target ("who|nutrient"), as plain lines with the day totals code
+ *  computed over the days that change alters: "dinner kept light: Paneer tikka for Mom at Dinner on Mon 7 and Wed 9, in place of
+ *  Salad (about 52–58 g protein a day)". One for no short person and target, no such meal on its days, or a plate breaking a rule:
+ *  dropped. With more than one kept for a person and target, one more line: the day totals with all of them applied together, over
+ *  the short days ("All of these together: about 33–42 g protein a day"). */
 export async function inTheWay(ask: Ask, i: { household: Household; plan: PlannedMeal[]; gaps: readonly Gap[]; numbers: NumbersBook; blockers: readonly LeftOut[];
   facts?: HouseholdFacts | null; log?: (l: string) => void }): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
@@ -46,10 +49,22 @@ export async function inTheWay(ask: Ask, i: { household: Household; plan: Planne
   const book: NumbersBook = { of: (d) => { const x = held.get(norm(d)); return x ? { unit: x.unit, per: x.per, from: "model" } : i.numbers.of(d); }, keep: (read) => { for (const x of read) held.set(norm(x.dish), x); },
     ...(i.numbers.ingredients ? { ingredients: i.numbers.ingredients } : {}) };
   const numbersOf = (d: string): DishNumbers | null => book.of(d);
+  /** Day totals of one person and nutrient on a plan, over some dates, rounded as said (whole days only). */
+  const totalsOn = (plan: PlannedMeal[], rows: Map<string, Portion[]>, who: string, k: Gap["target"]["nutrient"], dates: readonly string[]): number[] => {
+    const hh = withMealPortions(h, plan, { numbersOf });
+    const withRows = rows.size ? { ...hh, tree: hh.tree.map((n) => (rows.has(n.id) ? { ...n, portions: [...(n.portions ?? []), ...rows.get(n.id)!] } : n)) } : hh;
+    return dayNumbers(plateNumbers(plan.filter((m) => dates.includes(m.date)), withRows, numbersOf)).filter((d) => d.who === who && !d.partial).map((d) => round(d.numbers[k], k === "kcal"));
+  };
+  const reachOf = (totals: number[], k: Gap["target"]["nutrient"]) => {
+    const lo = Math.min(...totals), hi = Math.max(...totals);
+    return totals.length ? `about ${lo === hi ? lo : `${lo}–${hi}`} ${LABEL[k]} a day` : "";
+  };
+  /** Each person and target's changes kept, in order, with the default portions read for them: for the all-together line. */
+  const kept = new Map<string, { x: LeftOut; at: (m: PlannedMeal) => boolean; added: Map<string, Portion[]> }[]>();
   for (const x of i.blockers.slice(0, 12)) {
     const who = whoOf(x.who), key = `${who}|${keyOf(x.nutrient)}`, gs = groups.get(key);
     if (!gs || !x.meal?.trim()) { log(`in the way: "${x.why}: ${x.what}" dropped, no short person and target or no meal named`); continue; }
-    const k = gs[0]!.target.nutrient, kcal = k === "kcal";
+    const k = gs[0]!.target.nutrient;
     const short = gs.map((g) => g.date), days = x.days?.length ? x.days : short;
     const at = (m: PlannedMeal) => days.includes(m.date) && m.meal.trim().toLowerCase() === x.meal!.trim().toLowerCase() && m.status === "cook";
     const changed = i.plan.map((m) => (at(m) ? applied(m, h, who, x) : m));
@@ -61,13 +76,21 @@ export async function inTheWay(ask: Ask, i: { household: Household; plan: Planne
     const breaks = checkPlan(hits, h, { locked: new Set() }).filter((p) => !was.has(`${p.key}|${p.text}`));
     if (breaks.length) { log(`in the way: "${x.why}: ${x.what}" dropped, its plate breaks a rule (${breaks.map((p) => p.text).join("; ")})`); continue; }
     const got = await readUnknownNumbers(ask, h, hits, book, numbersOf, log, i.facts ?? null);
-    const hh = withMealPortions(h, changed, { numbersOf });
-    const withRows = got.added.size ? { ...hh, tree: hh.tree.map((n) => (got.added.has(n.id) ? { ...n, portions: [...(n.portions ?? []), ...got.added.get(n.id)!] } : n)) } : hh;
-    const totals = dayNumbers(plateNumbers(changed.filter((m) => short.includes(m.date)), withRows, numbersOf)).filter((d) => d.who === who && !d.partial).map((d) => round(d.numbers[k], kcal));
-    const lo = Math.min(...totals), hi = Math.max(...totals);
+    // Only the days this change alters (eval 6: a day it leaves as it is set the low end of its range).
+    const reach = reachOf(totalsOn(changed, got.added, who, k, hits.map((m) => m.date)), k);
     const on = andList(hits.map((m) => `${weekdayOf(m.date)} ${Number(m.date.slice(8))}`));
-    const reach = totals.length ? ` (about ${lo === hi ? lo : `${lo}–${hi}`} ${LABEL[k]} a day)` : "";
-    out.set(key, [...(out.get(key) ?? []), `${x.why.replace(/[\s.;:,]+$/, "")}: ${x.what} for ${name(who)} at ${hits[0]!.meal} on ${on}, ${x.instead ? `in place of ${x.instead}` : "added beside what they have"}${reach}`]);
+    out.set(key, [...(out.get(key) ?? []), `${x.why.replace(/[\s.;:,]+$/, "")}: ${x.what} for ${name(who)} at ${hits[0]!.meal} on ${on}, ${x.instead ? `in place of ${x.instead}` : "added beside what they have"}${reach ? ` (${reach})` : ""}`]);
+    kept.set(key, [...(kept.get(key) ?? []), { x, at, added: got.added }]);
+  }
+  // More than one change for a person and target: the day totals with all of them applied together, over the short days.
+  for (const [key, xs] of kept) {
+    if (xs.length < 2) continue;
+    const [who] = key.split("|") as [string], gs = groups.get(key)!, k = gs[0]!.target.nutrient;
+    const together = i.plan.map((m) => xs.reduce((acc, c) => (c.at(m) ? applied(acc, h, who, c.x) : acc), m));
+    const rows = new Map<string, Portion[]>();
+    for (const c of xs) for (const [id, rs] of c.added) rows.set(id, [...(rows.get(id) ?? []), ...rs.filter((r) => !(rows.get(id) ?? []).some((y) => norm(y.dish) === norm(r.dish)))]);
+    const reach = reachOf(totalsOn(together, rows, who, k, gs.map((g) => g.date)), k);
+    if (reach) out.set(key, [...out.get(key)!, `All of these together: ${reach}`]);
   }
   log(`in the way: ${[...out].map(([k, v]) => `${k}: ${v.join("; ")}`).join(" | ") || "nothing named"}`);
   return out;

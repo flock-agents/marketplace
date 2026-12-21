@@ -86,8 +86,8 @@ out for each item, and saved recipes. The agent reasons (plans, answers the ques
 the app stores, estimates, builds the carts and runs the clock.
 
 **The plan scorer (`core/decide.ts`, 5.7.0-beta.8; fix round 3, 5.7.0-beta.10).** One question behind every item: would this
-family object? Code builds the items with its own ids (`M1..` one per meal in the run's scope, the id fixed by its place so it means
-the same meal every round; `ASK` for a change; `VARIETY` always; `T1..` one per person's target) and one call on
+family object? Code builds the items with its own ids (`M1..` one per meal in the run's scope, by its place among them; verdicts are kept
+by the meal's key, so an id is only that call's; `ASK` for a change; `VARIETY` always; `T1..` one per person's target) and one call on
 the score tier (balanced-reasoning since fix round 2) answers them all: pass or fail, the reason and what to change, by id. An id
 left out is asked once more, then passes with a logged warning; an answer under an unknown id is dropped. The rubric is principles
 only (`SCORER_SYSTEM`); the family's own data carries the rest, said once: the people, hard rules, words per meal and targets,
@@ -98,7 +98,9 @@ target itself); it fails for a day over a stated limit by more
 than a little, a day this request took about a tenth of the target further away, or a target told out of reach chased with odd
 plates; being short of a told minimum never fails. Variety is the scorer's own judgement (5.7.0-beta.14): the plan is printed once,
 day by day, with the family's recent days, and code adds only a plain count of each dish at the same meal more than once in the plan (`decide.ts repeatLines`, 5.7.0-beta.15); in a change run only a repeat a changed meal brought or
-made worse may fail, and a variety item may name only meal items (anything else it names is ignored). A like left out passes only
+made worse may fail, and a variety or target item may name only meal items (anything else it names is ignored). A failing ask
+may also name a meal the request named that has no item, by its day and meal as the plan prints them (`readVerdicts`, fix round
+31); the loop adds it to the scope when it may change, so the revise gets it and later rounds judge it as a meal item. A like left out passes only
 on the planner's own reason, a rule or target every meal it could go in would break (`left_out`). A meal carried from an earlier
 scoring (`known`) is no item: its verdict is settled as it was and the meal is read in the printed plan as context. A scoring call
 that fails is asked once more;A scoring call
@@ -109,7 +111,10 @@ warning (the run never fails for its scoring). Pass = no item fails. `score.ts` 
 **The plan loop (`core/loop.ts planLoop`; review 2, fix round 3).** Plan, then code's numbers and findings, then the scorer, then at
 most `MAX_REVISE_ROUNDS` (2; the evals run 4) revise rounds on the failing meals in scope. Scope: a fresh plan's every meal it
 plans; a change run's named meals and the meals it changed. In a revise round a meal the round left exactly as it was keeps the
-kept plan's verdict and is not asked again. A round is kept when it fails fewer items, or as many with a strictly higher quality total (5.7.0-beta.15). The next revise is told,
+kept plan's verdict and is not asked again. A round is kept when it fails fewer items; on as many, when it fixes at least one
+item the kept plan failed (that item's id failing there and passing now), else only with a strictly higher quality total
+(`loop.ts keepCandidate`; owner, fix round 31, after eval 6: revises that fixed the failure were dropped on the quality tie). A
+failing ask that names an asked meal with no item brings that meal into the scope (above). The next revise is told,
 as plain lines, the failing items of the round just dropped with the scorer's reasons. A failing ask with no meal in scope ends the
 run as not done (`NOT_FITTED`); nothing plans again. A target or variety miss on meals a change run did not change is only
 reported (still_short, what's in the way).
@@ -171,8 +176,11 @@ first named (`set_shopping_apps` needs no `main`) and, once orders are read, the
 code-made `view` or "Saved" line anywhere. Two differences from stage: there is no reply-writer call (5.7 round 4), so a
 plan's questions are the planner's own (`confirm` after the first plan, appended to the message before it); and `facts` carry
 nutrition (`facts.ts dayTotals`: each tracked person's day totals for the meals in `meals`, kcal to the nearest 10, grams
-whole; `still_short` only when new or asked, with `in_the_way` when the last round left a target short; saying those as
-choices is in `facts_say`, `routes.ts factsSay` with `factsExtra`). The plates and their numbers stay on the Week page.
+whole; `still_short` only when new or asked, with `in_the_way` when the last round left a target short: each change the
+family's rules keep out with code's day totals over the days it changes, and with more than one, the day totals with all of them
+together over the short days (`inTheWay.ts`). `facts_say` calls it a fact only, what the planner would change if the family
+allowed it, nothing changing unless they ask; how to put it is the Butler's (`routes.ts factsSay` with `factsExtra`; fix round
+31). The plates and their numbers stay on the Week page.
 `plan { week_start }` plans the week again, holding what is locked (`loop.ts lockedSoon`: past, edited on the page, today's
 too close to cook); `plan { from, days }` fills only open days, else `already_planned` with those days as facts
 (`cycle.ts planFacts`).

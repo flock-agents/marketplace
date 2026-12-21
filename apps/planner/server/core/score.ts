@@ -186,11 +186,11 @@ export async function scoreStep(ask: Ask, i: ScoreInput): Promise<Asked<Scores>>
 }
 
 /** How many items a scoring fails: a failing meal counts once, then the ask, variety, each target (and a 5.6 need). The keep rule's
- *  first measure (owner, 20 Dec). */
+ *  first measure (owner, 20 Dec); on an equal count, a round that fixes an item the kept plan failed wins (loop.ts keepCandidate). */
 export const failingCount = (s: Scores): number => s.items.filter((x) => !x.ok).length;
 
-/** The meals' quality, 0 to 1 (the mean of each meal's 0 to 4): the keep rule's tie-break on an equal failing count. No meal with a
- *  quality: 1. */
+/** The meals' quality, 0 to 1 (the mean of each meal's 0 to 4): the keep rule's last tie-break, on an equal failing count when the
+ *  round fixes no item the kept plan failed (loop.ts keepCandidate). No meal with a quality: 1. */
 export function total(s: Scores): number {
   const q = s.items.filter((x) => x.kind === "meal" && x.quality !== null).map((x) => x.quality! / 4);
   return q.length ? q.reduce((a, b) => a + b, 0) / q.length : 1;

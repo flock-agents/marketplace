@@ -86,7 +86,8 @@ export const factsSay = (withAsk: boolean, extra: FactsExtra = {}): string =>
   (extra.short ? " `still_short` is a target still missed: say its `fact` once, plainly, keeping its numbers and days; never per day, never as progress." +
     // Live 16 bug 3: with no choices given, the Butler made up a yes/no offer and then claimed what its "ok" did.
     " With no `in_the_way`, say this plan can't reach it and offer nothing: no change, dish or yes/no offer of your own." : "") +
-  (extra.choices ? " Its `in_the_way` are the changes the family's own rules keep out that would lift it, each with who, the meal and days, the dish and what it replaces: say these once as choices, with those as given; nothing changes until they pick one." : "") +
+  // Owner, 21 Dec (fix round 31): a fact only; how to put it to the family is the Butler's own.
+  (extra.choices ? " Its `in_the_way` is what the planner would change if the family allowed it, with code's numbers; nothing changes unless they ask." : "") +
   (extra.nextPlan ? " `next_plan` is a like no meal this week fits: say plainly it is saved for the next plan, never that it is in this plan." : "") +
   (withAsk ? " `message` is the Meal Planner's own question, not part of these facts: it goes exactly as written, as its own message; never repeat or reword it in your answer." : "");
 /** The planner's own question (the grocery question) when it rides with an answer after the first plan: alone in `message`. */

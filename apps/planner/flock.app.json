@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.7.0-beta.30",
+  "version": "5.7.0-beta.31",
   "minFlockVersion": "0.35.0",
   "type": "fullstack",
   "access": "private",
@@ -562,15 +562,15 @@
       },
       {
         "name": "update_plan",
-        "description": "Re-plans for what the family's last message changed. You write the whole change yourself, from what the family said and what you said just before: who it is for, which meals, what it adds or what it replaces, in the family's words where you can. tell's plan_update only says a change is needed; it carries no words of it. { change?: the whole change as you write it, meals?: the meals it is about, [{ date: YYYY-MM-DD, meal, want?, remove? }], needs?, likes?, kept?, targets?: as tell gave them }: the planner decides which meals change. Once the first plan is made it answers { ok, facts: { changed?, meals?, notes?, week_link?, nutrition?, still_short? }, facts_say, send_to, kept?, kept_say? } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says (a small change can be one line); kept: what the family's message kept and whether the plan already fits it or was changed, acknowledged in the same reply as kept_say says. Before it (a quick plan during the setup questions) it answers { ok, message } (send message word for word) or { ok: false, say }.",
-        "use": "tell answered a plan_update; call it next, as soon as tell finishes, with the whole change written by you: who, which meals, what it adds or what it replaces, in the family's words where you can.",
+        "description": "Re-plans for what the family's last message changed. You write the whole change yourself, from what the family said and what you said just before: who it is for, which meals, what it adds or what it replaces, in the family's words where you can. tell's plan_update only says a change is needed; it carries no words of it. { change?: the whole change as you write it, meals?: every meal the change names, one entry per date and meal, [{ date: YYYY-MM-DD, meal, want?, remove? }] (the planner changes only these; none when the change names no meal), needs?, likes?, kept?, targets?: as tell gave them }. Once the first plan is made it answers { ok, facts: { changed?, meals?, notes?, week_link?, nutrition?, still_short? }, facts_say, send_to, kept?, kept_say? } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says (a small change can be one line); kept: what the family's message kept and whether the plan already fits it or was changed, acknowledged in the same reply as kept_say says. Before it (a quick plan during the setup questions) it answers { ok, message } (send message word for word) or { ok: false, say }.",
+        "use": "tell answered a plan_update; call it next, as soon as tell finishes, with the whole change written by you: who, which meals, what it adds or what it replaces, in the family's words where you can; meals: every meal the change names, one entry per date and meal.",
         "input": {
           "type": "object",
           "properties": {
             "change": { "type": ["string", "null"], "description": "The whole change, written by you: who it is for, which meals, what it adds or what it replaces, in the family's words where you can. When they pick one of the choices you gave, it keeps that choice's own words (the dish, who, the meal, the days, what it replaces); when the choice says every day, the change says every day." },
             "meals": {
               "type": "array",
-              "description": "The meals the change is about.",
+              "description": "Every meal the change names, one entry per date and meal: the planner changes only these. None when the change names no meal.",
               "items": {
                 "type": "object",
                 "properties": {

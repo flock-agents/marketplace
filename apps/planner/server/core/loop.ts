@@ -8,9 +8,10 @@
 // its failing items go back to the same plan call with their reasons and what to change (revise), at most MAX_REVISE_ROUNDS times.
 // The meals in scope (judged as meal items, and the only ones a failing item may send to revise): a fresh plan's every meal it
 // plans; in a change run only the meals the run changed and the meals the family named, the rest of the plan going to the scorer as
-// context. A revise round asks the scorer only about the meals it changed: an unchanged meal keeps its verdict. A round is kept
-// only when the scorer fails fewer items than the kept plan; otherwise the kept plan stays, and the next revise is told why the
-// dropped round lost. A plate note is kept as the model wrote it: the scorer reads that a note changes no amount.
+// context; a meal the request named that a failing ask names joins them when it may change. A revise round asks the scorer only
+// about the meals it changed: an unchanged meal keeps its verdict. A round is kept when the scorer fails fewer items than the kept
+// plan, or as many and it fixes an item the kept plan failed, or, fixing none, a strictly higher quality (keepCandidate); otherwise
+// the kept plan stays, and the next revise is told why the dropped round lost. A plate note is kept as the model wrote it: the scorer reads that a note changes no amount.
 // Code keeps locked meals (a change the model returns for one is dropped), saved portion rows (withMealPortions), the family's dish
 // names (familyNames) and portions on their measure steps (onStep). Code never adds or takes off a dish.
 import type { Ask } from "./ask";
@@ -250,7 +251,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const changedIn = (current: readonly PlannedMeal[]) => current.filter((m) => startLine.get(mealKey(m)) !== mealLine(m));
   /** The meals in scope (owner, 20 Dec: change only the meals needed): judged as meal items and the only ones a failing item may
    *  send to revise. A fresh plan (no change): every meal it may plan. A change run: the meals the family named and the meals the
-   *  run changed; the rest of the plan goes to the scorer as context only. Set after the first plan and fixed for the run. */
+   *  run changed; the rest of the plan goes to the scorer as context only. Set after the first plan; it grows only by a meal the
+   *  request named that a failing ask names (each revise round). */
   let scope = new Set<string>();
   const scopeOf = (current: readonly PlannedMeal[]): Set<string> => new Set(i.change
     ? [...mustPlan, ...changedIn(current).filter((m) => !i.locked.has(mealKey(m))).map(mealKey)]
@@ -470,6 +472,15 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const itemName = (x: Verdict) => x.kind === "meal" ? `${dayLabel(x.id.slice(0, 10))} ${x.id.slice(11)}` : x.kind === "ask" ? "the change asked"
     : x.kind === "target" ? `${nameOf(i.household.tree, x.who ?? "")}'s target (${x.id.slice(x.id.indexOf(":") + 1).replace(/_g$/, "")})` : x.kind;
   for (let round = 1; round <= rounds; round++) {
+    // A meal the failing ask names that the request named but has no item (fix round 31, live 24 t5: the asked Mondays were left
+    // out and could not be sent back) joins the scope when it may change: unlocked, cooked, in the range. The revise gets it and
+    // later rounds judge it as a meal item. Only the ask's.
+    for (const k of bestScores.items.filter((x) => x.kind === "ask" && !x.ok).flatMap((x) => x.meals)) {
+      const m = best.find((x) => mealKey(x) === k);
+      if (scope.has(k) || !m || m.status !== "cook" || !mayChange(m)) continue;
+      scope.add(k);
+      log(`loop: ${k} named by the failing ask, added to the meals in scope`);
+    }
     // The scorer's failing meals in scope that may change, with every failing item's why and what to change (score.ts failing): a
     // meal named outside the scope is ignored, and code adds none of its own.
     const fails = [...failing(bestScores)].filter(([k]) => scope.has(k) && best.some((m) => mealKey(m) === k && mayChange(m)));
@@ -495,7 +506,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     if (!s.ok) { snap(round); log(`loop: round ${round} could not be scored (${s.code}): its plan dropped, the kept plan stays`); if (++failedCalls >= 2) { log("loop: two failed calls in a row, the last plan is kept"); break; } continue; }
     failedCalls = 0;
     const better = keepCandidate(bestScores, s.json);
-    log(`loop: round ${round} ${better ? "kept" : "not better, dropped"} (${targets.map(mealKey).join(", ")}): failing ${failingCount(bestScores)}→${failingCount(s.json)}, quality ${total(bestScores).toFixed(2)}→${total(s.json).toFixed(2)}`);
+    const mended = fixedItems(bestScores, s.json);
+    log(`loop: round ${round} ${better ? "kept" : "not better, dropped"} (${targets.map(mealKey).join(", ")}): failing ${failingCount(bestScores)}→${failingCount(s.json)}${mended.length ? ` (fixes ${mended.join(", ")})` : ""}, quality ${total(bestScores).toFixed(2)}→${total(s.json).toFixed(2)}`);
     if (better) {
       next.json.newToFamily.forEach((d) => { if (!isOwn(d)) newToFamily.add(d); });
       best = candidate;
@@ -533,11 +545,16 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, rounds: snapshots, portions, unmet, askFailed, leftOut };
 }
 
-/** The keep rule (owner, after eval 5): a candidate wins when the scorer fails fewer items (a failing meal once, then the ask,
- *  variety, each target) than on the kept plan, or as many with a strictly higher quality total (score.ts total); otherwise the
- *  kept plan stays. */
+/** The items the kept scoring failed that pass in the new one, by id (a meal's key, "ask", "variety", "<who>:<nutrient>"). */
+export const fixedItems = (was: Scores, now: Scores): string[] =>
+  was.items.filter((x) => !x.ok && now.items.some((y) => y.kind === x.kind && y.id === x.id && y.ok)).map((x) => x.id);
+
+/** The keep rule (owner, after eval 5; fix round 31, after eval 6: revises that fixed the failure were dropped on the quality tie):
+ *  a candidate wins when the scorer fails fewer items (a failing meal once, then the ask, variety, each target) than on the kept
+ *  plan; on as many, when it fixes at least one item the kept plan failed (fixedItems); fixing none, only with a strictly higher
+ *  quality total (score.ts total). Otherwise the kept plan stays. */
 export const keepCandidate = (was: Scores, now: Scores): boolean =>
-  failingCount(now) < failingCount(was) || (failingCount(now) === failingCount(was) && total(now) > total(was));
+  failingCount(now) < failingCount(was) || (failingCount(now) === failingCount(was) && (fixedItems(was, now).length > 0 || total(now) > total(was)));
 
 /** How many items a scoring fails (score.ts failingCount): the keep rule's first measure (owner, 20 Dec). */
 export const failingItems = (s: Scores): number => failingCount(s);

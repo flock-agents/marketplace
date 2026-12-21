@@ -26,13 +26,15 @@ export type Short = { person: string; what: string; day: string; date: string; h
    *  possible": short on every one of them is said as not reachable with the current meals). */
   of?: number;
   /** What stands in the way (inTheWay.ts; owner, 21 Dec): the changes the planner's last round said the family's rules keep out
-   *  (who, meal, days, dish, what it replaces), each with the day total code computed it would reach. Said once as choices (facts_say); nothing changes until the family picks one. */
+   *  (who, meal, days, dish, what it replaces), each with the day totals code computed over the days it changes, and with more than
+   *  one, the day totals with all of them together. Facts only (facts_say): how to put them is the Butler's; nothing changes unless
+   *  the family asks. */
   options?: string[] };
 /** A target still missed, as the Butler reads it (owner, 19 Dec: "Keep it as it is. Let it say it's not possible."): one entry a
  *  person and target, never one a day. `have`: their range on the short days ("58–78 g"); `days`: how many days are short, `of`:
  *  of how many checked (when known), `dates` the short days; `fact`: the one plain line said once; `in_the_way`: when the last
- *  round left it short, the family's own rules as the changes that would lift it, each with the day total it would reach (said
- *  once as choices: routes.ts factsSay). */
+ *  round left it short, the family's own rules as the changes that would lift it, each with the day totals it would reach (a
+ *  fact: routes.ts factsSay). */
 export type ShortFact = { person: string; what: string; aim: string; have: string; days: number; of?: number; dates: string[]; fact: string; in_the_way?: string[] };
 /** An open question for the family, as data the Butler asks in its own words. `options`: the two answers of a this-time-or-every-
  *  week choice. `exact`: its words are matched when it comes back (the grocery question), so it is asked as worded. */

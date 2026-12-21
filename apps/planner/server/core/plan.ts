@@ -115,6 +115,7 @@ const MEAL_RULES = `How a meal is planned:
 - Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id,
   also a meal nobody cooks (ordered in, eaten out, leftovers, skipped), with its status and no dishes.
 - A meal listed with what it is now: change only what the family wants there or what failed, and keep the rest.
+- In a change the family asked for, a plate this request does not ask about stays as it is, unless a hard rule breaks on it.
 - When the family asks for one dish instead of another, they want the swap, not both.
 - Findings, when given, are automatic observations from code (a rule a dish breaks, a person's day off their target), not
   rules; they may be wrong or not matter.

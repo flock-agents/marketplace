@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.7.0-beta.31
+
+- The Butler now hands update_plan every meal a change names, one per date and meal, and the Meal Planner changes only those. The app no longer reads a weekday and meal out of the change's words itself. A change that names no dish goes on as it is and the Meal Planner picks the dish; a day named with no date is the next one ahead, and the Butler no longer asks which one or what instead.
+- What stands in the way of a target still short is now a fact for the Butler to put in its own words: the app no longer tells it to offer these as choices. Each change's "about X–Y g a day" now counts only the days that change alters, and with more than one change there is one more line with the day totals when all of them are made together.
+- In a change, a plate nobody asked about stays as it is unless a hard rule breaks on it, and the check no longer fails such a plate for a saved wish.
+- When the check finds that meals the request named were left out, it can now name them even if they were not checked, and the next try fixes them.
+- A try with as many problems as the kept plan is now kept when it fixes one the kept plan had; only when it fixes none does the higher quality decide.
+- Evals: update_plan is called with the change and the meals it names, as the Butler does, and the nutrition plan and like evals read the answer's facts.
+
 ## 5.7.0-beta.30
 
 - A one-time ask no longer changes a saved need; only lasting words (every day, always, daily, from now on) change what a saved need says.

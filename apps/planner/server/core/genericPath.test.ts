@@ -8,7 +8,7 @@ import { boot } from "../testkit";
 import { allPass, fakeModel, numbersAnswer, tellAndUpdate, said } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { FIRST_PLAN_CLOSE } from "./keep";
-import { lockedSoon, mealsNamedIn, namedLeftOut, NOT_FITTED, PLAN_FITS } from "./cycle";
+import { lockedSoon, namedLeftOut, NOT_FITTED, PLAN_FITS } from "./cycle";
 import { GROCERY_ASK } from "./grocery";
 import { PLAN_LAST } from "./plan";
 import { READ_SYSTEM } from "./read";
@@ -253,18 +253,6 @@ describe("a change naming one meal", () => {
     expect(model.calls.find((c) => c.purpose === "plan")!.user).not.toContain("2026-12-03|Dinner");
     expect(dinner(k, "2026-12-03")).toEqual(edited);
   });
-
-  it("update_plan with no meals but a change naming Thursday dinner plans that dinner", async () => {
-    const changed = meal("2026-12-03", "Dinner", ["Roti", "Paneer bhurji"]);
-    const model = fakeModel({ plan: [{ meals: [changed] }], score: [allPass(WEEK.map((m) => (m.date === "2026-12-03" && m.meal === "Dinner" ? changed : m)), ["veg"])] });
-    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
-    const r = await k.op("update_plan", { change: "Change Thursday dinner; Yogesh said 'You pick.'", meals: [] });
-    expect(r.ok).toBe(true);
-    expect(dinner(k, "2026-12-03")).toEqual(["Roti", "Paneer bhurji"]);
-    expect(mealsNamedIn("Change Thursday dinner", WEEK)).toEqual([{ date: "2026-12-03", meal: "Dinner" }]);
-    expect(mealsNamedIn("Change dinner", WEEK)).toEqual([]);
-    expect(mealsNamedIn("Thursday is busy", WEEK)).toEqual([]);
-  });
 });
 
 // A target still missed after the last round (owner, 15 Dec; 20 Dec): said as data with what is in the way, once: again only when
@@ -395,14 +383,20 @@ describe("update_plan with a target still missed", () => {
     const k = await family(model);
     const r = await k.op("update_plan", { change: "Dad likes pasta", ...(await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update });
     const mom = r.facts.still_short.find((x: { person: string }) => x.person === "Mom");
-    expect(mom.in_the_way).toHaveLength(3);
-    expect(mom.in_the_way[0]).toMatch(/^dinner kept light: Paneer tikka for Mom at Dinner on Wed 2 and Fri 4, added beside what they have \(about \d+(–\d+)? g protein a day\)$/);
-    expect(mom.in_the_way[1]).toMatch(/^lunch is rice and dal: Rajma for Mom at Lunch on Thu 3, in place of Moong dal \(about \d+(–\d+)? g protein a day\)$/);
-    expect(mom.in_the_way[2]).toMatch(/^dinner kept light: Aloo gobi for Mom at Dinner on Wed 2, added beside what they have \(about \d+(–\d+)? g protein a day\)$/);
+    // Each change's day totals are over the days that change alters only (fix round 31, eval 6: an untouched day set the low end
+    // of the range): Rajma is totalled on Thursday, the day it changes, not on Wednesday, the short day it leaves as it is.
+    expect(mom.in_the_way).toHaveLength(4);
+    expect(mom.in_the_way[0]).toBe("dinner kept light: Paneer tikka for Mom at Dinner on Wed 2 and Fri 4, added beside what they have (about 33–35 g protein a day)");
+    expect(mom.in_the_way[1]).toBe("lunch is rice and dal: Rajma for Mom at Lunch on Thu 3, in place of Moong dal (about 21 g protein a day)");
+    expect(mom.in_the_way[2]).toBe("dinner kept light: Aloo gobi for Mom at Dinner on Wed 2, added beside what they have (about 32 g protein a day)");
+    // More than one change: one more line, every change made together, over the short days (here Wednesday alone: Paneer tikka
+    // and Aloo gobi both on it, above either one's 35 and 32).
+    expect(mom.in_the_way[3]).toBe("All of these together: about 38 g protein a day");
     expect(model.purposes()).not.toContain("in_the_way");
-    // Saying them as choices is facts_say's (owner 20 Dec), never the fact's.
+    // How to put them is the Butler's (owner, fix round 31): facts_say says what they are, never how to offer them.
     expect(mom.fact).not.toContain("nothing changes until they pick one");
-    expect(r.facts_say).toContain("say these once as choices, with those as given; nothing changes until they pick one");
+    expect(r.facts_say).toContain("Its `in_the_way` is what the planner would change if the family allowed it, with code's numbers; nothing changes unless they ask.");
+    expect(r.facts_say).not.toContain("choices");
     // Nothing on the plan changed for it.
     expect(k.planner.week.plans.list("2026-12-02", "2026-12-04").some((m) => m.dishes.includes("Paneer tikka"))).toBe(false);
     // A plain question about her numbers after it (no plan run) says the shortfall and offers no fresh choices.

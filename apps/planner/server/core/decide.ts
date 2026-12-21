@@ -6,7 +6,7 @@
 //     parts this family always has at that meal (their own recent days), a main dish with a base their cuisine does not eat it with,
 //     and their usual portion. An empty or leftovers meal is judged too. A quality of 0 to 4 per meal, logged; the fail flag decides.
 //   - The plan: the ask (a change run only: not made, far bigger than their words, or others' food changed when sharing did not need
-//     it; a like left out passes only on the planner's reason) and variety (the plan's days, printed once, against their recent
+//     it; a like left out passes only on the planner's reason; it may name an asked meal that has no item, by its day and meal) and variety (the plan's days, printed once, against their recent
 //     days: the scorer judges it itself; it may name only meal items, so only meals in the run's scope).
 //   - Each person with a target, from code's day numbers (before this request → now on a change).
 //   - A meal a revise round left as it was keeps its verdict (`known`): never asked again.
@@ -58,6 +58,8 @@ A meal item fails when:
   holds on every plate;
 - a portion is far from that person's usual (their usual is given; a small step is fine);
 - an empty or leftovers meal leaves someone without a real meal they would eat then.
+In a change, a plate that is as it was before this request (no change shown for that person at this meal) and that this request
+does not ask about fails only for a broken hard rule, never for a wish.
 Name whose plate fails and why. It is one item for the whole meal: never answer per person.
 
 The ask item (only when the family asked for a change now) fails when the change was not made (judge by code's "what changed" and
@@ -67,7 +69,8 @@ ask, unless the planner left it out with a reason naming the rule or target that
 reason holds for this family's meals. A dish they ask to add belongs on every meal it fits only when they said every day, always or
 daily: then fail the ask when the plan leaves it off some of those meals. Otherwise it belongs only on the meals the request
 named: never fail the ask because it is not on every meal it could go on. When the ask fails because meals the request named
-were left out, list those left-out meals under meals, not only the meals that changed, so they can be fixed. A meal changed although nobody asked is judged as a meal like any other, not here.
+were left out, list those left-out meals under meals, not only the meals that changed, so they can be fixed; name one that has no
+item below by its day and meal, as the plan above prints them. A meal changed although nobody asked is judged as a meal like any other, not here.
 
 The variety item is about the dishes that make each meal what it is. It fails when one of them comes at the same meal so often the
 family would tire of it: at that meal on about every other day of the week or more, clearly past what their recent days show, or
@@ -95,7 +98,8 @@ name a swap as dense in that nutrient, or for a limit no heavier in it.
 
 Answer every item id exactly once: why (one or two plain sentences: what is wrong and whose, or why it is fine), fail (true or
 false), change (for a failing item: what to change, for the planner who will fix it; else empty), meals (for a failing ask, variety
-or target item: the ids of the meal items to change), quality (meal items only: 0 to 4 for the meal as a whole, 4 fits everyone well, 2
+or target item: the ids of the meal items to change; for the ask, also a meal the request named that has no item, by its day and
+meal), quality (meal items only: 0 to 4 for the meal as a whole, 4 fits everyone well, 2
 acceptable, 0 not a meal for them; 2 is the bar: a meal fails only below the bar (quality under 2), so a meal at 2 or more is no
 fail; a broken hard rule is always fail with quality 0). Return JSON.`;
 
@@ -255,7 +259,7 @@ export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdic
   const order = h.routine.meals.map((s) => s.name.trim().toLowerCase());
   const rank = (m: PlannedMeal) => order.indexOf(m.meal.trim().toLowerCase());
   const meals = [...i.toScore].sort((a, b) => a.date.localeCompare(b.date) || rank(a) - rank(b));
-  // A meal's id is its place among the meals in scope, carried or not, so an id means the same meal every round.
+  // A meal's id is its place among the meals in scope, carried or not (verdicts are kept by the meal's key, never by its id).
   meals.forEach((m, n) => {
     const id = `M${n + 1}`, carried = i.known?.get(mealKey(m));
     if (carried) settled.push(carried);
@@ -347,10 +351,14 @@ const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /** The verdicts an answer gives, by item id (trimmed, any case); an answer under an id that is no item's is dropped, and one with no
  *  yes-or-no is no answer. A plan or target item's meals are meal items' ids (or keys); a meal that is no item is ignored, never
- *  sent back; none named, its fallback (variety has none). */
-export function readVerdicts(raw: Raw, items: readonly ScoreItem[], log: (l: string) => void = () => {}): Map<string, Verdict> {
+ *  sent back; none named, its fallback (variety has none). The ask alone may also name a meal of `plan` that has no item, by its
+ *  day and meal as the plan is printed ("Mon 21 Dec Dinner") or by its key (fix round 31, live 24 t5: the asked Mondays had no
+ *  item, so the ask could not send them back): the loop decides whether it may change. */
+export function readVerdicts(raw: Raw, items: readonly ScoreItem[], log: (l: string) => void = () => {}, plan: readonly Pick<PlannedMeal, "date" | "meal">[] = []): Map<string, Verdict> {
   const byId = new Map(items.map((x) => [x.id.toLowerCase(), x]));
   const mealOf = new Map(items.filter((x) => x.kind === "meal").flatMap((x) => [[x.id.toLowerCase(), x.key], [x.key.toLowerCase(), x.key]] as const));
+  const loose = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const planOf = new Map(plan.flatMap((m) => [[loose(mealKey(m)), mealKey(m)], [loose(`${dayLabel(m.date)} ${m.meal}`), mealKey(m)]] as const));
   const out = new Map<string, Verdict>();
   for (const a of Array.isArray(raw?.items) ? raw.items : []) {
     const it = byId.get(str(a?.id).toLowerCase());
@@ -360,7 +368,8 @@ export function readVerdicts(raw: Raw, items: readonly ScoreItem[], log: (l: str
     // The model's fail flag decides (fix round 6, ruling 6 follow-up): a quality that disagrees with it never overrides it, logged.
     const ok = !a.fail;
     if (it.kind === "meal" && q !== null && (q >= QUALITY_BAR) !== ok) log(`decide: WARNING ${it.id} answered fail ${a.fail} at quality ${q} (the bar is ${QUALITY_BAR}): the fail flag is kept`);
-    const named = (Array.isArray(a.meals) ? a.meals : []).map((x) => mealOf.get(str(x).toLowerCase())).filter((x): x is string => !!x);
+    const named = (Array.isArray(a.meals) ? a.meals : []).map((x) => mealOf.get(str(x).toLowerCase()) ?? (it.kind === "ask" ? planOf.get(loose(str(x))) : undefined))
+      .filter((x): x is string => !!x);
     out.set(it.id, { id: it.key, kind: it.kind, ok, why: str(a.why), change: ok ? "" : str(a.change),
       meals: ok ? [] : it.kind === "meal" ? it.meals : [...new Set(named.length ? named : it.fallback)],
       quality: it.kind === "meal" ? q : null, ...(it.who ? { who: it.who } : {}) });
@@ -382,12 +391,12 @@ export function planScorer(ask: Ask, log: (line: string) => void = () => {}): Sc
         r = await ask<Raw>("score", scorerPrompt(i, items));
       }
       if (!r.ok) { log(`decide: the scorer did not answer (${r.code}): ${r.message}`); return { ok: false, code: r.code, message: `The plan could not be scored: ${r.message}` }; }
-      for (const [k, v] of readVerdicts(r.json, items, log)) got.set(k, v);
+      for (const [k, v] of readVerdicts(r.json, items, log, i.plan)) got.set(k, v);
       const missing = items.filter((x) => !got.has(x.id));
       if (missing.length) {
         log(`decide: no verdict for ${missing.map((x) => x.id).join(", ")}: asked once more`);
         const again = await ask<Raw>("score", scorerPrompt(i, missing, true));
-        if (again.ok) for (const [k, v] of readVerdicts(again.json, missing, log)) got.set(k, v);
+        if (again.ok) for (const [k, v] of readVerdicts(again.json, missing, log, i.plan)) got.set(k, v);
         else log(`decide: asking again failed (${again.code})`);
       }
     }

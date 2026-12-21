@@ -39,7 +39,7 @@ describe("the routines start when the planner is ready", () => {
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.35.0");
-    expect(manifest.version).toBe("5.7.0-beta.30");
+    expect(manifest.version).toBe("5.7.0-beta.31");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -177,7 +177,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.7.0-beta.30");
+    expect(manifest.version).toBe("5.7.0-beta.31");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -402,7 +402,9 @@ describe("the agent's interface", () => {
   it("the Butler gives nutrition numbers only as the facts give them (owner, 20 Dec)", () => {
     const g = guide.replace(/\s+/g, " ");
     expect(g).toContain("`nutrition` (each tracked person's day totals for the meals in `meals`)");
-    expect(g).toContain("its `in_the_way`, when given, are said once as choices");
+    // Fix round 31: a fact the Butler words itself, never told to offer it as choices.
+    expect(g).toContain("its `in_the_way`, when given, is what the planner would change if the family allowed it, with code's numbers: nothing changes unless they ask");
+    expect(g).not.toContain("said once as choices");
     expect(g).toContain("Each plate and its numbers stay on the Week page.");
     expect(manifest.agentInterface.instructions).toContain("numbers only as the facts give them");
   });
@@ -573,7 +575,8 @@ describe("the shops' orders are the planner's to read (shopReads.ts)", () => {
 describe("a change naming no dish", () => {
   it("the skill sends it straight to tell, never asking what instead; update_plan takes targets", () => {
     expect(guide.replace(/\s+/g, " ")).toContain("A change that names no dish (\"change Tuesday dinner\", \"something else for lunch\") goes to `planner_tell` straight away");
-    expect(guide).toContain("Never ask them what they want instead.");
+    // Fix round 31 (live 24 t9: "Which Tuesday, and what instead?"): a day with no date is the next one ahead; nothing is asked.
+    expect(guide.replace(/\s+/g, " ")).toContain("and on to the Meal Planner as it is: the Meal Planner picks the new dish. A day named with no date is the next one ahead. Never ask them which one or what they want instead.");
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
     const op = JSON.stringify(manifest).includes("tell's plan_update.targets, as it is.");
     expect(op).toBe(true);

@@ -191,6 +191,18 @@ describe("the slim plan cycle", () => {
       expect(logs.some((l) => /round 1 not better, dropped/.test(l))).toBe(true);
       expect(r.plan.find((m) => m.date === "2026-12-17")).toEqual(range[2]);
     });
+    it("a tie on failing items that fixes a meal the kept plan failed is kept, though its total is lower (fix round 31)", async () => {
+      const both = (fail: string, score: number): Scores => ({ items: [{ id: "quality", kind: "meal", ok: true, why: "", change: "", meals: [], quality: score / 2.5 },
+        ...["2026-12-16 Lunch", "2026-12-17 Lunch"].map((k) => ({ id: k, kind: "meal" as const, ok: k !== fail, why: k === fail ? `fails at ${k}` : "", change: "", meals: k === fail ? [k] : [], quality: null }))] } as Scores);
+      const logs: string[] = [];
+      let k = 0;
+      const ask: Ask = async (purpose, prompt) => ({ ok: true, json: { meals: ids(prompt.user).filter((id) => purpose === "revise" || id.startsWith("2026-12-16")).map((id) => ({ id, status: "cook", dishes: [`${purpose} ${k}`], plates: [{ who: "household", dishes: [`${purpose} ${k}`] }] })) } as any });
+      const rounds = [both("2026-12-16 Lunch", 9), both("2026-12-17 Lunch", 5)];
+      const scorer: Scorer = async () => ({ ok: true, json: rounds[Math.min(k++, 1)]! });
+      const r = await planLoop(ask, scorer, { ...base, change: "something", maxRounds: 1 }, (l) => logs.push(l));
+      if (!r.ok) throw new Error("loop failed");
+      expect(logs.some((l) => /round 1 kept \(.*failing 1→1 \(fixes 2026-12-16 Lunch\), quality 0\.90→0\.50/.test(l))).toBe(true);
+    });
     it("a tie on failing items: kept only with a strictly higher quality total", async () => {
       const up = await go([[["2026-12-16 Lunch"], 5], [["2026-12-16 Lunch"], 9]]);
       expect(up.logs.some((l) => /round 1 kept \(.*failing 1→1, quality 0\.50→0\.90/.test(l))).toBe(true);
@@ -471,10 +483,35 @@ describe("fix round 4", () => {
     const scorer: Scorer = async () => ({ ok: true, json: { items: s++ === 0 ? [v("ask", "ask", false, { why: "pasta stacked on the plate", change: "put pasta in place of the rice", meals: ["2026-12-15 Lunch", "2026-12-17 Lunch"] })] : [v("ask", "ask", true)] } as Scores });
     const r = await planLoop(ask, scorer, { ...base, change: "Anay likes pasta" });
     if (!r.ok) throw new Error("loop failed");
-    expect(asked.map((x) => x.purpose)).toEqual(["plan", "revise"]);
+    // Plan, revise, and the revise asked once more for Thursday, which it left unanswered (fix round 31: Thursday is now sent).
+    expect(asked.map((x) => x.purpose)).toEqual(["plan", "revise", "revise"]);
     expect(asked[1]!.user).toContain("the change asked: pasta stacked on the plate What to change: put pasta in place of the rice");
-    // Thursday is outside the run's scope (the run changed only Monday): it is never sent back.
-    expect(asked[1]!.user).not.toContain("- 2026-12-17|Lunch");
+    // Fix round 31: Thursday was outside the run's scope (the run changed only Monday), but the failing ask names it: it joins the
+    // scope (unlocked, cooked, in the range) and goes to the revise too.
+    expect(asked[1]!.user).toContain("- 2026-12-17|Lunch");
+  });
+
+  // Fix round 31 (live 24 t5: the asked Mondays had no meal item, the ask's fail could not reach them). Only the ask brings a meal
+  // into scope, only one that may change; once in, later rounds judge it as a meal item. A failing variety naming one does not.
+  it("a meal the failing ask names joins the scope when it may change: revised, then judged as a meal item; variety's never", async () => {
+    const asked: { purpose: string; user: string }[] = [], scored: string[][] = [];
+    const ask: Ask = async (purpose, prompt) => { asked.push({ purpose, user: prompt.user }); return { ok: true, json: { meals: asked.length === 1 ? [lunch("2026-12-15", "Pasta")] : [lunch("2026-12-16", "Pasta"), lunch("2026-12-17", "Pasta")] } as any }; };
+    let s = 0;
+    const scorer: Scorer = async (i) => {
+      scored.push(i.toScore.map((m) => `${m.date} ${m.meal}`));
+      return { ok: true, json: { items: s++ === 0
+        ? [v("ask", "ask", false, { why: "Wednesday and Thursday left out", meals: ["2026-12-16 Lunch", "2026-12-17 Lunch"] }), v("variety", "variety", false, { meals: ["2026-12-17 Lunch"] })]
+        : [v("ask", "ask", true), v("variety", "variety", true)] } as Scores };
+    };
+    const logs: string[] = [];
+    const r = await planLoop(ask, scorer, { ...base, change: "pasta on Mon, Wed and Thu", locked: new Set(["2026-12-16 Lunch"]) }, (l) => logs.push(l));
+    if (!r.ok) throw new Error("loop failed");
+    // Wednesday is locked: never brought in. Thursday may change: in scope, revised, and judged as a meal item in round 1.
+    expect(logs.filter((l) => /added to the meals in scope/.test(l))).toEqual(["loop: 2026-12-17 Lunch named by the failing ask, added to the meals in scope"]);
+    expect(asked[1]!.user).toContain("- 2026-12-17|Lunch");
+    expect(asked[1]!.user).not.toContain("- 2026-12-16|Lunch");
+    expect(scored).toEqual([["2026-12-15 Lunch"], ["2026-12-15 Lunch", "2026-12-17 Lunch"]]);
+    expect(r.plan.find((m) => m.date === "2026-12-17")!.dishes).toEqual(["Pasta"]);
   });
 
   // Ruling 2: every tracked person may get a portion row, not only those with a target or an amount wish.
@@ -484,11 +521,18 @@ describe("fix round 4", () => {
     expect(portionHolders({ tree: [{ ...t.tree[0]!, nutrition: { on: false } }, t.tree[1]!] } as unknown as Household)).toEqual([]);
   });
 
-  // Follow-up 2 (owner, after eval 5; live 16 bug 2: failing 2→2, quality 1.00→0.25 was kept as "a tie: it fixed variety"): fewer
-  // failing items wins; an equal count wins only with a strictly higher quality total; otherwise the current best stays.
-  it("fewer failing items wins; a tie wins only with a strictly higher quality total; more failing never wins", () => {
+  // Follow-up 2 (owner, after eval 5): fewer failing items wins. Fix round 31 (owner, after eval 6: revises that fixed the failure
+  // were dropped on the quality tie): on an equal count, a round that fixes an item the kept plan failed (failing there, passing
+  // now) wins; fixing none, only a strictly higher quality total; otherwise the current best stays.
+  it("fewer failing items wins; a tie wins when it fixes a kept failure, else only with a strictly higher quality total; more failing never wins", () => {
     const was = { items: [q(4), v("variety", "variety", false), v("ask", "ask", false)] } as Scores;
+    // Variety fixed (it passes now), a meal broken: kept, though its quality is lower.
+    expect(keepCandidate(was, { items: [q(1), v("variety", "variety", true), v("meal", "B", false), v("ask", "ask", false)] } as Scores)).toBe(true);
+    // An item the new scoring does not answer is not fixed: the same count with a lower quality stays dropped.
     expect(keepCandidate(was, { items: [q(1), v("meal", "B", false), v("ask", "ask", false)] } as Scores)).toBe(false);
+    // The same items failing: no fix, so quality decides.
+    expect(keepCandidate(was, { items: [q(3), v("variety", "variety", false), v("ask", "ask", false)] } as Scores)).toBe(false);
+    expect(keepCandidate({ items: [q(2), v("variety", "variety", false), v("ask", "ask", false)] } as Scores, was)).toBe(true);
     expect(keepCandidate({ items: [q(2), v("meal", "A", false)] } as Scores, { items: [q(3), v("meal", "A", false)] } as Scores)).toBe(true);
     expect(keepCandidate({ items: [q(2), v("meal", "A", false)] } as Scores, { items: [q(2), v("meal", "A", false)] } as Scores)).toBe(false);
     expect(keepCandidate({ items: [q(2), v("meal", "A", false), v("meal", "B", false)] } as Scores, { items: [q(1), v("meal", "A", false)] } as Scores)).toBe(true);

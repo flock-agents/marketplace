@@ -331,19 +331,6 @@ export type PlanUpdate = { change: string | null; meals: NamedMeal[]; needs?: st
 /** update_plan's answer: the facts of the re-plan, `nothing_owed` when there was nothing to plan. `dynamic`: after the first plan
  *  (afterFirstPlan): facts for the Butler's own words; before it, the plan's text is a message sent as written (routes.ts). */
 export type UpdatePlanResult = { ok: true; facts: Facts; nothing_owed?: true; dynamic: boolean } | { ok: false; facts: Facts; dynamic: boolean };
-/** The planned meals a change's words name by weekday and meal (plumbing, no meaning): a weekday's English name and a planned
- *  meal's own name, both as whole words ("Change Tuesday dinner" is the next Tuesday's Dinner). Each named weekday with each named meal; a
- *  meal with no weekday, or a weekday with no meal, names nothing. */
-export function mealsNamedIn(change: string, ahead: readonly { date: string; meal: string }[]): NamedMeal[] {
-  const words = ` ${change.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  const has = (w: string) => words.includes(` ${w.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `);
-  // The next of each weekday named (a plan ahead of eight days holds today's weekday twice).
-  const dates = [...new Set(ahead.map((m) => m.date))].sort();
-  const days = new Set(dates.filter((d, i) => has(weekdayLong(d)) && dates.findIndex((x) => weekdayLong(x) === weekdayLong(d)) === i));
-  const meals = new Set(ahead.map((m) => m.meal).filter((m) => has(m)));
-  if (!days.size || !meals.size) return [];
-  return ahead.filter((m) => days.has(m.date) && meals.has(m.meal)).map((m) => ({ date: m.date, meal: m.meal }));
-}
 /** set_tracking's answer (round 4 C): `facts` (saved, and for tracking on everyone's portions read back as the view: the message
  *  before the first plan; after it, whose portions were assumed as a note and the day it shows as `meals` with day totals). */
 export type TrackingResult = { ok: true; facts: Facts; dynamic: boolean };
@@ -941,10 +928,8 @@ export function cycle(d: CycleDeps) {
     const keys = new Set(ahead.map(mealKey));
     // A meal named in chat overrides its Week-page edit (fix round 6, ruling 8): only a past one is left out.
     const locked = pastOf(ahead, today);
-    // No meal handed over, but the change names one by its weekday and meal (fix round 5, live 15 t9b: "Change Tuesday dinner;
-    // Viru said 'You pick.'" came with meals []): that meal is the one named.
-    const given = u.meals.length ? u.meals : change ? mealsNamedIn(change, ahead) : [];
-    if (!u.meals.length && given.length) d.log(`update_plan: no meal handed over, the change names ${given.map(mealKey).join(", ")}`);
+    // The meals the Butler hands over are the ones the change names (fix round 31: code reads no meal out of the change's words).
+    const given = u.meals;
     // The meals a hard rule this message saved breaks (tell's check, C1) are planned too, found again from the needs it saved.
     const breaks = [...new Set(hardBreaksOf(stored.household, ahead, today, changedNeeds ?? new Set()).map((p) => p.key))].filter((k) => !given.some((t) => mealKey(t) === k));
     if (breaks.length) d.log(`update_plan: a hard rule saved now breaks ${breaks.join(", ")}, planned too`);
