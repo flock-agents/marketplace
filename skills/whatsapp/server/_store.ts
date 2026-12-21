@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "fs";
 import { join } from "path";
-import { changeOf, clean, flockMark, isDeleted, isGroupJid, isIgnoredJid, numberOf, toNumber, toStored, chatJidOf, type StoredMessage } from "./_messages";
+import { changeOf, clean, flockMark, isAuthor, isDeleted, isGroupJid, isIgnoredJid, numberOf, toNumber, toStored, chatJidOf, type StoredMessage } from "./_messages";
 
 export const MAX_CHATS = 300;
 /** A full day of the busiest group seen (prod 2026-12-21: 60 messages in 14 hours, about 100 a day), and half again: what
@@ -284,12 +284,14 @@ export class Store {
     return added;
   }
 
-  /** Messages edited or deleted after they came. One not kept here changes nothing. */
+  /** Messages edited by their sender, or deleted (by an admin too), after they came. One not kept here, or already deleted,
+   *  changes nothing. */
   applyChanges(updates: any[]): void {
     for (const { key, update } of updates ?? []) {
-      const change = changeOf(update);
-      const m = change && this.data.chats[chatJidOf(key)]?.messages.find((x) => x.id === key.id);
-      if (!m) continue;
+      const m = this.data.chats[chatJidOf(key)]?.messages.find((x) => x.id === key.id);
+      if (!m || isDeleted(m)) continue;
+      const change = changeOf(update, m);
+      if (!change || (change.text && !isAuthor(key, m))) continue;
       m.markBefore ??= flockMark({ from: this.senderOf(m), time: new Date(m.at).toISOString(), text: m.text });
       Object.assign(m, change);
     }

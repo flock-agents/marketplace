@@ -1068,7 +1068,9 @@ describe("the groups the person is in", () => {
   it("a hanging ask never holds up the call: it gives up after its wait, logged", async () => {
     const w = track(noGroupsWorld((sock) => { sock.groupsMode = "hang"; }, { timings: { openWaitMs: 20_000 } }));
     // The ask never answers: a call that waited for it would never come back.
+    const started = Date.now();
     const out: any = await w.wa.listChats({});
+    expect(Date.now() - started).toBeLessThan(10_000);
     expect(w.sockets[0].groupFetches).toBe(1);
     expect(out.chats.map((c: any) => c.name)).toEqual(["Mom"]);
     expect(w.wa.store.groupsFetchedAt).toBe(0);

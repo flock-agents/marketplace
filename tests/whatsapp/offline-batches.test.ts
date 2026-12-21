@@ -84,6 +84,13 @@ async function serviceWith(count: number): Promise<{ wa: WhatsAppService; dir: s
   return { wa, dir };
 }
 
+/** WhatsApp's word that the waiting message `id` was changed, sent by its own sender or by `by`. */
+function changed(id: string, protocolMessage: Record<string, unknown>, by?: string): Node {
+  const { attrs } = queue.find((n) => n.attrs.id === id)!;
+  const key = { remoteJid: attrs.from, id, participant: attrs.participant, fromMe: false };
+  return { tag: "message", attrs: { ...attrs, id: `${id}-changed-${by ?? "self"}`, participant: by ?? attrs.participant }, content: [{ tag: "plaintext", attrs: {}, content: lib.proto.Message.encode({ protocolMessage: { key, ...protocolMessage } } as any).finish() }] };
+}
+
 /** The messages on disk: what a hard kill now would leave. */
 function onDisk(dir: string): number {
   const file = join(dir, "store.json");
@@ -125,11 +132,6 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
   it("a message edited, and one deleted, in a later batch than theirs: the edit is read, the deleted one is not", async () => {
     saysDone = true;
     const { wa } = await serviceWith(BATCH);
-    const changed = (id: string, protocolMessage: Record<string, unknown>): Node => {
-      const { attrs } = queue.find((n) => n.attrs.id === id)!;
-      const key = { remoteJid: attrs.from, id, participant: attrs.participant, fromMe: false };
-      return { tag: "message", attrs: { ...attrs, id: `${id}-changed` }, content: [{ tag: "plaintext", attrs: {}, content: lib.proto.Message.encode({ protocolMessage: { key, ...protocolMessage } } as any).finish() }] };
-    };
     const { MESSAGE_EDIT, REVOKE } = lib.proto.Message.ProtocolMessage.Type;
     const later = [changed("W50", { type: MESSAGE_EDIT, editedMessage: { conversation: "class moved to 5 pm" }, timestampMs: Date.now() }), changed("W52", { type: REVOKE })];
     // The first batch is taken in before the second is handed over.
@@ -139,6 +141,18 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
       const r: any = await wa.readChat({ chat: GROUPS[0], count: 30, after: "W48" });
       expect(r.messages.slice(0, 2).map((m: any) => m.text)).toEqual(["class moved to 5 pm", "notice 54"]);
     } finally { wa.shutdown(); beforeBatch = async () => {}; }
+  }, 60_000);
+
+  it("edits in the same batch as their message: its sender's is taken, another member's never, whichever comes last", async () => {
+    saysDone = true;
+    const { wa } = await serviceWith(6);
+    const edit = (id: string, conversation: string, by?: string) => changed(id, { type: lib.proto.Message.ProtocolMessage.Type.MESSAGE_EDIT, editedMessage: { conversation }, timestampMs: Date.now() }, by);
+    const other = `919833333333@${SERVER}`;
+    queue.push(edit("W0", "forged", other), edit("W2", "moved to 5"), edit("W2", "forged", other), edit("W4", "forged", other), edit("W4", "moved to 6"));
+    try {
+      const r: any = await wa.readChat({ chat: GROUPS[0], count: 30, after: "none" });
+      expect(r.messages.map((m: any) => m.text)).toEqual(["notice 0", "moved to 5", "moved to 6"]);
+    } finally { wa.shutdown(); }
   }, 60_000);
 
   it("what WhatsApp handed over is on disk within seconds, long before it says it is done: a hard kill loses none of it", async () => {

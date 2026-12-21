@@ -133,3 +133,16 @@ index ae34a8f315a0b9fd101472cc69e59624c6c63861..fc8e6b19125716a799b83a7139e53ccc
          const child = getBinaryNodeChild(node, 'offline');
          const offlineNotifs = +(child?.attrs.count || 0);
          logger.info(`handled ${offlineNotifs} offline messages/notifications`);
+diff --git a/lib/Utils/event-buffer.js b/lib/Utils/event-buffer.js
+--- a/lib/Utils/event-buffer.js
++++ b/lib/Utils/event-buffer.js
+@@ -425,7 +425,8 @@
+         case 'messages.update':
+             const msgUpdates = eventData;
+             for (const { key, update } of msgUpdates) {
+-                const keyStr = stringifyMessageKey(key);
++                // an edit is given out on its own, one per sender, never merged into the message: who sent it stays known
++                const keyStr = stringifyMessageKey(key) + (update.message ? `,${key.participant}` : '');
+                 const existing = data.historySets.messages[keyStr] || data.messageUpserts[keyStr]?.message;
+                 if (existing) {
+                     Object.assign(existing, update);

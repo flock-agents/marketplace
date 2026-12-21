@@ -287,14 +287,43 @@ describe("messages edited or deleted after they came", () => {
     expect(w.wa.store.chatById("1203639999@g.us")).toBeNull();
   });
 
-  it("a photo's new caption", async () => {
-    const photo = (caption: string) => ({ imageMessage: { caption } });
+  it("only its sender edits a message, known by a phone number, a private id or both; an admin may delete it", async () => {
+    const [PHONE, LID, OTHER, OTHER_LID] = ["919822222222@s.whatsapp.net", "555@lid", "919833333333@s.whatsapp.net", "777@lid"];
+    const by = (id: string, participant: string, participantAlt?: string) => ({ remoteJid: G, id, participant, ...(participantAlt ? { participantAlt } : {}), fromMe: false });
+    const from = (id: string, i: number, participant: string, alt?: string) => ({ ...waiting(1, i)[0], key: by(id, participant, alt) });
+    const editBy = (words: string, k: any) => ({ ...edit(k.id, words), key: k });
     const w = groupWorld((sock) => {
-      upsert(sock, [{ ...waiting(1)[0], message: photo("at 4") }]);
-      change(sock, { key: key("W0"), update: { message: { editedMessage: { message: photo("at 5") } } } });
+      upsert(sock, [from("A", 0, PHONE), from("B", 1, LID, PHONE), from("C", 2, PHONE, LID), from("D", 3, LID), from("E", 4, PHONE), from("F", 5, PHONE), { ...from("S", 6, PHONE), key: { remoteJid: G, id: "S", fromMe: true } }]);
+      const forged = ["A", "B", "C", "D", "S"].flatMap((id) => [editBy("FORGED", by(id, OTHER, OTHER_LID)), editBy("FORGED", by(id, OTHER_LID))]);
+      change(sock, ...forged, editBy("FORGED", { remoteJid: G, id: "E", fromMe: true }));
+      change(sock, editBy("a", by("A", LID, PHONE)), editBy("b", by("B", LID)), editBy("c", by("C", LID)), editBy("d", by("D", PHONE, LID)), editBy("s", { remoteJid: G, id: "S", fromMe: true }));
+      change(sock, { key: by("F", OTHER), update: { message: null } }, editBy("back again", by("F", PHONE)));
       sock.sentAll();
     });
-    expect((await readPage(w, "M3")).messages[0]).toMatchObject({ text: "[photo] at 5", media: { kind: "photo", caption: "at 5" } });
+    expect(textsOf(await readPage(w, "M3"))).toEqual(["a", "b", "c", "d", "notice 4", "s"]);
+  });
+
+  it("a new caption keeps the file's name and label, however it comes; an edit with no content, or one that is still locked, changes nothing", async () => {
+    const circular = { documentWithCaptionMessage: { message: { documentMessage: { fileName: "circular.pdf", fileLength: 2048, caption: "due 4th" } } } };
+    const edits = [{ documentWithCaptionMessage: { message: { documentMessage: { fileName: "circular.pdf", fileLength: 2048, caption: "due 5th" } } } }, { documentMessage: { caption: "due 5th" } }, { conversation: "due 5th" }, undefined];
+    const w = groupWorld((sock) => {
+      upsert(sock, edits.map((_, i) => ({ ...waiting(1, i)[0], message: circular })));
+      change(sock, ...edits.map((message, i) => ({ key: key(`W${i}`), update: { message: { editedMessage: { message } } } })));
+      upsert(sock, [{ ...waiting(1, 9)[0], message: { secretEncryptedMessage: { targetMessageKey: key("W0"), secretEncType: 2 } } }]);
+      sock.sentAll();
+    });
+    const r = await readPage(w, "M3");
+    expect(textsOf(r)).toEqual(["[document] due 5th", "[document] due 5th", "[document] due 5th", "[document] due 4th"]);
+    for (const m of r.messages) expect(m.media).toMatchObject({ kind: "document", fileName: "circular.pdf", size: 2048 });
+  });
+
+  it("a caption taken away is gone", async () => {
+    const w = groupWorld((sock) => {
+      upsert(sock, [{ ...waiting(1)[0], message: { imageMessage: { caption: "at 4" } } }]);
+      change(sock, { key: key("W0"), update: { message: { editedMessage: { message: { imageMessage: { fileLength: 9 } } } } } });
+      sock.sentAll();
+    });
+    expect((await readPage(w, "M3")).messages[0]).toMatchObject({ text: "[photo]" });
   });
 });
 
