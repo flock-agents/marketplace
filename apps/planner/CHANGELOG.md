@@ -4,7 +4,7 @@
 
 - "Anything special, like something someone doesn't eat, an allergy, ..." is no longer passed over. Before your first plan it now closes only when you were really asked and replied, or when you gave the answer yourself. Before, two replies to other messages, or two messages the planner could not read, closed it, and the first plan could be made without anyone asking about allergies.
 - It is still asked twice at most: say no, or leave it twice, and your plan follows.
-- A message the planner could not read no longer counts as your answer to any setup question; it is read again.
+- A message the planner could not read no longer counts as your answer to any setup question; it is read again, and the question is not put to you a second time in that same reply.
 - The same short answer given twice ("no" to one question, then "no" to the next) is read both times.
 
 ## 5.6.3-beta.1

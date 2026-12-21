@@ -18,7 +18,7 @@ import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 /** What the Butler says when a read could not be made: nothing is lost, the next update reads it. */
 /** Lines the app could not read yet: not taken, so whoever sent them (Flock's setup chat) sends them again. */
 export const NOT_READ_STATUS = 503 as const;
-export const NOT_READ_SAY = "Say in a few words that you'll come back to this shortly, then go on with the next question. Nothing is lost.";
+export const NOT_READ_SAY = "Say in a few words that you'll come back to this shortly, and ask nothing with it: what they just said may be the answer. Nothing is lost.";
 /** How the Butler sends a plan's message. */
 export const SEND_PLAN = "Send message to the family word for word as one message; it holds the only link they need. Then end your turn.";
 /** In tell's answer when meals are owed (plan_update): the instruction itself, ahead of the focus, which may say something else.
@@ -172,8 +172,9 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     // message, on their OK to the first plan), never in its place (fix round 1: "khichdi sometimes on Sundays" was answered with
     // the grocery question alone). It is due only after the first plan (setup.ts groceryStep).
     const ask = r.ok ? await groceryAsk(lines) : null;
+    // Not read: no focus, whose question their words may just have answered.
+    if (!r.ok) return { status: NOT_READ_STATUS, body: { not_read_yet: true, reason: NOT_READ_SAY, applied: [] } };
     const s = await statusNow();
-    if (!r.ok) return { status: NOT_READ_STATUS, body: { not_read_yet: true, reason: NOT_READ_SAY, applied: [], ...setupFocus(s) } };
     // The connect ask is in the focus only. A tell is the Butler mid-turn, so it asks in this same reply: kept as asked now
     // (their next line with a Flock id answers it, in any chat: grocery.ts answerOffers), once in total. A status read never
     // carries the connect ask (only the grocery question, when no tell has sent it yet: the status route).

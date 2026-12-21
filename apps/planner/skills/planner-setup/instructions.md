@@ -40,7 +40,7 @@ planner's tables directly.
    (two voice notes in a row): pass them all to `planner_tell` and ask what its latest focus says. Never drop it, never swap it
    for a later topic.
 3. Don't read `saved` back (it is for you), and never list what they said. A `confirm` is asked first.
-4. `not_read_yet: true`: nothing is lost. Say a few words that you'll come back to it, then go on.
+4. `not_read_yet: true`: nothing is lost. Say a few words that you'll come back to it, and ask nothing with it.
 
 Ask only what the focus gives you. Never invent a question of your own about their food.
 

@@ -51,7 +51,11 @@ describe("never closed unasked", () => {
     const k = await asking([read()]);
     k.flock.down = true;
     for (const text of ["one sec", "nothing special", "hello?"]) {
-      expect((await k.tell(butler(ASK), asha(text))).detail.not_read_yet).toBe(true);
+      const r = await k.tell(butler(ASK), asha(text));
+      expect(r.detail.not_read_yet).toBe(true);
+      // What they said may be the answer: the question is not handed out again with it.
+      expect(JSON.stringify(r)).not.toContain("Anything special");
+      expect(r.error).toContain("ask nothing with it");
       expect(k.setupOf().asks?.special?.n).toBe(0);
     }
     expect(k.closed()).toBe(false);
