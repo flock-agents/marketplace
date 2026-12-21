@@ -8,7 +8,7 @@ import { asks } from "./db/schema";
 import { recordAsk } from "./asks";
 import { localNow } from "./watch";
 
-export type News = { kind: "options" | "search_done" | "booking" } & Record<string, unknown>;
+export type News = { kind: "options" | "search_done" | "booking" } & { /** A booking's last day, "YYYY-MM-DD". */ last_day?: string } & Record<string, unknown>;
 /** Hands news to the agent, all of one call in one wake. Never throws. */
 export type TellNews = (...news: News[]) => Promise<void>;
 type Row = { id: string; asked_at: string; base: string };
@@ -17,8 +17,9 @@ type Wake = (routineId: string, message: string, data?: unknown) => Promise<{ ok
 export const NEWS_ROUTINE = "trip-news";
 /** The most a wake's data may hold: Flock counts the characters of its JSON, two spaces of indent. */
 export const WAKE_DATA_MAX = 20_000;
+const KEEP_FOUND_MS = 2 * 24 * 60 * 60_000;
 
-export const NEWS_MESSAGE = `News on this trip that the app worked out itself is in \`news\`, each with when it happened (\`at\`, the trip's local time): options now on the trip (\`options\`: the first few for each part of the route), a search that finished (\`search_done\`), or a booking that a mail added, moved or cancelled (\`booking\`; \`no_longer_fits_the_route\`: its new times clash with the plan). It is for the people on the trip, who have not heard it. Your reply here is posted in the trip's chat. Whether to say anything, what and how is yours to decide, in your own words; names, dates, times and prices stay exactly as given. Nothing worth saying: reply exactly NOTHING_NEW.`;
+export const NEWS_MESSAGE = `News on this trip that the app worked out itself is in \`news\`, each with when it happened (\`at\`, the trip's local time): options now on the trip (\`options\`: the first few for each part of the route), a search that finished (\`search_done\`), or a booking that a mail added, moved or cancelled (\`booking\`; \`no_longer_fits_the_route\`: its new times clash with the plan). It is for the people on the trip, who have not heard it. Some of it may be old: say only what still matters; get_route shows the trip as it is now. Your reply here is posted in the trip's chat. Whether to say anything, what and how is yours to decide, in your own words; names, dates, times and prices stay exactly as given. Nothing worth saying: reply exactly NOTHING_NEW.`;
 
 const PREFIX = "news:";
 
@@ -29,16 +30,22 @@ export function newsDesk(kit: Kit, wake: Wake, now: () => Date = () => new Date(
   const local = (iso: string) => localNow(kit.settings.get<string>("timezone") ?? "Asia/Kolkata", new Date(iso)).replace("T", " ");
   const dataOf = (rows: Row[]) => ({ news: rows.map((x) => ({ at: local(x.asked_at), ...JSON.parse(x.base) })) });
   const fits = (rows: Row[]) => JSON.stringify(dataOf(rows), null, 2).length <= WAKE_DATA_MAX;
+  /** Too old to matter: a booking whose last day has passed, options or a search from more than two days ago (they are on the
+   *  trip's pages). */
+  const outdated = (x: Row): boolean => {
+    const n = JSON.parse(x.base) as News;
+    if (n.kind === "booking") return typeof n.last_day === "string" && n.last_day < local(now().toISOString()).slice(0, 10);
+    return Date.parse(x.asked_at) < now().getTime() - KEEP_FOUND_MS;
+  };
 
-  /** Oldest first, as much as one wake holds, then the rest in the next. */
+  /** Drops what is too old, then hands over the oldest that fit in one wake; the rest go with the next news or the daily run. */
   const handOver = async (): Promise<void> => {
-    for (let rows = waiting(); rows.length; rows = waiting()) {
-      while (rows.length > 1 && !fits(rows)) rows = rows.slice(0, -1);
-      if (!fits(rows)) { console.warn("[news] one piece is larger than a wake holds; left out"); drop(rows); continue; }
-      const r = await wake(NEWS_ROUTINE, NEWS_MESSAGE, dataOf(rows));
-      if (!r.ok) { console.warn(`[news] the agent was not woken (${r.reason ?? "no answer"}); the news waits`); return; }
-      drop(rows);
-    }
+    drop(waiting().filter(outdated));
+    const rows = waiting().reduce<Row[]>((taken, x) => (fits([...taken, x]) ? [...taken, x] : taken), []);
+    if (!rows.length) return;
+    const r = await wake(NEWS_ROUTINE, NEWS_MESSAGE, dataOf(rows));
+    if (r.ok) return drop(rows);
+    console.warn(`[news] the agent was not woken (${r.reason ?? "no answer"}); the news waits`);
   };
 
   // One hand-over at a time, so news is never handed over twice.

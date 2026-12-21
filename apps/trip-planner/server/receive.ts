@@ -55,6 +55,12 @@ const datesOf = (s: { kind: string; day: string; time?: string | null; end_day?:
   s.kind === "stay" ? { check_in: s.day, check_out: s.end_day ?? null }
     : { leaves: [s.day, s.time].filter(Boolean).join(" "), ...(s.end_day && { arrives: [s.end_day, s.end_time].filter(Boolean).join(" ") }) };
 
+/** The last day of these stops: once it has passed, news of them no longer matters (news.ts). */
+const lastDayOf = (list: { day: string; end_day?: string | null }[]): { last_day?: string } => {
+  const last_day = list.map((s) => s.end_day ?? s.day).sort().at(-1);
+  return last_day ? { last_day } : {};
+};
+
 /** The text names the place: a run of one to three of its words is the same place (aliases and stations count, accents not). */
 function names(text: string, place: string | null | undefined): boolean {
   if (!place) return false;
@@ -138,7 +144,7 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
   /** A cancellation of one of ours: off its rows (open again), find again for them. Null when it was cancelled already. */
   const cancel = async (b: any): Promise<News | null> => {
     if (b.status === "cancelled") return null;
-    const first = liveStops(b.id).sort((x, y) => String(x.day).localeCompare(String(y.day)))[0];
+    const live = liveStops(b.id).sort((x, y) => String(x.day).localeCompare(String(y.day))), first = live[0];
     const rows = routeView(kit) as RouteRow[];
     const held = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.booking_id === b.id);
     let travellers: string[] = [];
@@ -151,7 +157,7 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
       const res = await finder?.find({ row_id: h.r.id }, BY);
       if (res && res.status === 200 && res.body.ok) started ??= h;
     }
-    const cancelled: News = { kind: "booking", what: "cancelled", booking: described(b, first) };
+    const cancelled: News = { kind: "booking", what: "cancelled", booking: described(b, first), ...lastDayOf(live) };
     // Others are being found only when a find started for its row (fix I4).
     if (!started) return cancelled;
     const finding = started.r.type === "stop" ? `places to stay in ${started.r.place}` : `ways to get to ${rows[started.i + 1]?.place ?? "there"}`;
@@ -258,7 +264,7 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     if (finder && before) await finder.refindMoved(before, BY);
     if (!moved) return { applied: true, news: null };
     const row = (kit.db.select().from(route_rows).where(eq(route_rows.booking_id, b.id)).all() as any[])[0];
-    return { applied: true, news: { kind: "booking", what: "moved", booking: described(b, s), was: datesOf(s), now: datesOf(now), ...(row?.status === "clash" && { no_longer_fits_the_route: true }) } };
+    return { applied: true, news: { kind: "booking", what: "moved", booking: described(b, s), was: datesOf(s), now: datesOf(now), ...lastDayOf([now]), ...(row?.status === "clash" && { no_longer_fits_the_route: true }) } };
   };
 
   /** A new item that fits the route: the one leg or stay it books, by its dates and the places its text names; else null.
@@ -337,8 +343,8 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
           linkBooking(kit, r.json.booking_id, BY);
         }
         taken.push(it.ref);
-        const s = liveStops(r.json.booking_id)[0];
-        news.push({ kind: "booking", what: "added", booking: described(f.booking as { kind: string }, s), now: datesOf(s) });
+        const added = liveStops(r.json.booking_id), s = added[0];
+        news.push({ kind: "booking", what: "added", booking: described(f.booking as { kind: string }, s), now: datesOf(s), ...lastDayOf(added) });
       } catch (e) {
         console.error("[receive] an item failed:", e);
         ignored.push(it.ref);

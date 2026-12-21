@@ -14,11 +14,11 @@ import { newsDesk, NEWS_MESSAGE, WAKE_DATA_MAX } from "./news";
 
 type Answer = { ok: boolean; reason?: string; code?: string };
 const AT = "2026-12-20T10:00:00.000Z", LOCAL = "2026-12-20 15:30";   // the trip's zone is India's unless set
-const boot = async (answer: () => Answer | Promise<Answer> = () => ({ ok: true })) => {
+const boot = async (answer: () => Answer | Promise<Answer> = () => ({ ok: true }), now: () => Date = () => new Date(AT)) => {
   const kit = await mountKit({ hono: new Hono(), env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-news-")), apiUrl: null, token: null, agent: null } },
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   const wakes: { routine: string; message: string; data: any }[] = [];
-  const desk = newsDesk(kit, async (routine, message, data) => { wakes.push({ routine, message, data }); return answer(); }, () => new Date(AT));
+  const desk = newsDesk(kit, async (routine, message, data) => { wakes.push({ routine, message, data }); return answer(); }, now);
   return { desk, wakes, waiting: () => kit.db.select().from(schema.asks).all().filter((a: any) => a.key.startsWith("news:")).length };
 };
 const cancelled = { kind: "booking" as const, what: "cancelled", booking: "train on 25 Dec (16526 Bengaluru → Varkala)" };
@@ -34,7 +34,7 @@ describe("news for the family", () => {
     expect(t.waiting()).toBe(0);
   });
   it("the message says what it is for and leaves whether, what and how to the agent; facts stay as given", () => {
-    for (const s of ["It is for the people on the trip", "Whether to say anything, what and how is yours to decide", "names, dates, times and prices stay exactly as given", "reply exactly NOTHING_NEW"]) expect(NEWS_MESSAGE).toContain(s);
+    for (const s of ["It is for the people on the trip", "Whether to say anything, what and how is yours to decide", "names, dates, times and prices stay exactly as given", "reply exactly NOTHING_NEW", "Some of it may be old: say only what still matters", "get_route shows the trip as it is now"]) expect(NEWS_MESSAGE).toContain(s);
     expect(NEWS_MESSAGE).not.toMatch(/word for word|send the text/i);
     expect(NEWS_MESSAGE.length).toBeLessThan(4000);   // Flock's limit for a wake's message
   });
@@ -59,23 +59,32 @@ describe("news for the family", () => {
     expect(t.wakes.at(-1)!.data.news).toEqual([{ at: LOCAL, ...cancelled }]);
     expect(t.waiting()).toBe(0);
   });
-  it("more news than one wake holds goes oldest first, the rest in the next: it never blocks itself", async () => {
+  it("more news than one wake holds: what fits goes, one that is too large never blocks the rest", async () => {
     let up = false;
     const t = await boot(() => ({ ok: up }));
-    const long = (i: number) => ({ kind: "search_done" as const, place: `${i}`, notes: "x".repeat(8000) });
-    await t.desk.tell(...[0, 1, 2, 3, 4].map(long));
-    expect(t.waiting()).toBe(5);
+    const long = (place: string, size: number) => ({ kind: "search_done" as const, place, notes: "x".repeat(size) });
+    await t.desk.tell(long("too large", WAKE_DATA_MAX), long("a", 8000), long("b", 8000), long("c", 8000));
     up = true;
     t.wakes.length = 0;
     await t.desk.flush();
-    expect(t.wakes.map((w) => w.data.news.map((n: any) => n.place))).toEqual([["0", "1"], ["2", "3"], ["4"]]);
-    for (const w of t.wakes) expect(JSON.stringify(w.data, null, 2).length).toBeLessThanOrEqual(WAKE_DATA_MAX);
-    expect(t.waiting()).toBe(0);
+    expect(t.wakes.map((w) => w.data.news.map((n: any) => n.place))).toEqual([["a", "b"]]);
+    expect(JSON.stringify(t.wakes[0].data, null, 2).length).toBeLessThanOrEqual(WAKE_DATA_MAX);
+    await t.desk.flush();   // the next news or the daily run
+    expect(t.wakes[1].data.news.map((n: any) => n.place)).toEqual(["c"]);
   });
-  it("one piece larger than a wake is left out and does not hold up the rest", async () => {
-    const t = await boot();
-    await t.desk.tell({ kind: "options", notes: "x".repeat(WAKE_DATA_MAX) }, cancelled);
-    expect(t.wakes.map((w) => w.data.news)).toEqual([[{ at: LOCAL, ...cancelled }]]);
+  it("after a long time off, only what can still matter: no booking whose day has passed, no options or search over two days old", async () => {
+    let off = true, now = "2026-12-01T10:00:00.000Z";
+    const t = await boot(() => ({ ok: !off }), () => new Date(now));
+    const added = (booking: string, last_day: string) => ({ kind: "booking" as const, what: "added", booking, last_day });
+    const cancelledAhead = { ...cancelled, last_day: "2026-12-25" }, today = added("stay ending today", "2026-12-20");
+    await t.desk.tell(added("a train long gone", "2026-12-05"), today, { ...cancelled, last_day: "2026-12-19" }, cancelledAhead, found, { kind: "options" });
+    now = "2026-12-18T11:00:00.000Z";
+    await t.desk.tell({ ...found, place: "Varkala" });
+    off = false;
+    now = AT;
+    t.wakes.length = 0;
+    await t.desk.flush();
+    expect(t.wakes.map((w) => w.data.news.map((n: any) => n.booking ?? n.place))).toEqual([[today.booking, cancelledAhead.booking, "Varkala"]]);
     expect(t.waiting()).toBe(0);
   });
   it("news told while a wake is under way goes in the next one, never twice", async () => {

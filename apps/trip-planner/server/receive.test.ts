@@ -74,7 +74,7 @@ describe("booking_changed: a booking of this trip", () => {
     expect(leg.status).toBe("searching");
     expect(t.sent.filter((s) => s.name === "find-options").map((s) => s.payload.row_id)).toEqual([t.legOut.id]);
     const lines = t.told();
-    expect(lines).toEqual([{ kind: "booking", what: "cancelled", booking: "train on 25 Dec (16526 Bengaluru → Varkala)", being_found_for_the_trip: "ways to get to Varkala" }]);
+    expect(lines).toEqual([{ kind: "booking", what: "cancelled", booking: "train on 25 Dec (16526 Bengaluru → Varkala)", last_day: "2026-12-26", being_found_for_the_trip: "ways to get to Varkala" }]);
   });
 
   it("the same cancellation again is a no-op", async () => {
@@ -206,7 +206,7 @@ describe("fix round 1: stays (I1, I2)", () => {
     expect(r.taken).toEqual([checkIn.ref]);
     const stay = (await t.route()).rows.find((x) => x.id === t.stay.id)!;
     expect(stay.status).toBe("done");
-    expect(t.told()).toEqual([{ kind: "booking", what: "added", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", now: { check_in: "2026-12-26", check_out: "2026-12-29" } }]);
+    expect(t.told()).toEqual([{ kind: "booking", what: "added", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", now: { check_in: "2026-12-26", check_out: "2026-12-29" }, last_day: "2026-12-29" }]);
     // The check-out item of the same mail sets check-out (here, the plan's own 29 Dec): nothing moves, nothing said.
     const checkOut = { ...checkIn, ref: "<m6@paddle>#2026-12-29", date: "2026-12-29", start_time: "11:00", notes: "Check-out 29 Dec." };
     expect((await t.push([checkOut])).taken).toEqual([checkOut.ref]);
@@ -234,7 +234,7 @@ describe("fix round 1: stays (I1, I2)", () => {
     // The plan counts the night train's night to the stop (25 Dec): 25 → 30 Dec is 5 nights.
     expect(stay.nights).toBe(5);
     expect(t.sent.filter((s) => s.name === "find-options").map((s) => s.payload.date)).toEqual(["2026-12-30"]);
-    expect(t.told()).toEqual([{ kind: "booking", what: "moved", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", was: { check_in: "2026-12-26", check_out: "2026-12-29" }, now: { check_in: "2026-12-26", check_out: "2026-12-30" } }]);
+    expect(t.told()).toEqual([{ kind: "booking", what: "moved", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", was: { check_in: "2026-12-26", check_out: "2026-12-29" }, now: { check_in: "2026-12-26", check_out: "2026-12-30" }, last_day: "2026-12-30" }]);
   });
 });
 
@@ -247,7 +247,7 @@ describe("a booking a mail moved off the route", () => {
     expect((await t.push([moved])).taken).toEqual([moved.ref]);
     await t.settled();
     expect((await t.route()).rows.find((x) => x.id === t.stay.id)!.status).toBe("clash");
-    expect(t.told()).toEqual([{ kind: "booking", what: "moved", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", was: { check_in: "2026-12-26", check_out: "2026-12-29" }, now: { check_in: "2027-01-05", check_out: "2027-01-08" }, no_longer_fits_the_route: true }]);
+    expect(t.told()).toEqual([{ kind: "booking", what: "moved", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", was: { check_in: "2026-12-26", check_out: "2026-12-29" }, now: { check_in: "2027-01-05", check_out: "2027-01-08" }, last_day: "2027-01-08", no_longer_fits_the_route: true }]);
   });
 });
 
@@ -272,6 +272,11 @@ describe("fix round 1: changes that apply to nothing, round trips, the cancel li
     await t.settled();
     expect(r).toEqual({ taken: [out.ref, back.ref], ignored: [] });
     expect(t.kit.sqlite.query("SELECT day, time FROM stops WHERE kind = 'train' ORDER BY day").all()).toEqual([{ day: "2026-12-25", time: "22:00" }, { day: "2026-12-30", time: "15:49" }]);
+    // Cancelled later: its news matters until the way back has passed, not only the way out (news.ts).
+    await t.push([{ ref: "<c9@irctc>", match: ["7777777777"], kind: "event", title: "Cancelled", date: "2026-12-25", cancelled: true }]);
+    const back_arrives = (t.kit.sqlite.query("SELECT MAX(end_day) AS d FROM stops WHERE kind = 'train'").get() as any).d;
+    expect(t.told().at(-1)).toMatchObject({ kind: "booking", what: "cancelled", last_day: back_arrives });
+    expect(back_arrives > "2026-12-30").toBe(true);
   });
   it("I4: a stay's cancel says other places to stay are being found; a booking on no row only says it is cancelled", async () => {
     const t = await varkala();
@@ -279,14 +284,14 @@ describe("fix round 1: changes that apply to nothing, round trips, the cancel li
     await t.settled();
     await t.push([{ ref: "<m5@paddle>#2026-12-26", match: ["PCV9K2"], kind: "event", title: "Stay", date: "2026-12-26", cancelled: true }]);
     await t.settled();
-    expect(t.told()).toEqual([{ kind: "booking", what: "cancelled", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", being_found_for_the_trip: "places to stay in Varkala" }]);
+    expect(t.told()).toEqual([{ kind: "booking", what: "cancelled", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", last_day: "2026-12-29", being_found_for_the_trip: "places to stay in Varkala" }]);
     // A booking on Bookings only (it fits no row): no find, so no promise.
     const u = await varkala();
     await u.ops.add_booking({ kind: "flight", provider: "IndiGo", ref: "MUM111", travellers: ["Shiva"], source: "email", legs: [{ number: "6E 5001", from: "BLR", to: "BOM", depart_at: "2026-12-27T08:00", arrive_at: "2026-12-27T09:40" }] }, u.butler);
     await u.settled();
     await u.push([{ ref: "<x@6e>#2026-12-27", match: ["MUM111"], kind: "event", title: "Flight", date: "2026-12-27", cancelled: true }]);
     await u.settled();
-    expect(u.told()).toEqual([{ kind: "booking", what: "cancelled", booking: "flight on 27 Dec (6E 5001 BLR → BOM)" }]);
+    expect(u.told()).toEqual([{ kind: "booking", what: "cancelled", booking: "flight on 27 Dec (6E 5001 BLR → BOM)", last_day: "2026-12-27" }]);
   });
   it("I5: a new journey to the trip's place that day from another origin is ignored; the leg's origin is never rewritten", async () => {
     const t = await varkala();
