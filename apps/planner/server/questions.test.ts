@@ -79,6 +79,16 @@ describe("the planner's open questions", () => {
     expect(await k.ids()).toEqual(["message_time"]);
     expect(k.planner.week.households.load().setup.answered).not.toContain("connect_app");
   });
+  it("the read naming a question that was not given closes nothing", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: ["connect_app", "message_time", "own_account", "grocery_apps"], skipped: [], saved: [], partly: [], plan_ok: false, question: null }] });
+    const k = await home(undefined, model);
+    expect(await k.ids()).toEqual(["refill_reminders"]);
+    await k.op("tell", { lines: [{ id: `${NOW.getTime() + 60_000}-a`, who: "Owner", text: "no" }] });
+    const { setup } = k.planner.week.households.load();
+    expect([setup.grocery?.reofferedAt, setup.grocery?.askedAt, k.rows("house")[0].time_asked_at, setup.answered]).toEqual([undefined, undefined, null, []]);
+    await k.op("question_asked", { id: "refill_reminders" });
+    expect(await k.ids()).toEqual(["connect_app"]);
+  });
   it("what is said while a tell is being read is kept: a question asked, refill reminders on, a status read's marks", async () => {
     let started = (): void => {}, go = (): void => {};
     const reading = new Promise<void>((r) => { started = r; }), gate = new Promise<void>((r) => { go = r; });

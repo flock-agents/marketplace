@@ -275,7 +275,7 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
     if (deps.ordersFirst && which === "morning") deps.reads?.refresh(ORDERS_FRESH_MS);
     const own = which === "morning" && date ? spouseQuestion(db, deps.week.households.load(), await deps.household?.(), deps.attached?.() ?? null) : null;
     const body = buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date, link: deps.link, own });
-    if (date) keepGiven(deps.week.households, body.facts.open_questions, runDay(date), now);
+    if (date) keepGiven(deps.week.households, body.facts.open_questions, runDay(date));
     return { body };
   });
 }

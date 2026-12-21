@@ -131,7 +131,7 @@ async function remind(ctx: RoutineCtx, which: Which, now: Date): Promise<void> {
   const mine = (app: string) => (ctx.agentId ? readUntil(synced, app, `agent:${ctx.agentId}`, true) : Object.values(synced[app]).sort()[0] ?? null);
   const since = Object.fromEntries(Object.keys(synced).map((app) => [app, mine(app)]).filter((e): e is [string, string] => !!e[1]));
   await wake(ctx, REMINDER_PROMPT(which), { which, date, connected, since });
-  keepGiven(week.households, r.facts.open_questions, todayStr(now), now);
+  keepGiven(week.households, r.facts.open_questions, todayStr(now));
 }
 
 export const morningMessage = (ctx: RoutineCtx, now?: Date) => reminder(ctx, "morning", now);

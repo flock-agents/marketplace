@@ -159,6 +159,21 @@ describe("the grocery question with the reply to a change to the first plan", ()
   });
 });
 
+describe("the grocery question given on two mornings and never marked", () => {
+  const given = { grocery_apps: { days: ["2026-12-02", "2026-12-03"] } }, later = new Date("2026-12-04T10:00:00+05:30");
+  it("their OK after that still brings it: the limit is on the mornings only", () => {
+    const s = setupStatus(input({ ...OKD, firstPlan: PLAN, given }, undefined, later));
+    expect([s.step, s.groceryDue]).toEqual([{ do: "grocery_apps" }, true]);
+  });
+  it("answered from the focus, never given with a morning: said late, question_asked is ok and keeps nothing", async () => {
+    const k = await boot({ now: () => later });
+    k.planner.week.households.save({ household: emptyHousehold(), setup: { ...emptySetup(), ...OKD, firstPlan: PLAN, answered: ["apps", "connectLater"], grocery: { askedAt: OKD.feedbackAt }, doneAt: SENT_AT } }, "test");
+    const before = JSON.stringify(k.planner.week.households.load().setup);
+    expect(await k.op("question_asked", { id: "grocery_apps" })).toEqual({ ok: true, id: "grocery_apps" });
+    expect(JSON.stringify(k.planner.week.households.load().setup)).toBe(before);
+  });
+});
+
 describe("a first plan with no reply: the grocery question on the next 9 am message", () => {
   const sent = { ...PLAN, sent: "2026-12-01", sentAt: SENT_AT };
   const none = { named: [], connected: [], connections: [] };
@@ -184,7 +199,7 @@ describe("a first plan with no reply: the grocery question on the next 9 am mess
     expect(groceryMorningDue(setupOf({ settledAt: "2026-12-01T20:00:00Z" }), none, "2026-12-02")).toBe(true);
     expect(groceryMorningDue(setupOf({ feedbackAt: "2026-12-01T20:00:00Z", firstPlan: { ...sent, changed: "2026-12-01T20:00:00Z" } }), none, "2026-12-02")).toBe(true);
     // Given on two mornings and never marked: let go, and the connect question may come.
-    const given = { settledAt: "2026-12-01T20:00:00Z", doneAt: SENT_AT, toldAt: null, given: { grocery_apps: { days: ["2026-12-02", "2026-12-03"], at: "2026-12-03T03:30:00Z" } } };
+    const given = { settledAt: "2026-12-01T20:00:00Z", doneAt: SENT_AT, toldAt: null, given: { grocery_apps: { days: ["2026-12-02", "2026-12-03"] } } };
     expect(groceryMorningDue(setupOf(given), none, "2026-12-03")).toBe(true);
     expect(groceryMorningDue(setupOf(given), none, "2026-12-04")).toBe(false);
     expect(connectQuestionDue({ household: emptyHousehold(), setup: setupOf(given) }, none, "2026-12-04")).toBe(true);

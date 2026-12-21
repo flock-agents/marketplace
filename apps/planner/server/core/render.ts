@@ -9,7 +9,11 @@ import type { Household, PlannedMeal, RoutineMeal, TreeNode } from "./types";
 
 const STATUS_WORDS: Record<Exclude<PlannedMeal["status"], "cook">, string> = { eat_out: "eating out", order_in: "ordering in", leftovers: "leftovers", skip: "no meal" };
 
-const andNames = (xs: string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+/** Names joined, each once: one person can be two entries of an old household. */
+const andNames = (all: string[]): string => {
+  const xs = [...new Set(all)];
+  return xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+};
 
 /** Whom each of a meal's dishes is for: null for a dish most of the people eating it have (it reads as the meal's), else the
  *  names of those who do ("Missi roti for Evani"). Packed or not makes no difference to the family: a box is a plate. One view

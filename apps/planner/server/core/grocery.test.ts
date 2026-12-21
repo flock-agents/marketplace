@@ -516,6 +516,26 @@ describe("the spouse's ask only where the spouse is, and only a reply to it coun
     }
   });
 
+  it("someone else's \"yes\" does not close the spouse's question; the spouse's own does", async () => {
+    const { k, g } = await home(undefined, [quiet, { ...quiet, answered: ["own_account"] }, { ...quiet, answered: ["own_account"] }]);
+    await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });
+    expect(await morning(k, true)).toEqual(["own_account"]);
+    await k.op("tell", { lines: [said("yes", "Jaya", 18000)] });
+    expect([g()?.replied?.husband, g()?.offered?.husband]).toEqual([undefined, NOW.toISOString()]);
+    await k.op("tell", { lines: [said("haan, mine as well", "Navi", 18060, "husband")] });
+    expect(g()?.replied?.husband).toBeTruthy();
+  });
+
+  it("marked as asked only after the reply closed it: ok, and it is not open again", async () => {
+    const { k, g } = await home(undefined, [quiet, { ...quiet, answered: ["own_account"] }]);
+    await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });
+    await morning(k);
+    await k.op("tell", { lines: [said("yes", "Navi", 18000, "husband")] });
+    const before = JSON.stringify(g());
+    expect((await k.op("question_asked", { id: "own_account" })).ok).toBe(true);
+    expect(JSON.stringify(g())).toBe(before);
+  });
+
   it("a planner paired to no agent asks nothing", async () => {
     const { k } = await home(null);
     await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });

@@ -32,6 +32,12 @@ describe("a meal's facts", () => {
     expect([solo.for, solo.dishes]).toEqual(["Noor", "Curd rice"]);
     expect(most.for).toBeUndefined();
   });
+  it("one person who is two entries of the household is named once", () => {
+    const tree = [...TREE, one("mother", "Asha"), one("kabir", "Kabir")];
+    const [solo, dish] = mealFacts([meal("Lunch", [{ who: "asha", dishes: ["Poha"] }, { who: "mother", dishes: ["Poha"] }]),
+      meal("Dinner", [{ who: "asha", dishes: ["Dal", "Curd"] }, { who: "mother", dishes: ["Dal", "Curd"] }, { who: "noor", dishes: ["Dal"] }, { who: "ravi", dishes: ["Dal"] }, { who: "kabir", dishes: ["Dal"] }])], tree, SLOTS);
+    expect([solo.for, dish.dishes]).toEqual(["Asha", "Dal, Curd for Asha"]);
+  });
   it("a meal for some says for whom, one with no dishes yet says so, one not cooked has its reason", () => {
     const facts = mealFacts([meal("Noor's box", [{ who: "noor", dishes: ["Rice"] }]), meal("Lunch", []), { ...meal("Dinner", []), status: "eat_out" }], TREE, SLOTS);
     expect(facts.map((f) => [f.meal, f.for, f.dishes])).toEqual([["Noor's box", "Noor", "Rice"], ["Lunch", undefined, "no dishes yet"], ["Dinner", undefined, "eating out"]]);

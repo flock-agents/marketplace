@@ -381,7 +381,8 @@ function afterFirstPlan(i: StatusInput, base: { known: string[]; handOut: string
 /** The planner's own grocery question after the first plan (owner, 17 Dec; it replaces the connect offer once more of 9 Dec), when
  *  no app is named or connected and it was never answered: due with the reply to their OK (settledAt), once the rest of the week
  *  is planned, or with the reply to a change they asked for to it (firstPlan.changed: the changed plan is shown first), whatever they said
- *  before. Not asked by then, or with no reply at all, it goes with the 9 am message (groceryMorningDue, questions.ts) until it was asked or is let go (givenOut). Once
+ *  before. Not asked by then, or with no reply at all, it goes with the 9 am message (groceryMorningDue, questions.ts) until it was asked, on MAX_ASKS
+ *  mornings at most (givenOut: a limit on the mornings only, their OK still brings it). Once
  *  asked (question_asked) it is handed out, so a reply that answers it closes it (and the home's connect offer with it: naming the apps was the yes); until
  *  then it waits, never asked again and never holding anything else. Null when none of this, and once they were told how it
  *  goes from here (setupTold). */
@@ -395,7 +396,6 @@ function groceryStep(i: StatusInput): { step: Step | null; handOut: string[]; gr
   if (setup.grocery?.askedAt) return { step: { do: "grocery_apps" }, handOut: ["apps", "connectLater"] };
   const today = todayStr(householdClock(i.now));
   const restLeft = !!i.planned && !!restOfWeek(fp.from, today, new Set(i.planned), i.stored.household.routine.meals);
-  if (givenOut(setup, GROCERY_QUESTION.id, today)) return null;
   // Their OK, once the rest of the week is planned; or a change to the plan (feedback, no OK), with the reply to that change.
   if ((setup.settledAt && !restLeft) || fp.changed) return { step: { do: "grocery_apps" }, handOut: [], groceryDue: true };
   if (firstPlanUnanswered(setup, today) || setup.settledAt) return { step: null, handOut: [] };

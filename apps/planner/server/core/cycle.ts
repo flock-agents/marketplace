@@ -206,7 +206,7 @@ export type CycleDeps = {
   openQuestions: (s: Stored) => OpenSetupQuestion[];
   /** The planner's own questions after the setup (questions.ts): is this id one, and the setup with those the read says were
    *  answered closed (`at`: when they replied). */
-  ownQuestions: { is(id: string): boolean; answered(s: Stored, ids: readonly string[], at: string, by: string): SetupState };
+  ownQuestions: { is(id: string): boolean; answered(s: Stored, ids: readonly string[], lines: readonly ChatLine[], at: string, by: string): SetupState };
   /** The setup questions are not done yet (setup.ts interviewOpen): a plan asked for now is a quick answer that offers to go on
    *  with them, never the first plan. */
   interviewOpen?: (s: Stored) => Promise<boolean>;
@@ -986,7 +986,7 @@ export function cycle(d: CycleDeps) {
     next.setup = capAsks({ ...next.setup, asks: askCount.asks }, askCount.capped, now);
     // The planner's own questions their lines answer, by the read: closed whether or not the agent said it asked them.
     const repliedAt = Math.max(...theirs.map((l) => flockTime(l) ?? Date.parse(now)));
-    next.setup = d.ownQuestions.answered(next, [...r.answered, ...r.skipped].filter(d.ownQuestions.is), new Date(repliedAt).toISOString(), opts.by);
+    next.setup = d.ownQuestions.answered(next, [...r.answered, ...r.skipped].filter(d.ownQuestions.is), theirs, new Date(repliedAt).toISOString(), opts.by);
     // They asked to do the setup again: reopened here, after the above, so a closed offer or handed-out question never undoes it.
     if (r.setupRestart) next.setup = restartSetup(next.setup, now);
     d.households.save(next, opts.by);
