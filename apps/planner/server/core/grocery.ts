@@ -20,9 +20,13 @@ export type GroceryState = {
   /** When the evening reminder's connect line went (reminderAsks.ts connectLineDue), kept under that reminder's key: never a
    *  second time. Missing (a home from before it was kept) is as null: not yet said. */
   reofferedAt?: string | null;
-  /** When the planner's "This is what your home buys regularly" question went (refill.ts askRefill): once per home, after the
-   *  first read of a shop's orders that has something to show. */
+  /** The planner's "This is what your home buys regularly" question waits for the next morning message: a read of a shop's orders
+   *  ended with something to show (refill.ts afterRead). */
+  refillAskDue?: boolean;
+  /** When that question went: once per home. */
   refillAskedAt?: string | null;
+  /** The morning message's key (reminder.ts) it went with: the same message built again says it again. */
+  refillAskedIn?: string | null;
   /** Refill reminders (owner, 17 Dec): true once they said yes to that question (or set_refill_reminders on), false on a no.
    *  Missing is off: what is due by its buying cycle goes on no cart until they say yes (refill.ts refillOn). */
   refill?: boolean;
@@ -194,7 +198,7 @@ export function askedApp(adult: Adult, connections: readonly Connection[], named
   return app ? appName(app, names) : null;
 }
 
-/** The spouse is in the chat the planner is attached to: among the people its own messages go to (its `send_to`, from Flock's
+/** The spouse is in the chat the planner is attached to: among the people its own messages go to (sendTo.ts, from Flock's
  *  household), and they have written there, their lines relayed by its paired agent (`attached`, `agent:<id>`). Flock's
  *  household list alone is no chat's members (final review I2: a planner in the owner's own chat said the ask there), and Flock
  *  tells the app nothing of its chat's members. When not, the spouse is asked on their own first line, through their own Butler. */

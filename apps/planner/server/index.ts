@@ -79,9 +79,8 @@ mountCartRoutes(flock.hono, kit.db, kit.emitChange, { askAgent: (name, p) => flo
 // The planner's own reads of a shop's past orders (shopReads.ts): Flock's shop_connected starts one; a restart marks a read stopped.
 const reads = mountShopReads(flock.hono, kit.db, kit.emitChange, { platform: () => shopPlatform(flock.platform), model: (req) => sdkModel(flock.platform)(req),
   now: () => new Date(), hono: () => flock.hono, holdBusy: () => flock.holdBusy(),
-  // When a read ends: the main app learned, and the refill question once per home (refill.ts).
-  readDone: afterRead({ db: kit.db, households: planner.week.households, household: () => householdOf(flock.platform), learn: (key, value) => { kit.settings.learn(key, value); },
-    wake: (routine, message, data) => shopPlatform(flock.platform).wake(routine, message, data), log: (l) => console.log(`[planner] ${l}`) }) });
+  // When a read ends: the main app learned, and the refill question due once per home, for the next morning message (refill.ts).
+  readDone: afterRead({ db: kit.db, households: planner.week.households, learn: (key, value) => { kit.settings.learn(key, value); }, log: (l) => console.log(`[planner] ${l}`) }) });
 mountRefillRoutes(flock.hono, planner.week.households);
 mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true, reads, link: (w) => weekLink(flock.env.basePath, w) });
 mountReminderTimeRoute(flock.hono, kit.db, kit.emitChange, { platform: () => flock.platform });
