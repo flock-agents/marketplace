@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.13.3-beta.2
+
+The setup hands the agent what it needs to know, never words to send (owner 2026-12-21).
+
+- `status` says what is still to find out, by its key, and why where it helps (the skill no longer repeats it); the agent asks in its own words. What was asked is kept by item, as before, never by text.
+- The save that closes the setup answers `setup_closed` in place of `say`, `intro` and `instructions`: whether options are being found or everything is booked, and the dashboard with what it holds and its link. The agent tells the family what helps; the link goes exactly as given. Options that are found come as news; none found, none comes, and the note says so.
+
+## 0.13.3-beta.1
+
+The app hands the agent facts, never words to send (owner 2026-12-21: "Apps should not force a content ever"). The agent decides whether, what and how to say it, and may say nothing. Names, dates, times and prices are never changed.
+
+- **Trip watch:** `record_status` answers what is new as facts (`about`, `changes`: cancelled, time, seat, gate), all of them at once (`arrives` only when it was reported), in place of a finished `say` line for the most important one. The routine's prompt says what they are for.
+- **News from the app:** options on the trip, a finished search, and a booking a mail added, moved or cancelled wake the agent with `news`, through a routine of its own, **Trip news** (`trip-news`). The app posts nothing itself: `chat.say`, the `tell-person` job and the ready lines are gone. News waits while a wake fails or the routine is off, and goes with the next news or the daily run, bookings first, without what no longer matters (a booking whose day has passed, one cancelled or moved kept a day longer, options or a search more than two days old); turning the flight watch off no longer touches it. A booking moved to dates that clash with the route is news too, and says so. Prices keep their seller's own currency, and one that is not in rupees is not held against the family's budget.
+- `add_booking`, `suggest_activities` and `change_route` still answer `said`, now as what was saved for the agent to tell from, not a line to pass on.
+
 ## 0.13.2
 - Release of the betas below as a plain version.
 

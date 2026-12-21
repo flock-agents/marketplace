@@ -75,7 +75,7 @@ export const FIELDS_SECTION = ["## Operations and their fields (exactly these; n
   `- import_events { source, label?, items: [{ ${ITEM_FIELDS.map((k) => (["ref", "title", "date"].includes(k) ? k : `${k}?`)).join(", ")} }] } (Flock's harvest, and the family's reading routines: a school app's "school-app:<app>", the WhatsApp groups' "whatsapp:<chat>"; never for what the family tells you)`,
   "- trip_offer_answer { offer_id, answer: yes | no } (once per offer, its offer_id from trip_offers)",
   "- trip_offer_events { offer_id } (read only)",
-  "- trip_offers {} (read only: the offers the family was asked about, with their offer_id)",
+  "- trip_offers {} (read only: the offers handed to you and not turned down, with their offer_id, dates and travel)",
   "- status { person? } (the setup: this turn's instruction, { done, focus })",
   "- school_updates { channels?: [whatsapp | app | email], app?, app_url?, words?, check_time?: HH:MM, whatsapp_for?: school | activities | both } (the setup: how the school sends updates, and when a school app is read each day)",
   "- setup_answered { item: updates | school_app | whatsapp | whatsapp_shared | email | activities | activities_updates | school_wait | school_result, skipped?, via?: [whatsapp | app | email], words? } (the setup: a question answered with nothing more to save, or left; via and words only for activities_updates; school_app records the hand-off to the Flock Assistant only)",

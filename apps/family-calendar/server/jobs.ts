@@ -2,11 +2,11 @@
 // - `storeChanged` hears Flock's events.saved (any source saving an event: the Butler's event_put, mail, a trip, the app's
 //   own form). It reads the saved events, so the routines' start rule sees the first one (app-kit checks `starts` on the
 //   change it is told of) and open pages read the events again. Then, for each routine the owner has on, it re-arms the saved
-//   events' nudges, plans the ones that came in, and posts any trip offer waiting.
+//   events' nudges, plans the ones that came in, and hands over any trip offer waiting.
 // - `nudge` (one-off `nudge:<event id>` at the event's nudge time): sends what has come due, then arms the event's next one.
 //   A failed send goes again (`nudge-retry`); a failed daily arming too (`nudgeArm`, `nudge-arm-retry`).
 // - `planPrepNext` (one-off `plan-prep-next`): plans what is still waiting, once the open plan is answered or overdue.
-// - `tripOffers` (one-off `trip-offers`, right after plan_done): posts the trip offers due.
+// - `tripOffers` (one-off `trip-offers`, right after plan_done): hands the trip offers due to the agent.
 // A routine switched off (initialize, or a wake Flock refuses as off) takes its jobs with it (flock-jobs.ts).
 // Every handler is safe to run twice: a reminder goes once (fc_meta reminders_until), an offer is asked once, a planned event
 // is not offered again.
@@ -16,7 +16,7 @@ import { STORE_EVENTS_CHANGE } from "./db/constants";
 import type { KitLike, TasksPlatform } from "./calendar";
 import {
   armAllNudgesOrRetry, armNudgesFor, armTripOffers, dueReminders, NUDGE_ARM_HANDLER, NUDGE_HANDLER, PLAN_NEXT_HANDLER, planNextAfterDone,
-  planPrepRoutine, runTripOffers, TRIP_OFFERS_HANDLER,
+  planPrepRoutine, tripOfferRoutine, TRIP_OFFERS_HANDLER,
 } from "./routines";
 import { cancelRoutineJobs, jobsOf, NUDGE_RETRY_KEY, nudgeEventOf, routineWake, scheduleJob, type JobsApi } from "./flock-jobs";
 import { listRows, noteStoreEvents, storeOf, toRow, type StoreApi, type StoreRow } from "./store";
@@ -89,7 +89,7 @@ export async function storeChanged(ctx: JobCtx, item: JobItem, now: Date = new D
     await attempt("arming the nudges", () => (saved ? armNudgesFor(jobs, saved, now) : armAllNudgesOrRetry(ctx, now)));
   if (routineOn(sqlite, "plan-prep"))
     await attempt("plan-prep", () => planPrepRoutine({ ...ctx, wakeAgent: routineWake(ctx, "plan-prep") }, now, ids ? { only: ids } : {}));
-  if (routineOn(sqlite, "trip-offer") && hasDueOffers(sqlite)) await attempt("trip-offer", () => runTripOffers(ctx, now));
+  if (routineOn(sqlite, "trip-offer") && hasDueOffers(sqlite)) await attempt("trip-offer", () => tripOfferRoutine({ ...ctx, wakeAgent: routineWake(ctx, "trip-offer") }, now));
 }
 
 const hasDueOffers = (sqlite: Database): boolean => !!sqlite.query("SELECT 1 FROM trip_offers WHERE state = 'due' LIMIT 1").get();
@@ -137,7 +137,7 @@ async function armNext(ctx: JobCtx, jobs: JobsApi | null, eventId: string | null
 
 export async function tripOffers(ctx: JobCtx, item: JobItem, now: Date = new Date()): Promise<void> {
   if (item.kind !== "job" || !routineOn(ctx.kit.sqlite, "trip-offer")) return;
-  await runTripOffers(ctx, now);
+  await tripOfferRoutine({ ...ctx, wakeAgent: routineWake(ctx, "trip-offer") }, now);
 }
 
 /** After plan_done: the offers it marked go out now, and what is still waiting to be planned is planned next. */

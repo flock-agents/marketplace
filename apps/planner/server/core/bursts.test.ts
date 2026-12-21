@@ -93,7 +93,7 @@ describe("tell saves, update_plan re-plans", () => {
     const done = await k.op("update_plan");
     expect(done.ok).toBe(true);
     expect(done.message).toBeUndefined();
-    expect(done.facts.changed).toEqual([{ date: SAT, day: "Saturday", meal: "Dinner", dishes: "Rajma, Rice" }]);
+    expect(done.facts.changed).toEqual([{ date: SAT, day: "Saturday", meal: "Dinner", dishes: "Rajma, Rice", limits: ["my dad: No eggs or mushrooms for him"] }]);
     expect(JSON.stringify(done.facts)).not.toMatch(/Saved/);
     expect(meal(k, "Dinner").dishes).toEqual(["Rajma", "Rice"]);
     expect(meal(k, "Breakfast").dishes).toEqual(before.Breakfast);
@@ -188,7 +188,7 @@ describe("tell saves, update_plan re-plans", () => {
     expect(r.plan_update).toBeNull();
     // Answered from the meals, as facts (owner 19 Dec).
     expect(r.message).toBeUndefined();
-    expect(r.facts.meals).toEqual([{ date: SAT, day: "Saturday", meal: "Lunch", dishes: "Pasta, Moong dal" }]);
+    expect(r.facts.meals).toEqual([{ date: SAT, day: "Saturday", meal: "Lunch", dishes: "Pasta, Moong dal", limits: ["my dad: No eggs or mushrooms for him"] }]);
     expect(k.planner.week.households.owed().entries).toEqual([]);
   });
 

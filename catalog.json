@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-21T00:00:00Z",
+  "updatedAt": "2026-12-21T12:00:00Z",
   "items": [
     {
       "slug": "linear",
@@ -101,11 +101,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "4.4.2",
-      "latestTag": "family-calendar-v4.4.2",
+      "latestVersion": "4.4.3-beta.3",
+      "latestTag": "family-calendar-v4.4.3-beta.3",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-20T00:00:00Z"
+      "updatedAt": "2026-12-21T00:00:00Z"
     },
     {
       "slug": "family-butler",
@@ -381,11 +381,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/whatsapp",
-      "latestVersion": "2.3.4",
-      "latestTag": "whatsapp-v2.3.4",
+      "latestVersion": "2.3.6-beta.1",
+      "latestTag": "whatsapp-v2.3.6-beta.1",
       "minFlockVersion": "0.25.0",
       "publishedAt": "2026-11-25T00:00:00Z",
-      "updatedAt": "2026-12-19T10:00:00Z"
+      "updatedAt": "2026-12-21T12:00:00Z"
     },
     {
       "slug": "slack-desk",
@@ -728,11 +728,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.13.2",
-      "latestTag": "trip-planner-v0.13.2",
+      "latestVersion": "0.13.3-beta.2",
+      "latestTag": "trip-planner-v0.13.3-beta.2",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-20T00:00:00Z"
+      "updatedAt": "2026-12-21T00:00:00Z"
     },
     {
       "slug": "money",
@@ -803,8 +803,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.6.3-beta.3",
-      "latestTag": "planner-v5.6.3-beta.3",
+      "latestVersion": "5.6.3-beta.4",
+      "latestTag": "planner-v5.6.3-beta.4",
       "minFlockVersion": "0.35.0",
       "publishedAt": "2026-10-11T00:00:00Z",
       "updatedAt": "2026-12-21T00:00:00Z"

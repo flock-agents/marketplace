@@ -101,7 +101,9 @@ describe("M2: the first plan", () => {
     expect(at("Wednesday", "Dinner")).toBe("Phulka, Toor dal tadka, Bhindi sabzi");
     expect(at("Wednesday", "Lunch")).toContain("Curd rice for Yash");
     expect(r.facts.week_link).toBeUndefined();
-    const { open_questions: _, ...said } = r.facts;
+    // A limit is the family's own rule, in its own words ("... in his school box, nothing with nuts").
+    expect(JSON.stringify(r.facts.meals)).toContain("nothing with nuts");
+    const { open_questions: _, ...rest } = r.facts, said = { ...rest, meals: rest.meals.map(({ limits: _limits, ...m }: { limits?: string[] }) => m) };
     for (const internal of ["category", "failed because", "score", "need", "travels", "no-eggs", "box", "tiffin", "pack"]) expect(JSON.stringify(said).toLowerCase()).not.toContain(internal);
   });
 

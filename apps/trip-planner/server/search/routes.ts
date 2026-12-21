@@ -15,11 +15,14 @@ import { finderOf } from "../route/find";
 import { nameParts, renameForChange } from "../trip-name";
 import { tripRoute, followBriefDates } from "../route/ops";
 import { setPendingDates } from "../setup/items";
+import type { TellNews } from "../news";
 
 /** What the search lane is given: each optional so a test (or an older Flock) can leave it out. */
 export interface SearchDeps {
   /** Wakes the paired agent with a declared intent (platform.agent.intent). */
   intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>;
+  /** Hands the agent news for the family (news.ts). */
+  tell?: TellNews;
   now?: () => Date;
   /** platform.model, used by ranking (Task 6). */
   model?: any;
