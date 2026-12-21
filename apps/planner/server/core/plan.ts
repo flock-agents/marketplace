@@ -137,9 +137,8 @@ ${MEAL_RULES}`;
  *  it's not possible."): a target never raises a portion, as the plan prompt says (live run 13: rice raised to the man's for her
  *  protein); only an "at most" target lowers one, and a wish about one's own amount ("eat a bit lighter") moves it the asked way.
  *  Prompt guidance only (owner, 20 Dec: code finds, the scorer decides). */
-export const PORTION_RULE = `A person's portion of a dish on their plate at that meal changes only for two reasons: a small step down
-for a nutrition target they are over (an "at most" target), or a small step the asked way for their own wish about how much they
-eat. A target they are short of is never met by a bigger portion: it is met by the dishes, or stays short. The meal's portions
+export const PORTION_RULE = `A lasting wish about how much someone eats is already in their portions now; planning their meal again keeps
+those portions. A portion moves a small step only for what this request asks, or for a target they are over. A target they are short of is never met by a bigger portion: it is met by the dishes, or stays short. The meal's portions
 lists { who, dish, count }, the count in the dish's unit as given under "portions now", only for such a change; a dish name still
 never carries a count. A changed portion stays near that person's usual count of the dish under "portions now" (already sized for
 who they are), never more than a bigger eater at that meal has of it (shown there). A portion set by the family stays as it is.`;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.8
+
+- A lasting wish about how much someone eats is already in their portions, so planning their meal again keeps those portions; a portion moves a small step only for what the request asks or for a target they are over (no more trimming the same soup on every replan).
+
 ## 5.8.0-beta.7
 
 - The Butler now tells the planner what to do in its own plain words (who, which meals, what to change), keeping the family's words for what they named. Asked to change a meal with no dish named, it asks for a different dish there, so a change is never only a portion trim.
