@@ -161,6 +161,22 @@ describe("a change to the open first plan", () => {
   });
 });
 
+describe("a change to the open first plan that needs a choice", () => {
+  it("asks only the choice, not also whether the plan looks right; an OK later still settles the plan", async () => {
+    const rice = meal("2026-12-04", "Dinner", ["Curd rice"]);
+    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "curd rice", keep: "unclear" }], answered: [], saved: [],
+      needs: { upsert: [{ node: "household", text: "curd rice at dinner on Fridays", meals: ["Dinner"], days: "Fridays", hard: false }] } }],
+      plan: [{ meals: [rice] }], score: [allPass([...WEEK, rice])] });
+    const k = await home(model, { firstPlan: THIS_WEEK });
+    const r = await k.op("tell", { lines: [{ text: "curd rice for friday dinner", who: "Riya" }] });
+    expect(r.options).toEqual(["Just this Friday", "Every Friday"]);
+    expect(r.facts.changed).toHaveLength(1);
+    expect(r.facts.open_questions).toBeUndefined();
+    expect(r.focus).not.toContain(GROCERY_DUE);
+    expect(k.planner.week.households.load().setup.firstPlan?.changed).toBeTruthy();
+  });
+});
+
 describe("a plan asked for after the first plan: facts", () => {
   it("plan { from, days } for days not planned: the meals and the Week page link, no message, no post", async () => {
     const more = ["2026-12-05", "2026-12-06"].flatMap((d) => [meal(d, "Breakfast", ["Upma"]), meal(d, "Lunch", ["Chapati", "Bhindi"]), meal(d, "Dinner", ["Chapati", "Dal"])]);

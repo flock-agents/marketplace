@@ -1331,16 +1331,20 @@ export function cycle(d: CycleDeps) {
       else note(rulesText(items, rulesAsked));
     }
     // The open first plan, changed: whether it looks right now is asked again (owner, 10 Dec). The change is marked on the first
-    // plan: the grocery question goes with this answer too (setup.ts groceryStep).
+    // plan: the grocery question comes with the next answer (setup.ts groceryStep). Beside a choice of theirs (below) the plan is not
+    // asked about: one question at a time, and an OK said later still settles it.
+    const choosing = !!choice && choice !== pending;
     if (!rangeRan && (firstAgain || (recheckRan && firstOpen && (kept || hasFacts(found))))) {
       out = { ...out, question: null };
-      found.open_questions = [FIRST_PLAN_QUESTION];
       const cur = d.households.load(), fp = cur.setup.firstPlan!;
       if (!fp.changed) d.households.save({ ...cur, setup: { ...cur.setup, firstPlan: { ...fp, changed: now } } }, "app");
-      keepAsGiven(inOrder(cur, d.plans.list(fp.from, fp.to)), FIRST_PLAN_QUESTION);
+      if (!choosing) {
+        found.open_questions = [FIRST_PLAN_QUESTION];
+        keepAsGiven(inOrder(cur, d.plans.list(fp.from, fp.to)), FIRST_PLAN_QUESTION);
+      }
     }
     // An unclear request: one question with two options; the meal changed now, the need waits for the answer.
-    if (choice && choice !== pending) out = { ...out, question: choice.question, options: choice.options };
+    if (choosing) out = { ...out, question: choice!.question, options: choice!.options };
     // Only the question actually sent is kept, the read's own included.
     keepQuestion(out.question, now);
     return { ...out, ...(kept ? { kept } : {}), ...(owedNow ? { planUpdate: owedNow } : {}) };
