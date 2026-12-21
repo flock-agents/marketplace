@@ -683,7 +683,7 @@ export class WhatsAppService {
    *  while away; `newestAt` is when the newest message it has (`newest`, ms) was sent. */
   private freshness(conn: Connection, newest: number): { freshness: Freshness; notes: string[] } {
     const complete = conn.caughtUp(this.t.settleMs);
-    return { freshness: { complete, newestAt: newest ? new Date(newest).toISOString() : null }, notes: complete ? [] : [catchingUpNote(newest ? this.sent(newest) : null)] };
+    return { freshness: { complete, newestAt: newest ? new Date(newest).toISOString() : null }, notes: complete ? [] : [incompleteNote(newest ? this.sent(newest) : null)] };
   }
 
   /** When a message was sent, on the family's clock and with its day: "Fri, 18 Dec 2026, 18:40 GMT+5:30". */
@@ -707,7 +707,7 @@ export class WhatsAppService {
     if (found.length === 0 && this.now() - this.groupsAskedAt >= this.t.groupsRetryGapMs && await this.fetchGroups(conn, "lookup")) {
       found = look();
     }
-    if (found.length === 0 && !conn.caughtUp(this.t.settleMs)) fail("STILL_CATCHING_UP", `No chat named "${chat}" has come across yet: WhatsApp is still sending what came while Flock was away. Try again later, not in a loop.`);
+    if (found.length === 0 && !conn.caughtUp(this.t.settleMs)) fail("STILL_CATCHING_UP", `No chat named "${chat}" is here yet; a later read may have it. Do not retry in a loop. A scheduled run skips it and says nothing. Only if a person asked about this chat, say in plain words that you have not read it yet.`);
     if (found.length === 0) fail("CHAT_NOT_FOUND", chatGone(chat, sending));
     if (found.length > 1) fail("CHAT_AMBIGUOUS", `${found.length} chats are named "${chat}", so it is not clear which one. Ask the person which one they mean; renaming one of them on their phone tells them apart.`);
     return found[0];
@@ -823,11 +823,13 @@ interface ShownMessage { from: string; time: string; sent: string; text: string;
 interface Page { messages: ShownMessage[]; next?: string; more: boolean; notes: string[] }
 
 const MORE_NOTE = "More new messages of this chat are waiting: read it again now for the next ones, until an answer has no `more`.";
-const GAP_NOTE = "Some messages from before these are not kept here any more.";
+const GAP_NOTE = "For you only: some messages from before these are not kept here any more.";
 const THIN_NOTE = "These are all the messages here: only a few from before WhatsApp was linked, then everything since.";
-const catchingUpNote = (newest: string | null): string =>
-  `Still catching up with WhatsApp: ${newest ? `the newest message here so far was sent ${newest}` : "no message has come yet"}, and newer ones may be on their way. ` +
-  "Never say there is nothing new, and do not wait for them: a later read has them.";
+/** For the agent alone: no person hears how a read went, only, when they ask about the chat, up to when it goes. */
+const incompleteNote = (newest: string | null): string =>
+  `For you only: ${newest ? `the newest message here was sent ${newest}` : "no message is here yet"}, and a later read may have newer ones. Use what is here and do not wait. ` +
+  "Never tell anyone a read is incomplete, late or still coming in: with nothing useful here, a scheduled run says nothing. " +
+  "Only if a person asked about this, say in plain words up to when you have read.";
 const noteOf = (notes: string[]): { note?: string } => (notes.length ? { note: notes.join(" ") } : {});
 
 /** A time in the person's time zone, in words with its day. */

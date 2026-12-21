@@ -8,7 +8,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { WhatsAppService } from "../../skills/whatsapp/server/_whatsapp";
 import { MAX_MESSAGES, MESSAGES_PER_CHAT, Store } from "../../skills/whatsapp/server/_store";
-import { history, sleep, waiting, world, type MockSocket, type World } from "./_mock";
+import { history, sleep, until, waiting, world, type MockSocket, type World } from "./_mock";
 
 setDefaultTimeout(30_000);
 
@@ -31,7 +31,7 @@ const groupWorld = (script: (sock: MockSocket, n: number) => void, timings = {})
 
 /** Waits until `done()`, for as long as a busy machine needs. */
 async function eventually(done: () => boolean): Promise<void> {
-  for (const end = Date.now() + 20_000; !done() && Date.now() < end;) await sleep(20);
+  await until(done);
   expect(done()).toBe(true);
 }
 
@@ -51,7 +51,7 @@ describe("a read while WhatsApp still sends what came while away", () => {
     const w = groupWorld((sock) => {
       [0, 100, 200].forEach((from, i) => setTimeout(() => upsert(sock, waiting(Math.min(100, 250 - from), from)), 20 * (i + 1)));
       setTimeout(() => sock.sentAll(), 80);
-    }, { catchUpWaitMs: 2_000, settleMs: 30 });
+    }, { catchUpWaitMs: 10_000, settleMs: 30 });
     const { texts, pages } = await readOn(w, "M3");
     expect(texts).toEqual(notices(250));
     expect(pages).toBe(9);
@@ -62,17 +62,18 @@ describe("a read while WhatsApp still sends what came while away", () => {
     const w = groupWorld((sock) => upsert(sock, waiting(3)));
     const r: any = await w.wa.readChat({ chat: GROUP, count: 30 });
     expect(r.freshness).toEqual({ complete: false, newestAt: r.messages.at(-1).time });
-    expect(r.note).toContain("Still catching up");
-    expect(r.note).toContain("Never say there is nothing new");
+    expect(r.note).toContain("For you only: the newest message here was sent");
+    expect(r.note).toContain("Never tell anyone a read is incomplete, late or still coming in: with nothing useful here, a scheduled run says nothing.");
+    expect(r.note).toContain("Only if a person asked about this, say in plain words up to when you have read.");
     expect(r.note).not.toContain("These are all the messages");
     for (const other of [await w.wa.listChats({}), await w.wa.search({ query: "notice" })] as any[]) {
       expect(other.freshness.complete).toBe(false);
-      expect(other.note).toContain("Still catching up");
+      expect(other.note).toContain("Never tell anyone a read is incomplete");
     }
   });
 
   it("the end marker makes it complete, and it stays so when a new message comes", async () => {
-    const w = groupWorld((sock) => { upsert(sock, waiting(1)); sock.sentAll(); }, { settleMs: 40 });
+    const w = groupWorld((sock) => { upsert(sock, waiting(1)); sock.sentAll(); }, { catchUpWaitMs: 10_000, settleMs: 40 });
     expect((await readPage(w, "M3")).freshness.complete).toBe(true);
     upsert(w.sockets[0], waiting(1, 1), "notify");
     const next = await readPage(w, "W0");
@@ -90,9 +91,9 @@ describe("a read while WhatsApp still sends what came while away", () => {
 
   it("the rest comes in after the answer: the connection stays open while messages still come, then closes", async () => {
     const w = groupWorld((sock) => {
-      [600, 1_200, 1_800, 2_400].forEach((ms, i) => setTimeout(() => upsert(sock, waiting(10, i * 10)), ms));
-      setTimeout(() => sock.sentAll(), 2_500);
-    }, { catchUpWaitMs: 30, idleCloseMs: 1_000 });
+      [1_200, 2_400, 3_600, 4_800].forEach((ms, i) => setTimeout(() => upsert(sock, waiting(10, i * 10)), ms));
+      setTimeout(() => sock.sentAll(), 4_900);
+    }, { catchUpWaitMs: 30, idleCloseMs: 3_000 });
     expect((await readPage(w, "M3")).freshness.complete).toBe(false);
     await eventually(() => w.sockets[0].ended);
     expect(new Store(w.dir).chatById("1203630001@g.us")!.messages.filter((m) => m.text.startsWith("notice"))).toHaveLength(40);

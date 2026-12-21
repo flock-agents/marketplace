@@ -142,6 +142,18 @@ export function world(script: (sock: MockSocket, n: number, w: World) => void, o
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Waits until `done()`, for as long as a busy machine needs; what the test then expects says whether it came. */
+export async function until(done: () => boolean | Promise<boolean>): Promise<void> {
+  for (const end = Date.now() + 20_000; !(await done()) && Date.now() < end;) await sleep(10);
+}
+
+/** A link's waits, long enough that a busy machine never ends one before the test's script does. */
+export const LINK_IN_ITS_TIME: Partial<Timings> = { openWaitMs: 20_000, linkWindowMs: 20_000, firstQrWaitMs: 20_000 };
+
+/** The link is over, and its connections are closed. */
+export const linkDone = (w: World): Promise<void> =>
+  until(async () => ((await w.wa.linkStatus()) as any).link.phase !== "waiting" && w.sockets.every((s) => s.ended));
+
 /** The refusal code `p` rejects with, or null. */
 export async function codeOf(p: Promise<unknown>): Promise<string | null> {
   try { await p; return null; } catch (e: any) { return e?.code ?? String(e); }
