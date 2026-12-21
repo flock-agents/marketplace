@@ -165,6 +165,30 @@ describe("the grocery question given on two mornings and never marked", () => {
     const s = setupStatus(input({ ...OKD, firstPlan: PLAN, given }, undefined, later));
     expect([s.step, s.groceryDue]).toEqual([{ do: "grocery_apps" }, true]);
   });
+  /** Then the connect question went, and they said no to it (`okd`: they had OK'd the plan before that). */
+  const saidNo = async (okd: boolean) => {
+    const quiet = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: false, question: null };
+    const k = await boot({ model: fakeModel({ read: [{ ...quiet, answered: ["connect_app"] }, { ...quiet, plan_ok: !okd }] }), now: () => later });
+    k.planner.week.households.save({ household: emptyHousehold(), setup: { ...emptySetup(), ...(okd ? OKD : {}), firstPlan: { ...PLAN, sent: "2026-12-01", sentAt: SENT_AT }, doneAt: SENT_AT, toldAt: null,
+      given: { ...given, connect_app: { days: ["2026-12-04"] } } } }, "test");
+    k.planner.week.plans.save(WEEK(PLAN.from).map((date) => ({ date, meal: "Dinner", status: "cook" as const, dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })), "app");
+    expect((await k.op("question_asked", { id: "connect_app" })).ok).toBe(true);
+    const tell = (text: string, secs: number) => k.op("tell", { lines: [{ id: `${later.getTime() + secs * 1000}-a`, text, who: "Owner" }] });
+    return { k, no: await tell("no, don't connect anything", 60), next: await tell(okd ? "thanks" : "ok, the plan looks good", 120) };
+  };
+  for (const okd of [true, false]) it(`then a no to connecting, their OK ${okd ? "before" : "after"} it: the grocery question never comes again`, async () => {
+    const { k, no, next } = await saidNo(okd);
+    expect(k.planner.week.households.load().setup.settledAt).toBeTruthy();
+    for (const r of [no, next, await k.op("status")]) expect(r.focus).not.toContain('question_asked { id: "grocery_apps" }');
+    expect(groceryMorningDue({ ...k.planner.week.households.load().setup, given: {} }, { named: [], connected: [], connections: [] }, "2026-12-05")).toBe(false);
+  });
+  it("after that no, an app they name themselves is still offered to connect", async () => {
+    const { k } = await saidNo(true);
+    await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [] });
+    const r = await k.op("tell", { lines: [{ id: `${later.getTime() + 180_000}-a`, text: "help me order on zepto", who: "Owner" }] });
+    expect(r.focus.toLowerCase()).toContain("zepto");
+    expect(r.focus).toContain("connect it");
+  });
   it("answered from the focus, never given with a morning: said late, question_asked is ok and keeps nothing", async () => {
     const k = await boot({ now: () => later });
     k.planner.week.households.save({ household: emptyHousehold(), setup: { ...emptySetup(), ...OKD, firstPlan: PLAN, answered: ["apps", "connectLater"], grocery: { askedAt: OKD.feedbackAt }, doneAt: SENT_AT } }, "test");

@@ -51,11 +51,11 @@ export const givenOut = (setup: Pick<SetupState, "given">, id: string, today: st
   const days = setup.given?.[id]?.days ?? [];
   return days.length >= MAX_ASKS && !days.includes(today);
 };
-/** The planner's own grocery question may still go (it was never asked, answered or let go, setup not told, an answer to the plan
+/** The planner's own grocery question may still go (it was never asked, answered or let go, the connect question not asked, setup not told, an answer to the plan
  *  or the 9 am morning still ahead of it): the morning's connect question waits for it (reminderAsks.ts connectQuestionDue). */
 export function groceryToCome(setup: SetupState, today: string): boolean {
   const fp = setup.firstPlan;
-  if (!fp || setupTold(setup) || setup.grocery?.askedAt || givenOut(setup, GROCERY_QUESTION.id, today) || [...setup.answered, ...setup.skipped].includes("apps")) return false;
+  if (!fp || setupTold(setup) || setup.grocery?.askedAt || setup.grocery?.reofferedAt || givenOut(setup, GROCERY_QUESTION.id, today) || [...setup.answered, ...setup.skipped].includes("apps")) return false;
   return firstPlanUnanswered(setup, today) || !!setup.settledAt || !!fp.changed;
 }
 /** The grocery question goes once with the planner's 9 am morning message (owner, 18 Dec: "it was supposed to go on the 9 am
@@ -394,6 +394,8 @@ function groceryStep(i: StatusInput): { step: Step | null; handOut: string[]; gr
   if (!fp || setupTold(setup) || i.apps.named.length || i.apps.connected.length || connectionsIn(i).length) return null;
   if ([...setup.answered, ...setup.skipped].includes("apps")) return null;
   if (setup.grocery?.askedAt) return { step: { do: "grocery_apps" }, handOut: ["apps", "connectLater"] };
+  // The connect question was asked since (reminderAsks.ts): it asks for the same thing, so this one is over.
+  if (setup.grocery?.reofferedAt) return null;
   const today = todayStr(householdClock(i.now));
   const restLeft = !!i.planned && !!restOfWeek(fp.from, today, new Set(i.planned), i.stored.household.routine.meals);
   // Their OK, once the rest of the week is planned; or a change to the plan (feedback, no OK), with the reply to that change.

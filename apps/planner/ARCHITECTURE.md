@@ -277,7 +277,8 @@ so with `question_asked { id }` (refused for a question it was not given; ok and
 on the spouse's own line), marked or not. Until then only the mornings
 it was given are kept (`setup.given`) and it comes again, on `setup.ts MAX_ASKS` mornings at most; then it is let go
 (`givenOut`) and the next one comes, so an unmarked question never holds back the others or keeps waking the agent. The limit is on the
-mornings only: an OK to the first plan still brings the grocery question in the focus.
+mornings only: after an OK to the first plan the grocery question is in the focus of every tell until it is marked as asked or
+answered, or the connect question was asked (`grocery.reofferedAt`: it asks for the same thing, so their no ends both).
 **Writes during a read:** `cycle.ts message` loads the home again once the model has read the lines and puts only the read's changes on
 top; short writes (`question_asked`, `set_refill_reminders`, a status read's marks, a joiner's answer) never wait for it.
 `weekly-plan` (Sunday 11:00) fills any empty day of next week the same way and wakes the agent with next week as facts
