@@ -84,15 +84,13 @@ describe("set_shopping_apps keeps what was saved", () => {
   });
 });
 
-describe("messages name an unknown app as the family wrote it", () => {
-  it("the ordering line says Example Greens, not examplegreens", async () => {
+describe("an unknown app is named as the family wrote it", () => {
+  it("an order names Example Greens, not examplegreens", async () => {
     const k = await boot();
     await k.op("set_shopping_apps", { main: "Example Greens", fallback: null, connected: ["Example Greens"] });
     await k.op("set_cart_line", { item: "curd", qty: 2 });
     const r = await k.op("order_cart", { app: "Example Greens" });
-    const text = JSON.stringify(r);
-    expect(text).toContain("Example Greens");
-    expect(text).not.toContain("on examplegreens");
+    expect(r.app_name).toBe("Example Greens");
   });
 });
 

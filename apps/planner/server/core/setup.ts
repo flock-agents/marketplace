@@ -9,7 +9,7 @@ import { AFTER_PLAN, IN_SPECIAL, MEAL_QUESTIONS, QUESTIONS, ROUNDS, SPECIAL_ASK,
 import { ASSISTANT, type SetupState, type Stored } from "./householdStore";
 import type { OpenSetupQuestion } from "./read";
 import { appOf } from "../db/constants";
-import { adultsToConnect, appName, askedApp, connectNamedAsk, GROCERY_ASK, ownAsk, OWNER_ID, planningAdults, talkerOf, type Connection } from "./grocery";
+import { adultsToConnect, appName, askedApp, connectNamedAsk, GROCERY_QUESTION, ownAsk, OWNER_ID, planningAdults, talkerOf, type Connection } from "./grocery";
 import { mealMinutes, slotDays } from "./slots";
 import type { RoutineMeal } from "./types";
 
@@ -46,20 +46,25 @@ export function firstPlanOpen(setup: Pick<SetupState, "firstPlan" | "settledAt" 
  *  asked again, and an OK or a change is an ordinary plan change. */
 export const setupTold = (setup: Pick<SetupState, "doneAt" | "toldAt">): boolean =>
   !!setup.toldAt || (!!setup.doneAt && setup.toldAt === undefined);
-/** The planner's own grocery question may still go (it was never asked or answered, setup not told, an answer to the plan or
- *  the 9 am morning still ahead of it): the morning's connect line waits for it (reminderAsks.ts connectLineDue). */
+/** A question of the planner's own was given on MAX_ASKS mornings before `today` and never marked as asked: it is let go. */
+export const givenOut = (setup: Pick<SetupState, "given">, id: string, today: string): boolean => {
+  const days = setup.given?.[id]?.days ?? [];
+  return days.length >= MAX_ASKS && !days.includes(today);
+};
+/** The planner's own grocery question may still go (it was never asked, answered or let go, the connect question not asked, setup not told, an answer to the plan
+ *  or the 9 am morning still ahead of it): the morning's connect question waits for it (reminderAsks.ts connectQuestionDue). */
 export function groceryToCome(setup: SetupState, today: string): boolean {
   const fp = setup.firstPlan;
-  if (!fp || setupTold(setup) || setup.grocery?.askedAt || [...setup.answered, ...setup.skipped].includes("apps")) return false;
+  if (!fp || setupTold(setup) || setup.grocery?.askedAt || setup.grocery?.reofferedAt || givenOut(setup, GROCERY_QUESTION.id, today) || [...setup.answered, ...setup.skipped].includes("apps")) return false;
   return firstPlanUnanswered(setup, today) || !!setup.settledAt || !!fp.changed;
 }
 /** The grocery question goes once with the planner's 9 am morning message (owner, 18 Dec: "it was supposed to go on the 9 am
- *  reminder"), led by the week's page (grocery.ts groceryMorningAsk), when the first plan had no reply at all: on a morning
- *  after the day it went (`today`, the message's run day), its week not over, no app named or connected, never asked or
- *  answered. reminder.ts keeps it as asked and hands it out, so a reply that answers it closes it (cycle.ts closeHandedOut). */
+ *  reminder"), beside the week's page (grocery.ts GROCERY_QUESTION), while it may still go (groceryToCome): the first plan had no
+ *  reply at all, or they answered it and went quiet before it was asked. On a morning after the day the plan went (`today`, the
+ *  message's run day), no app named or connected. question_asked keeps it as asked and hands it out, so a reply that answers it closes it (cycle.ts closeHandedOut). */
 export function groceryMorningDue(setup: SetupState, apps: { named: string[]; connected: string[]; connections: Connection[] }, today: string): boolean {
   const fp = setup.firstPlan;
-  if (!fp || !groceryToCome(setup, today) || !firstPlanUnanswered(setup, today)) return false;
+  if (!fp || !groceryToCome(setup, today)) return false;
   if (apps.named.length || apps.connected.length || apps.connections.length) return false;
   const sentDay = fp.sent ?? (fp.sentAt ? todayStr(householdClock(new Date(fp.sentAt))) : fp.from);
   return today > sentDay;
@@ -98,7 +103,7 @@ export const askingIds = (s: Pick<SetupStatus, "step" | "handOut">): string[] =>
 export const restartSetup = (setup: SetupState, now: string): SetupState => ({ ...setup, review: now, firstPlan: null, feedbackAt: null, settledAt: null,
   offer: null, paused: false, doneAt: null, toldAt: null, skipped: setup.skipped.filter((id) => id in MEAL_QUESTIONS),
   // Every question is asked again from a clean count (MAX_ASKS), in the order of today.
-  asks: {},
+  asks: {}, given: {},
   // The grocery question may go again after the new first plan if it was never answered; who connected and who said for
   // themselves stay.
   ...(setup.grocery ? { grocery: { ...setup.grocery, askedAt: null, nudgedAt: null } } : {}) });
@@ -116,9 +121,8 @@ export type Step =
   | { do: "after_plan" }
   | { do: "grocery_apps" }
   | { do: "connect_apps"; apps: string[]; names?: Record<string, string> }
-  /** A planning adult with no account of their own, asked once in code's words: the spouse the planner reaches, by the
-   *  planner's own routine message in its chat (grocery.ts spouseAskDue); anyone else by the Butler, in the tell whose focus
-   *  asks it. `app`: the app it is about. */
+  /** A planning adult with no account of their own, asked once: the spouse the planner reaches, through the morning wake's
+   *  open question (grocery.ts spouseAskDue); anyone else in the tell whose focus asks it, in code's words. `app`: the app it is about. */
   | { do: "connect_own"; person: string; name: string; ask: string; app: string;
       /** The ask went out (the planner's routine message, or a tell whose focus asked it): never asked again. */
       asked?: true;
@@ -132,9 +136,9 @@ export type Stage = "asking" | "first_task" | "feedback" | "done";
 export type ShareWith = { name: string; relation: string };
 /** `usable`: the setup has moved past the first plan's feedback (accepted, or feedback given and moved on). `shareWith`: from then on, the adults the owner would plan with (spouse first). */
 export type SetupStatus = { stage: Stage; known: string[]; gaps: Gap[]; step: Step; next?: string; handOut: string[]; usable: boolean; shareWith?: ShareWith[];
-  /** The planner's own grocery question is due and was never sent (groceryStep): its words, word for word (grocery.ts
-   *  GROCERY_ASK). A tell's answer carries it; a status read has the Butler send it. */
-  groceryAsk?: string;
+  /** The planner's own grocery question is due and was never asked (groceryStep): the focus has it (setupFocus.ts GROCERY_DUE)
+   *  until the agent says it asked it. */
+  groceryDue?: true;
   /** `next` tells them how it goes from here (HOW_IT_WORKS_NEXT / _NO_SHOP), once: routes.ts statusNow keeps it as told (toldAt). */
   tellsHow?: true };
 
@@ -371,7 +375,7 @@ const limitSaved = (tree: Stored["household"]["tree"]): boolean => tree.some((n)
  *  is sent): the stage is "done" (the status's `done: true`, kept as setup.doneAt by routes.ts statusNow), nothing is asked as
  *  setup and the focus never says setup is unfinished. What still follows, as in any finished home: an OK or a change to the
  *  first plan (cycle.ts firstPlanOpen: the rest of the week, the changed plan), the planner's grocery question (groceryStep: with
- *  the reply to their OK or a change; with no reply at all, on the 9 am message: groceryMorningDue) and the home's connect offer.
+ *  the reply to their OK or a change; else on the 9 am message: groceryMorningDue) and the home's connect offer.
  *  How it goes from here is told once (tellsHow, kept as toldAt), at an answer in their own turn: to the grocery question or the
  *  connect offer ("apps" / "connectLater" closed after it went), or to the plan with nothing left to send (no grocery question
  *  due or waiting, no connect offer). */
@@ -386,7 +390,7 @@ function afterFirstPlan(i: StatusInput, base: { known: string[]; handOut: string
   const connect = planAnswered && !grocery ? connectOwn(i) : null;
   const answeredNow = (offered && (shut.has("apps") || shut.has("connectLater"))) || (planAnswered && !grocery && !connect);
   if (answeredNow) return { ...done, step: { do: "done" }, next: doneNext(i), tellsHow: true };
-  if (grocery && grocery.step) return { ...done, step: grocery.step, handOut: grocery.handOut, ...(grocery.groceryAsk ? { groceryAsk: grocery.groceryAsk } : {}) };
+  if (grocery && grocery.step) return { ...done, step: grocery.step, handOut: grocery.handOut, ...(grocery.groceryDue ? { groceryDue: true as const } : {}) };
   if (connect) return { ...done, ...connect };
   return { ...done, step: { do: "after_plan" } };
 }
@@ -394,22 +398,25 @@ function afterFirstPlan(i: StatusInput, base: { known: string[]; handOut: string
 /** The planner's own grocery question after the first plan (owner, 17 Dec; it replaces the connect offer once more of 9 Dec), when
  *  no app is named or connected and it was never answered: due with the reply to their OK (settledAt), once the rest of the week
  *  is planned, or with the reply to a change they asked for to it (firstPlan.changed: the changed plan is shown first), whatever they said
- *  before. With no reply at all it goes with the 9 am message instead (groceryMorningDue, reminder.ts), never from here. Once
- *  asked it is handed out, so a reply that answers it closes it (and the home's connect offer with it: naming the apps was the yes); until
+ *  before. Not asked by then, or with no reply at all, it goes with the 9 am message (groceryMorningDue, questions.ts) until it was asked, on MAX_ASKS
+ *  mornings at most (givenOut: a limit on the mornings only, their OK still brings it). Once
+ *  asked (question_asked) it is handed out, so a reply that answers it closes it (and the home's connect offer with it: naming the apps was the yes); until
  *  then it waits, never asked again and never holding anything else. Null when none of this, and once they were told how it
  *  goes from here (setupTold). */
 /** `step` null: not due yet but still to come (the plan not answered: the 9 am message asks it; or OK'd with the rest of the
  *  week still to plan): nothing is asked now. */
-function groceryStep(i: StatusInput): { step: Step | null; handOut: string[]; groceryAsk?: string } | null {
+function groceryStep(i: StatusInput): { step: Step | null; handOut: string[]; groceryDue?: true } | null {
   const { setup } = i.stored;
   const fp = setup.firstPlan;
   if (!fp || setupTold(setup) || i.apps.named.length || i.apps.connected.length || connectionsIn(i).length) return null;
   if ([...setup.answered, ...setup.skipped].includes("apps")) return null;
   if (setup.grocery?.askedAt) return { step: { do: "grocery_apps" }, handOut: ["apps", "connectLater"] };
+  // The connect question was asked since (reminderAsks.ts): it asks for the same thing, so this one is over.
+  if (setup.grocery?.reofferedAt) return null;
   const today = todayStr(householdClock(i.now));
   const restLeft = !!i.planned && !!restOfWeek(fp.from, today, new Set(i.planned), i.stored.household.routine.meals);
   // Their OK, once the rest of the week is planned; or a change to the plan (feedback, no OK), with the reply to that change.
-  if ((setup.settledAt && !restLeft) || fp.changed) return { step: { do: "grocery_apps" }, handOut: [], groceryAsk: GROCERY_ASK };
+  if ((setup.settledAt && !restLeft) || fp.changed) return { step: { do: "grocery_apps" }, handOut: [], groceryDue: true };
   if (firstPlanUnanswered(setup, today) || setup.settledAt) return { step: null, handOut: [] };
   return null;
 }

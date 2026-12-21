@@ -158,7 +158,7 @@ describe("the routines on the real cycle", () => {
     expect(k.dates()).toEqual(days("2026-12-04", 14));
     expect(wakes.map((w) => w.data.which)).toEqual(["morning"]);
     const r = await k.op("get_reminder", { which: "morning", date: TOMORROW });
-    expect(r.messages[0]).toContain(`Dinner: Phulka, Dinner sabzi of ${TOMORROW}`);
+    expect(r.facts.meals.find((m: any) => m.meal === "Dinner").dishes).toContain(`Phulka, Dinner sabzi of ${TOMORROW}`);
   });
 
   it("Sunday sends next week as saved, with no new plan when every day of it has meals", async () => {
@@ -171,10 +171,12 @@ describe("the routines on the real cycle", () => {
     expect(model.calls).toEqual([]);
     expect(wakes).toHaveLength(1);
     expect(wakes[0].data.week_start).toBe("2026-12-14");
-    const message: string = wakes[0].data.message;
-    expect(message.startsWith("Next week is planned: [Week page](/a/t/?flock_scope=app#/week?week=2026-12-14)")).toBe(true);
-    expect(message).toContain("Want to change anything?");
-    expect(message).not.toContain("Old dish");
+    const { facts } = wakes[0].data;
+    expect(facts.week_link).toBe("/a/t/?flock_scope=app#/week?week=2026-12-14");
+    // Every meal of the week, each with every dish it has on the plan.
+    const planned = k.planner.week.plans.list("2026-12-14", "2026-12-20");
+    expect(facts.meals.map((m: any) => `${m.date} ${m.meal}`).sort()).toEqual(planned.map((m) => `${m.date} ${m.meal}`).sort());
+    for (const m of planned) for (const dish of m.dishes) expect(facts.meals.find((x: any) => x.date === m.date && x.meal === m.meal).dishes).toContain(dish);
   });
 
   it("Sunday fills an empty day of next week first, then sends the week with it", async () => {
@@ -205,7 +207,7 @@ describe("the routines on the real cycle", () => {
     k.planner.week.households.save({ ...st, setup: { ...st.setup, settledAt: "2026-12-13T06:00:00Z" } }, "test");
     await weeklyPlan(ctx(k, wakes) as never, SUN_11AM);
     expect(wakes).toHaveLength(1);
-    expect(wakes[0].data.message).toStartWith("Next week is planned:");
+    expect(wakes[0].data.facts.meals.length).toBeGreaterThan(0);
   });
 
   it("the run on a first plan nobody answered: the rest of the week is planned first, so the morning message has tomorrow's meals", async () => {
@@ -217,6 +219,6 @@ describe("the routines on the real cycle", () => {
     await reminder(ctx(k, wakes) as never, "morning", FRI_3PM);
     expect(k.dates()).toEqual(days("2026-12-09", 9));
     const r = await k.op("get_reminder", { which: "morning", date: TOMORROW });
-    expect(r.messages[0]).toContain(`Dinner: Phulka, Dinner sabzi of ${TOMORROW}`);
+    expect(r.facts.meals.find((m: any) => m.meal === "Dinner").dishes).toContain(`Phulka, Dinner sabzi of ${TOMORROW}`);
   });
 });

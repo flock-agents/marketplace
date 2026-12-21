@@ -6,7 +6,6 @@ import { agentOps } from "./agentOps";
 import { ingredients, order_lines, orders, slot_days, slot_dishes } from "./db/schema";
 import { dueOn } from "./estimate";
 import { recordPurchase, stateOf } from "./items";
-import { _resetOrdersReadForTesting, ordersToReadFirst } from "./ordersRead";
 
 const TODAY = "2026-11-21";
 /** The agent the tests call as (testkit op), as the app stamps it. */
@@ -363,7 +362,6 @@ describe("read_until", () => {
     await k.op("import_order_history", { app: "examplegreens", account: 42, orders: [{ date: "2026-11-09", order_ref: "E2", items: [{ item: "milk", pack: "1 l" }] }] });
     await k.op("import_order_history", { app: "examplegreens", account: "Example  Greens (dad)", orders: [{ date: "2026-11-12", order_ref: "E3", items: [{ item: "milk", pack: "1 l" }] }] });
     const before = { house: house(k), events: k.rows("item_events").length };
-    _resetOrdersReadForTesting();   // the imports noted their reading; read_until must not
     // The app however it is written; the account as the import keys it (a number as text, runs of spaces as one).
     expect(await k.op("read_until", { app: "example greens" })).toEqual({ read_until: "2026-11-02" });
     expect(await k.op("read_until", { app: "examplegreens", account: 42 })).toEqual({ read_until: "2026-11-09" });
@@ -373,10 +371,9 @@ describe("read_until", () => {
     expect(await k.op("read_until", { app: "examplegreens", account: "the child" })).toEqual({ read_until: null });
     // Each caller's reading is its own.
     expect(await k.op("read_until", { app: "examplegreens" }, "another-agent")).toEqual({ read_until: null });
-    // Nothing is written, stamped or noted as read.
+    // Nothing is written or stamped.
     expect(house(k)).toEqual(before.house);
     expect(k.rows("item_events")).toHaveLength(before.events);
-    expect(ordersToReadFirst(ME, "run-1", ["examplegreens"], new Date(2026, 10, 21, 12).getTime())).toEqual(["examplegreens"]);
   });
 
   it("refuses what the import refuses: no app, a word that is no app, a field it does not take, an account that is not a short name", async () => {

@@ -2,7 +2,7 @@
 // act_now? }. `focus` is the whole instruction for this turn in plain text, written here: Flock adds it as it is and never
 // reads inside it. Built from the planner's own checklist (setupStatus.ts); pure, no model.
 import type { Gap, OpenAsk, SetupStatus, Step } from "./core/setup";
-import { appName } from "./core/grocery";
+import { appName, GROCERY_QUESTION } from "./core/grocery";
 import { JOINER_APPS_ASK, type JoinerStep } from "./core/joinerSetup";
 
 export type SetupFocus = { done: boolean; focus: string; act_now?: true; usable?: boolean; share_with?: { name: string; relation: string }[] };
@@ -71,18 +71,17 @@ export function connectRules(interview = false, offered = false): string {
  *  never asked: it is the first they named, and becomes the one they order from most once their orders are read). */
 export const GROCERY_ANSWER = "When they answer, first save the apps they name with set_shopping_apps { main: the first app they named, fallback: the second or null, connected: [] }, then pass the reply to planner_tell. Naming them is their yes: sign each in now, one at a time, as below. A no, or no app, goes to planner_tell, and nothing more is said about groceries.";
 
-/** The grocery question is the Meal Planner's own message (owner, 8 Dec: left to the Butler, it was never asked), in its words:
- *  the Butler never asks it too, so the family gets one question, not two. Until a tell shows it went, every status read says to
- *  send it, word for word (a read never keeps it as asked: final review C1), and the keeper has the Butler act on it now
- *  (act_now). Once sent, it reaches planner_tell with the turn's lines and is kept as asked. */
-export const grocerySend = (text: string): string => `Send this now, word for word, as its own message: "${text}" Nothing else in the message. Then pass it to planner_tell { lines, butler: your name } as your own line (who: your name), so it is kept as asked. ${GROCERY_ANSWER}`;
+/** The grocery question, due once they answered the first plan (setup.ts groceryStep): the agent decides whether to ask it now and
+ *  words it. It stays in the focus until question_asked, so its words never matter. */
+export const GROCERY_DUE = `The first plan is settled and setup is complete. One thing the Meal Planner would like to know: ${GROCERY_QUESTION.find_out}. Why: ${GROCERY_QUESTION.why}. `
+  + "It fits after what they said is answered, once; whether to ask it now is yours to decide. When you ask it, use your own words and call question_asked { id: \"grocery_apps\" } in that same turn; then it is never asked again. " + GROCERY_ANSWER;
 
-/** After a confirmed send: it was asked, and is never asked again or reminded of (final review I1; owner, 17 Dec: with no
+/** After question_asked: it was asked, for certain, and is never asked again or reminded of (final review I1; owner, 17 Dec: with no
  *  reply, nothing more is said about groceries until they write). */
-export const GROCERY_ASKED = "The Meal Planner has already asked them whether to help order groceries and which apps they order on: never ask it again, never remind them of it, and send nothing about groceries until they write. " + GROCERY_ANSWER;
+export const GROCERY_ASKED = "They were already asked whether they want help ordering groceries, and which apps they order on: never ask it again, never remind them of it, and send nothing about groceries until they write. " + GROCERY_ANSWER;
 
-/** Each planning adult connects their own account (owner, 8 Dec), asked once in code's words: the spouse by the planner's own
- *  routine message in its chat (owner, 9 Dec), anyone else by the Butler in the tell whose focus asks it. */
+/** Each planning adult connects their own account (owner, 8 Dec), asked once: the spouse through the morning wake's open
+ *  question (grocery.ts spouseAskDue), anyone else in the tell whose focus asks it, in code's words. */
 const CONNECT_YES = "On a yes, connect it at once, here in this chat with them, in this same turn, without asking again; then call set_shopping_apps with signed_in { app, person: their name, relation } beside the apps as before. Once connected, never read or import its orders here: the Meal Planner reads them itself in a background step. Say one line (\"<App> is connected; I'm reading your past orders in the background\") and go on.";
 /** A yes: the Butler signs them in itself, in the person's own turn, with Flock's phone sign-in for the app's catalog
  *  connector (POST /api/internal/agent-browser/mcp-sign-in, any agent for itself; live 10 Dec: connector-handoffs refused
@@ -192,7 +191,7 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
     case "review": return [reviewPart(step.known), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
     case "first_plan": return FIRST_PLAN;
     case "after_plan": return AFTER_PLAN_FOCUS;
-    case "grocery_apps": return [s.groceryAsk ? grocerySend(s.groceryAsk) : GROCERY_ASKED, connectRules(s.stage === "asking", true), HOW_TO_ASK].join("\n\n");
+    case "grocery_apps": return [s.groceryDue ? GROCERY_DUE : GROCERY_ASKED, connectRules(s.stage === "asking", true), HOW_TO_ASK].join("\n\n");
     case "connect_apps": return [`They order groceries on ${andList(step.apps.map((a) => step.names?.[a] ?? a))}, not connected yet.`, connectRules(s.stage === "asking"), HOW_TO_ASK].join("\n\n");
     case "connect_own": return connectOwnPart(step, s.stage === "asking");
     case "offered": return OFFERED;
@@ -207,9 +206,8 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
 export function setupFocus(s: SetupStatus): SetupFocus {
   const done = s.stage === "done";
   const focus = ["Meal Planner setup.", OPS_ROUTE, knownPart(s.known), stepPart(s.step, s)].join("\n\n");
-  // act_now: the keeper wakes the Butler once to do it now, without waiting for the family: the first plan, and the planner's
-  // own grocery question, until a tell shows it went (final review C1).
-  return { done, focus, ...(s.step?.do === "first_plan" || s.groceryAsk ? { act_now: true as const } : {}), usable: s.usable, ...(s.shareWith ? { share_with: s.shareWith } : {}) };
+  // act_now: the keeper wakes the Butler once to do it now, without waiting for the family: the first plan.
+  return { done, focus, ...(s.step?.do === "first_plan" ? { act_now: true as const } : {}), usable: s.usable, ...(s.shareWith ? { share_with: s.shareWith } : {}) };
 }
 
 /** A joiner's own setup (core/joinerSetup.ts): one question, their grocery apps, asked of them by name in the group; the

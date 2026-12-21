@@ -18,6 +18,7 @@ import { mountDishBookRoutes } from "./dishBook";
 import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes, mountReminderTimeRoute } from "./reminder";
+import { mountQuestionRoutes } from "./questions";
 import { weekLink } from "./messages";
 import { counted, countedDecide, NO_MODEL, type Decide, type ModelCall } from "./model";
 import type { ScorerKind } from "./core/tiers";
@@ -80,9 +81,11 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const dbFile = opts.dbFile && opts.dbFile !== ":memory:" ? relative(dataDir, opts.dbFile) : ":memory:";
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: opts.token ?? null, agent: null } },
     { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
-  const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, ...(opts.decide ? { decide: countedDecide(opts.decide) } : {}), scorer: opts.scorer ?? "llm", basePath: opts.basePath ?? "/a/t", household: opts.household ?? (async () => null), now,
+  const household = opts.household ?? (async () => null);
+  const attached = () => (opts.agent === null ? null : `agent:${opts.agent ?? "meal-agent"}`);
+  const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, ...(opts.decide ? { decide: countedDecide(opts.decide) } : {}), scorer: opts.scorer ?? "llm", basePath: opts.basePath ?? "/a/t", household, now,
     learn: (key, value) => { kit.settings.learn(key, value); }, log: opts.log ?? (() => {}),
-    attached: () => (opts.agent === null ? null : `agent:${opts.agent ?? "meal-agent"}`) });
+    attached });
   mountFamilyRoutes(hono, kit.db, kit.emitChange, { households: planner.week.households, appToken: opts.token ?? null });
   mountMealRoutes(hono, kit.db, planner.week);
   mountProductRoutes(hono, kit.db, kit.emitChange);
@@ -140,7 +143,8 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   mountRefillRoutes(hono, planner.week.households);
   const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, holdBusy: opts.holdBusy,
     readDone: afterRead({ db: kit.db, households: planner.week.households, learn: (key, value) => { kit.settings.learn(key, value); } }) });
-  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads, link: (w) => weekLink(deps.basePath, w) });
+  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads, link: (w) => weekLink(deps.basePath, w), household, attached });
+  mountQuestionRoutes(hono, kit.db, kit.emitChange, { households: planner.week.households, now });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
   return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs, orderClock, clockStore };
 }

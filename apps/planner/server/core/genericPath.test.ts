@@ -7,7 +7,7 @@ import { boot } from "../testkit";
 import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { FIRST_PLAN_CLOSE } from "./keep";
-import { GROCERY_ASK } from "./grocery";
+import { GROCERY_DUE } from "../setupFocus";
 import { PLAN_FITS, lockedSoon } from "./cycle";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
@@ -71,14 +71,15 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     expect(dinner(k, "2026-12-04")).toEqual(["Airfryer veg pasta"]);
     expect(dinner(k, "2026-12-03")).toEqual(["Roti", "Aloo gobi"]);
     expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
-    // After the first plan (owner 19 Dec): the changed dinner and the first plan's close as facts, no link; then the grocery
-    // question, once, alone in `message` (5.6.1-beta.6, beta.8).
+    // After the first plan (owner 19 Dec): the changed dinner and the first plan's close as facts, no link; the grocery
+    // question in the focus.
     expect(r.facts.changed).toEqual([{ date: "2026-12-04", day: "Friday", meal: "Dinner", dishes: "Airfryer veg pasta" }]);
     expect(r.facts.notes).toEqual([FIRST_PLAN_CLOSE]);
     expect(r.facts.week_link).toBeUndefined();
     expect(JSON.stringify(r.facts)).not.toMatch(/Saved/);
-    expect(r.post_message).toBe(true);
-    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.post_message).toBeUndefined();
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
     expect(r.then ?? null).toBeNull();
     expect(r.messages).toBeUndefined();
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
@@ -104,7 +105,8 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: quote, who: "Yogesh" }] });
     expect(String(r.message)).not.toMatch(/Saved/);
-    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
     expect(r.facts.notes).toEqual([FIRST_PLAN_CLOSE]);
     expect(r.kept).toEqual({ facts: ["fancy dinner now and then"], plan: "already fits" });
   });
@@ -114,10 +116,11 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "score"]);
-    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
     expect(r.facts.notes).toEqual([FIRST_PLAN_CLOSE]);
     expect(r.kept).toEqual({ facts: ["dinner: a little fancy like pasta, burger, rolls, made in the airfryer"], plan: "already fits" });
-    expect(r.post_message).toBe(true);
+    expect(r.post_message).toBeUndefined();
     expect(dinner(k, "2026-12-04")).toEqual(["Roti", "Matar masala"]);
   });
 

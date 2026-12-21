@@ -4,7 +4,7 @@ import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
 import { changedNeedIds, restPlanned } from "./cycle";
 import type { Household, PlannedMeal } from "./types";
-import { GROCERY_ASK } from "./grocery";
+import { GROCERY_DUE } from "../setupFocus";
 import { FIRST_PLAN_CLOSE } from "./keep";
 
 const NOW = () => new Date("2026-12-02T10:00:00");
@@ -40,7 +40,7 @@ async function settled(model: ReturnType<typeof fakeModel>, planned: string[]) {
 const SAID_ONLY = { tree: { upsert: [{ id: "household", kind: "household", name: "Household", parent: null, said: [{ quote: "The meal plan is good. Can I share this with my wife", by: "Manish" }] }] } };
 
 // After the first plan (owner 19 Dec) nothing here is a message: each step's result is a fact for the Butler's own words,
-// gathered in one answer; only the grocery question is posted, alone and as written.
+// gathered in one answer; the grocery question is in the focus.
 describe("approval, more days, one answer", () => {
   it("approval with a question settles and plans the rest of the week", async () => {
     const rest = week(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
@@ -52,8 +52,9 @@ describe("approval, more days, one answer", () => {
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-10")).toHaveLength(4);
     expect(r.facts.notes).toContain(restPlanned("2026-12-07", "2026-12-10"));
     expect(JSON.stringify(r.facts)).not.toContain("Here is the rest of the week.");
-    // The grocery question follows their OK (owner, 17 Dec), alone in `message`.
-    expect(r.message).toBe(GROCERY_ASK);
+    // The grocery question follows their OK (owner, 17 Dec), in the focus.
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
   });
 
   it("a settled household with an open setup day plans it on a later 'thanks'", async () => {
@@ -82,7 +83,8 @@ describe("approval, more days, one answer", () => {
     expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain("family wants: something lighter");
     // The swap is a change: the first plan's close goes with it, then the grocery question (5.6.1-beta.6).
     expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
-    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
   });
 
   it("plan_range fills gaps only; the days asked go as facts with the Week page link", async () => {

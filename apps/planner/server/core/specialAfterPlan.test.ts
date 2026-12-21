@@ -39,7 +39,7 @@ async function home(setup: object, reads: unknown[] = [read()], o: { ids?: strin
   const setupOf = () => households.load().setup;
   return { ...k, model, setupOf, on: (date: string) => { clock = new Date(`${date}T09:00:00`).getTime(); },
     tell: (b: string | null, a: string) => k.op("tell", { lines: [...(b ? [line("Butler", b)] : []), line("Asha", a)] }),
-    morning: (date: string): Promise<{ messages: string[] }> => k.op("get_reminder", { which: "morning", date }),
+    morning: (date: string): Promise<{ facts: object }> => k.op("get_reminder", { which: "morning", date }),
     late: () => setupOf().asks?.special?.late ?? 0,
     closed: () => [...setupOf().answered, ...setupOf().skipped].includes("special") };
 }
@@ -120,7 +120,7 @@ describe("handed out only where it belongs", () => {
   it("the morning message never carries it; on the day it asked its own question the chat does not either", async () => {
     const k = await home(planned, [read({ answers_ask: false })]);
     k.kit.sqlite.run("UPDATE house SET time_asked_at = NULL");
-    expect((await k.morning("2026-12-23")).messages.join("\n")).not.toContain(ASK);
+    expect(JSON.stringify((await k.morning("2026-12-23")).facts)).not.toContain(ASK);
     expect((await k.tell(null, "we had dal today")).focus).not.toContain(ASK);
     expect(k.late()).toBe(0);
     k.on("2026-12-23");

@@ -31,6 +31,8 @@ export const ROUTES: Record<string, Route> = {
   get_reminder: (p) => typeof p.which === "string"
     ? { method: "POST", path: `/api/reminders/${encodeURIComponent(p.which)}`, body: p.date === undefined ? {} : { date: p.date } }
     : { error: "which is required: morning or prep", code: "APP_REFUSED", status: 400 },
+  // The agent asked the open question a daily message gave it (questions.ts).
+  question_asked: (p) => ({ method: "POST", path: "/api/questions/asked", body: p }),
   set_reminder_time: (p) => ({ method: "POST", path: "/api/reminder-time", body: p }),
   get_cart: (p) => ({ method: "GET", path: p.app == null ? "/api/carts" : `/api/carts?app=${encodeURIComponent(String(p.app))}` }),
   set_cart_line: (p) => ({ method: "POST", path: "/api/carts/line", body: p }),
@@ -74,6 +76,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   merge_items: { fields: ["items", "into"], need: ["items"] },
   set_subscription: { fields: ["item", "source", "active"], need: ["item", "active"] },
   get_reminder: { fields: ["which", "date"], need: ["which"] },
+  question_asked: { fields: ["id"], need: ["id"] },
   set_reminder_time: { fields: ["time", "which"], need: ["time"] },
   set_refill_reminders: { fields: ["on"], need: ["on"] },
   get_cart: { fields: ["app"] },

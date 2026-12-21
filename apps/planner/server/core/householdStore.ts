@@ -45,6 +45,9 @@ export type SetupState = {
    *  statusNow sets it; cycle.ts countAsks counts a reply after it and clears it), `late` how often it was handed to the agent after a
    *  plan was made ("anything special?" only: setup.ts lateSpecial). */
   asks?: Asks;
+  /** The planner's own questions given with a morning message (questions.ts), by id: the mornings each was given (setup.ts MAX_ASKS
+   *  at most). Given is not asked. */
+  given?: Record<string, { days: string[] }>;
   /** The setup's first plan: its days, `sentAt`, when it went (ISO; cycle.ts markFirst), and `sent`, the household day it
    *  went (the 9 am grocery question goes on a later morning: setup.ts groceryMorningDue); `changed`, when a change they asked for was first applied to it (cycle.ts: the
    *  grocery question goes with that reply). */

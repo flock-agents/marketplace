@@ -33,9 +33,8 @@ planner's tables directly.
 2. Its answer carries the setup's `focus`: follow it. `act_now: true`: do it now, without waiting for a message. `done:
    true`: setup is finished; never say so before. Its `message`, when there is one, is sent first, word for word, as its own
    message. Whenever `planner_tell` answers with a `message`, send it in
-   that turn, word for word, even when the turn is about something else. Once the first plan is made its only `message` is the
-   Meal Planner's own grocery question; everything else comes as `facts`, which you answer in your own words as its
-   `facts_say` says.
+   that turn, word for word, even when the turn is about something else. Once the first plan is made it has no `message`: everything comes as
+   `facts`, which you answer in your own words as its `facts_say` says.
    The focus's "Ask next" is the question your reply asks, in your words, even when more messages came in before you replied
    (two voice notes in a row): pass them all to `planner_tell` and ask what its latest focus says. Never drop it, never swap it
    for a later topic.
@@ -72,24 +71,23 @@ they say about it goes to `planner_tell` (in one message or several): it changes
 that now goes against what they asked. On their OK the same `planner_tell` plans the rest of the week: one call per message
 from them. From the first plan on everything is yours to say (owner, 19 Dec): tell answers `facts`, not a plan to send. A
 change: say it is done in your own words, short is fine (one line for a small change), dish names and days as given. Their
-OK: say the rest of the week is planned and send the Week page link from `week_link`; never list the days one by one. Its
-`message`, when there is one, is only the Meal Planner's own grocery question: send it exactly as written, as its own message.
+OK: say the rest of the week is planned and send the Week page link from `week_link`; never list the days one by one.
 Then go on to what the focus says. Never call `planner_plan` for the rest of the week.
 The 3-day plan completes the setup: after it no setup question is asked and nothing is waiting. Anything they say that is not
 about the plan or food is ordinary chat. Never tell them setup is unfinished, and never remind them about the plan.
 
 ### The grocery apps, after the first plan
 
-Never before the first plan. The Meal Planner asks its own grocery question once ("Want me to help you order groceries for
-this plan? ... Which apps do you order on?"): with the reply to their OK to the first plan, or, when the plan had no reply 16
-hours after it went, in a message the focus gives you to send word for word. Never ask it yourself, never remind them of it,
+Never before the first plan. Whether they want help with groceries, and which apps they order on, is one question, asked once in your
+own words: when the focus has it, after they answered the first plan, or, when the plan had no reply, as the open question
+(`grocery_apps`) in a morning's facts. Call `question_asked { id: "grocery_apps" }` in the turn you ask it. Never ask it at any other time, never remind them of it,
 and never ask which app is the main one (the first they name is). Their answer: save the apps with `set_shopping_apps` first,
 then pass it to `planner_tell`; naming the apps is their yes, so sign each in. Apps named any other time only save them;
 connecting them is then offered once, when the focus says; pass their answer to `planner_tell`. On a yes, connect it at once, here in this chat, in that same turn: no second yes. Then send `set_shopping_apps` again with
 `signed_in` (the app and who signed in). Its `connected` lists only the apps signed in to for this person in this chat, never
 apps the house already has. Each adult who plans the meals connects their own account: when the focus asks
-the person you are talking to about their own, ask only them, once, as worded. The spouse's ask is the Meal Planner's own
-message, sent in its chat: never ask it yourself. On their yes, start the sign-in yourself as the focus says (the connector
+the person you are talking to about their own, ask only them, once, as worded. The spouse's comes to you as the
+open question (`own_account`) in a morning's facts: only then ask them, by name, and call `question_asked { id }`. On their yes, start the sign-in yourself as the focus says (the connector
 hand-off; never through the Flock Assistant, except for an app that has no connector: that one is set up through the Flock Assistant, as the answer's `next` says): in a group Flock sends it to their chat with you, and the group hears only the
 one plain line the focus gives. Once one is connected, never read or import its
 orders here (an app with a profile skill too), during setup or after it: the Meal Planner reads them itself in a background step. Say one line ("Zepto is connected; I'm reading your past orders in the
@@ -111,8 +109,7 @@ focus says what). When it says to say nothing, say nothing about it.
 
 Whenever food comes up in any chat (a new diet, a dislike, a visit, a fast, a school tiffin rule, how a dish went), send
 it to `planner_tell` the same way. Ask its `confirm` first. Answer its `facts` in your own words as its `facts_say` says
-(what changed in a line; the whole plan only when they asked to see it), and send a `message` (the Meal Planner's own
-question) word for word.
+(what changed in a line; the whole plan only when they asked to see it).
 
 ### How to ask
 

@@ -270,11 +270,9 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
   Lines already read (by id or words) change nothing; one change at a time per household (an in-process lock). Answers
   `{ applied, saved, confirm, changed, message?, post_message?, done, focus, act_now?, not_read_yet?, say? }`.
   A `message` comes with `post_message: true`: Flock posts it in the chat itself as its own message and tells the Butler it
-  went (`message_sent`), so the focus's next question is a message of its own after it (owner, 7 Dec). The planner's own
-  grocery question goes the same way when it is due (only after the first plan since 5.6.1-beta.6: with the reply to their
-  OK); nothing goes as `then_send` any more.
-  **After the first plan** (5.6.1-beta.8, owner 19 Dec: "everything is dynamic") a `message` is only that grocery question,
-  alone and exact (`instructions`: `SEND_ASK`). Everything else is `facts` { changed?, meals?, rules?, notes?, failed?,
+  went (`message_sent`), so the focus's next question is a message of its own after it (owner, 7 Dec).
+  **After the first plan** (5.6.1-beta.8, owner 19 Dec: "everything is dynamic") there is no `message`: the grocery
+  question, when due, is in the `focus` for the Butler's own words (`question_asked` once it asked it). The rest is `facts` { changed?, meals?, rules?, notes?, failed?,
   sources?, week_link? } (meals as `{ date, day, meal, dishes }`) with `facts_say`, the one instruction: the Butler answers
   in its own words, short, the Week page link when the whole plan or the rest of the week is the subject. An OK to the first
   plan answers the note "The rest of the week is planned: <day> to <day>." and the `week_link`, no day list. With a plan

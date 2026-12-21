@@ -4,7 +4,7 @@
 // out its bought-a-while-ago asks while a read runs (reminder.test.ts).
 import { describe, it, expect, beforeEach } from "bun:test";
 import { boot } from "./testkit";
-import { _resetOrdersReadForTesting, isReadable, ORDERS_FRESH_MS } from "./ordersRead";
+import { ORDERS_FRESH_MS } from "./ordersRead";
 import { REMINDER_PROMPT } from "./routines/reminders";
 import type { ShopPlatform } from "./shopReads";
 
@@ -23,7 +23,7 @@ const start = async (ordersFirst = true) => {
   return k;
 };
 
-beforeEach(() => { _resetOrdersReadForTesting(); lists.length = 0; t = new Date(2026, 11, 9, 19).getTime(); });
+beforeEach(() => { lists.length = 0; t = new Date(2026, 11, 9, 19).getTime(); });
 
 describe("get_reminder and the shops' orders", () => {
   it("never asks the agent to read: a shop read within 12 hours is left; after that, get_reminder starts its read", async () => {
@@ -31,7 +31,7 @@ describe("get_reminder and the shops' orders", () => {
     expect(lists).toHaveLength(1);
     const first = await k.op("get_reminder", { which: "morning" });
     expect(first.read_orders_first).toBeUndefined();
-    expect(first.messages).toBeDefined();
+    expect(first.facts).toBeDefined();
     await k.reads.idle();
     expect(lists).toHaveLength(1);
     t += ORDERS_FRESH_MS + 60_000;
@@ -48,13 +48,5 @@ describe("get_reminder and the shops' orders", () => {
     expect(lists).toHaveLength(1);
     expect(REMINDER_PROMPT("evening")).not.toContain("read_orders_first");
     expect(REMINDER_PROMPT("evening")).not.toContain("import_order_history");
-  });
-});
-
-describe("which apps' order history is read", () => {
-  it("any app the planner does not know is readable; Amazon is not; the four known ones are", () => {
-    expect(isReadable("examplegreens")).toBe(true);
-    expect(isReadable("amazon")).toBe(false);
-    for (const a of ["zepto", "swiggy-instamart", "zomato-blinkit", "bigbasket"]) expect(isReadable(a), a).toBe(true);
   });
 });

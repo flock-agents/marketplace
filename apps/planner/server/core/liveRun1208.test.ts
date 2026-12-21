@@ -80,7 +80,7 @@ describe("'can we make it curd rice for Aarav for dinner' (Navi, Tuesday 15:00)"
     const model = live(CURD);
     const k = await family(model);
     const r = await tellAndUpdate(k, { lines: [{ text: CURD, who: "Navi", relation: "spouse" }] });
-    expect(r.facts.changed).toEqual([{ date: "2026-12-08", day: "Tuesday", meal: "Dinner", dishes: "Moong dal khichdi, Bhindi sabzi, Curd, Curd rice for Aarav" }]);
+    expect(r.facts.changed).toEqual([{ date: "2026-12-08", day: "Tuesday", meal: "Dinner", dishes: "Moong dal khichdi (not for Aarav), Bhindi sabzi (not for Aarav), Curd (not for Aarav), Curd rice for Aarav" }]);
     expect(r.facts.meals).toBeUndefined();
     expect(model.purposes()).not.toContain("reply");
   });

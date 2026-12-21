@@ -8,9 +8,9 @@ import { PLAN_SYSTEM } from "./core/plan";
 import { READ_SYSTEM } from "./core/read";
 import { REPLY_SYSTEM } from "./core/reply";
 import { SCORE_SYSTEM } from "./core/score";
-import { factsSay, SEND_ASK, SEND_PLAN } from "./core/routes";
+import { FACTS_SAY, SEND_PLAN } from "./core/routes";
 import { SEND_PLAN_RULE } from "./setupFocus";
-import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT } from "./routines/weekly-plan";
+import { FESTIVAL_PROMPT, NEWS_PROMPT, WEEK_PROMPT } from "./routines/weekly-plan";
 import { REMINDER_PROMPT } from "./routines/reminders";
 import { PREP_EARLIEST, PREP_LATEST } from "./reminderAsks";
 
@@ -42,7 +42,7 @@ describe("the routines start when the planner is ready", () => {
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.35.0");
-    expect(manifest.version).toBe("5.6.3-beta.2");
+    expect(manifest.version).toBe("5.6.3-beta.3");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -180,7 +180,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.6.3-beta.2");
+    expect(manifest.version).toBe("5.6.3-beta.3");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -327,7 +327,7 @@ describe("the agent's interface", () => {
     expect(g).toContain("**Each person's food needs:** the needs the family told the app are per person");
     expect(g).toContain("When someone asks for an item a stored need rules out for the people it is for, check gently, then do what they answer");
     expect(g).toContain("Never block it.");
-    expect(g).toContain('**A cart in a message** is a numbered list, one line per item, so the family can say "take off 3".');
+    expect(g).toContain('**A cart you list** is easier to answer numbered, one line per item: the family can say "take off 3".');
   });
 
   it("a line the app does not have today moves to the fallback app (guide and the sync-cart ask)", () => {
@@ -371,7 +371,7 @@ describe("the agent's interface", () => {
     expect(skill).toContain("Never drop it, never swap it for a later topic.");
     expect(skill).toContain("Your own lines are only messages you really sent");
     expect(skill).not.toContain("message_sent");
-    expect(operations.find((o) => o.name === "tell")!.description).toContain("A message (the first plan's answers before then, or the Meal Planner's own grocery question) is sent exactly as written, as its own message");
+    expect(operations.find((o) => o.name === "tell")!.description).toContain("A message (the first plan's answers, before then) is sent exactly as written, as its own message");
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
@@ -392,9 +392,18 @@ describe("the agent's interface", () => {
     expect(setupSkill).not.toMatch(/who else eats/i);
   });
 
+  it("a yes orders only when it is clear that it is for the cart: said once, over every open question, and with order_cart", () => {
+    const replies = guide.slice(guide.indexOf("## What the family replies"), guide.indexOf("## The cart and ordering"));
+    expect(replies).toStartWith("## What the family replies\n\n**When it is not clear what a yes is for, nothing is ordered until they say.**");
+    expect(replies).not.toMatch(/"order" or "yes"/);
+    expect(operations.find((o) => o.name === "order_cart")!.description).toContain("When it is not clear what a yes was for, do not call this: ask what they meant.");
+    // A question counts as asked only by its id, in the turn it was asked.
+    for (const text of [guide, operations.find((o) => o.name === "question_asked")!.description]) expect(text).toMatch(/(in that same turn|in the turn you ask it)/);
+  });
+
   it("no prompt says how or where a message is delivered: that is Flock's", () => {
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8");
-    const prompts = [guide, setupSkill, JSON.stringify(operations), SEND_PLAN, SEND_ASK, factsSay(true), SEND_PLAN_RULE];
+    const prompts = [guide, setupSkill, JSON.stringify(operations), SEND_PLAN, FACTS_SAY, SEND_PLAN_RULE];
     for (const text of prompts) expect(text).not.toMatch(/send_to|same in every chat|only `?---|Flock sends each part/i);
   });
 
@@ -412,9 +421,9 @@ describe("the agent's interface", () => {
   it("the guide covers what the agent is asked to do", () => {
     expect(guide.startsWith("# Meal Planner")).toBe(true);
     for (const n of Object.keys(ROUTES)) expect(guide, n).toContain(n);
-    for (const said of ["NEEDS_NAME", "get_reminder", "Order my", "sync_cart", "import_order_history", "record_order", "`messages`", "Never send a block", "ONE call",
-      "Remove any, or say order", "`order_cart { app }` FIRST"]) expect(guide, said).toContain(said);
-    for (const gone of ["answer_running_low", "STOCK_REPLIES", "taken_off", "fine for a week", "`group`"]) expect(guide, gone).not.toContain(gone);
+    for (const said of ["NEEDS_NAME", "get_reminder", "Order my", "sync_cart", "import_order_history", "record_order", "`facts_say`", "every dish in them", "ONE call",
+      "`order_cart { app }` FIRST"]) expect(guide, said).toContain(said);
+    for (const gone of ["answer_running_low", "STOCK_REPLIES", "taken_off", "fine for a week", "`group`", "`messages`", "`said`", "Remove any, or say order"]) expect(guide, gone).not.toContain(gone);
     for (const n of Object.keys(ROUTES)) expect(operations.map((o) => o.name), n).toContain(n);
     expect(guide).toContain("every food or plan message from the family goes to tell");
   });
@@ -444,10 +453,17 @@ describe("the agent's interface", () => {
     }
   });
 
+  // Owner, 21 Dec: the app never says a line in the chat itself, and what these answer is facts, never text to send.
+  it("the planner posts nothing in the chat itself; the daily message, an order and the settings answer facts", () => {
+    expect(manifest.chat.say).toBeUndefined();
+    for (const name of ["get_reminder", "order_cart", "set_reminder_time", "set_refill_reminders"])
+      expect(operations.find((o) => o.name === name)!.description, name).not.toMatch(/word for word|as written|`said`|`messages?`|answers \{[^}]*\b(said|messages?)\b/i);
+  });
+
   // Owner, 23 Nov: the test family's names and lines (the simulated runs' family) are in no text a model reads, so a model
   // copying an example cannot pass as having read the family. Tests may keep them; every model-facing string may not.
   it("no model-facing text names the test family or its lines", () => {
-    const texts = [JSON.stringify(manifest), guide, PLAN_SYSTEM, READ_SYSTEM, REPLY_SYSTEM, SCORE_SYSTEM, NEWS_PROMPT, DELIVER_PROMPT, FESTIVAL_PROMPT("2026-11-30"),
+    const texts = [JSON.stringify(manifest), guide, PLAN_SYSTEM, READ_SYSTEM, REPLY_SYSTEM, SCORE_SYSTEM, NEWS_PROMPT, WEEK_PROMPT, FESTIVAL_PROMPT("2026-11-30"),
       REMINDER_PROMPT("morning"), REMINDER_PROMPT("prep")];
     for (const t of texts) for (const word of [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /nut-free/i, /fasts thursday/i])
       expect(t, String(word)).not.toMatch(word);

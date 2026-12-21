@@ -7,8 +7,8 @@ import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import type { Stored } from "./householdStore";
-import { factsSay, SEND_ASK, SEND_PLAN, UPDATE_PLAN_NEXT, UPDATE_PLAN_NEXT_AS_WRITTEN } from "./routes";
-import { GROCERY_ASK } from "./grocery";
+import { FACTS_SAY, SEND_PLAN, UPDATE_PLAN_NEXT, UPDATE_PLAN_NEXT_AS_WRITTEN } from "./routes";
+import { GROCERY_DUE } from "../setupFocus";
 import { PLAN_FITS, restPlanned } from "./cycle";
 import { FIRST_PLAN_CLOSE } from "./keep";
 
@@ -56,7 +56,7 @@ describe("a change after the first plan: facts, never the plan sent", () => {
     // A small change: no days ahead, no link.
     expect(done.facts.meals).toBeUndefined();
     expect(done.facts.week_link).toBeUndefined();
-    expect(done.facts_say).toBe(factsSay(false));
+    expect(done.facts_say).toBe(FACTS_SAY);
     expect(done.facts_say).toContain("Answer in your own words");
     expect(done.facts_say).toContain("Keep dish names, days and rule numbers exactly as given here");
     // Who it reaches is Flock's to decide, never the answer's.
@@ -90,7 +90,7 @@ describe("a change after the first plan: facts, never the plan sent", () => {
     expect(done.ok).toBe(false);
     expect(done.say).toBeUndefined();
     expect(done.facts.failed).toMatch(/couldn't update the plan/);
-    expect(done.facts_say).toBe(factsSay(false));
+    expect(done.facts_say).toBe(FACTS_SAY);
   });
 });
 
@@ -102,7 +102,7 @@ describe("a question about the plan after the first plan: the meals as data, the
     noText(r);
     expect(r.facts.meals).toEqual([{ date: "2026-12-02", day: "Wednesday", meal: "Dinner", dishes: "Chapati, Lauki sabzi" }]);
     expect(r.facts.week_link).toBeUndefined();
-    expect(r.facts_say).toBe(factsSay(false));
+    expect(r.facts_say).toBe(FACTS_SAY);
     expect(model.purposes()).toEqual(["read"]);
   });
 
@@ -119,7 +119,7 @@ describe("a question about the plan after the first plan: the meals as data, the
 });
 
 describe("their OK to the first days: the rest of the week as a fact and the Week page link", () => {
-  it("no day-by-day list; the grocery question alone in message, posted as written, the facts beside it", async () => {
+  it("no day-by-day list, nothing to post; the grocery question is in the focus for the Butler to word, the facts beside it", async () => {
     const rest = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"].flatMap((d) => [meal(d, "Breakfast", ["Upma"]), meal(d, "Lunch", ["Chapati", "Bhindi"]), meal(d, "Dinner", ["Chapati", "Dal"])]);
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }], plan: [{ meals: rest }], score: [allPass(rest)],
       reply: [{ message: "Here is the rest of the week.", question: "" }] });
@@ -131,32 +131,33 @@ describe("their OK to the first days: the rest of the week as a fact and the Wee
     expect(r.facts.week_link).toMatch(/#\/week\?week=2026-11-30$/);
     expect(r.facts.meals).toBeUndefined();
     expect(r.facts.changed).toBeUndefined();
-    // The grocery question, alone and exact, so Flock's own-message rule applies only to it.
-    expect(r.message).toBe(GROCERY_ASK);
-    expect(r.post_message).toBe(true);
+    // The grocery question is given, never written: not kept as asked until the Butler says it asked it.
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
+    expect(r.post_message).toBeUndefined();
     expect(r.messages).toBeUndefined();
-    expect(r.instructions).toBe(SEND_ASK);
-    expect(r.facts_say).toBe(factsSay(true));
-    expect(r.facts_say).toContain("`message` is the Meal Planner's own question");
+    expect(r.instructions).toBeUndefined();
+    expect(r.facts_say).toBe(FACTS_SAY);
     // The reply's words are never sent (only its question would be, as `confirm`).
     expect(JSON.stringify(r)).not.toContain("Here is the rest of the week.");
-    expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeTruthy();
+    expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeFalsy();
   });
 });
 
 describe("a change carrying the grocery question", () => {
-  it("a change to the open first plan: message is only the grocery question, the change and the first plan's close as facts", async () => {
+  it("a change to the open first plan: the grocery question in the focus, the change and the first plan's close as facts", async () => {
     const lighter = meal("2026-12-04", "Dinner", ["Moong dal khichdi"]);
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter" }], answered: [], saved: [] }],
       plan: [{ meals: [lighter] }], score: [allPass([...WEEK, lighter])], reply: [{ message: "Friday is lighter.", question: "" }] });
     const k = await home(model, { firstPlan: THIS_WEEK });
     const r = await k.op("tell", { lines: [{ text: "make friday dinner lighter", who: "Riya" }] });
-    expect(r.message).toBe(GROCERY_ASK);
-    expect(r.post_message).toBe(true);
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
+    expect(r.post_message).toBeUndefined();
     expect(r.facts.changed).toEqual([{ date: "2026-12-04", day: "Friday", meal: "Dinner", dishes: "Moong dal khichdi" }]);
     expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
     expect(JSON.stringify(r.facts)).not.toContain("Friday is lighter.");
-    expect(r.facts_say).toBe(factsSay(true));
+    expect(r.facts_say).toBe(FACTS_SAY);
     expect(k.planner.week.households.load().setup.firstPlan?.changed).toBeTruthy();
   });
 });
@@ -172,7 +173,7 @@ describe("a plan asked for after the first plan: facts", () => {
     expect(r.instructions).toBeUndefined();
     expect(r.facts.meals).toHaveLength(6);
     expect(r.facts.week_link).toMatch(/#\/week\?week=2026-11-30$/);
-    expect(r.facts_say).toBe(factsSay(false));
+    expect(r.facts_say).toBe(FACTS_SAY);
     // The reply's words are never sent; only its question would be, as `confirm` (none here).
     expect(JSON.stringify(r)).not.toContain("Here you go.");
     expect(r.confirm).toEqual([]);
