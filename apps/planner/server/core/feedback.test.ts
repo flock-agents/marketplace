@@ -6,11 +6,11 @@ import { boot } from "../testkit";
 import { allPass, conversation, fakeModel, tellAndUpdate, familyLines } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { NOT_READ_SAY } from "./routes";
-import { GROCERY_ASK } from "./grocery";
+import { GROCERY_DUE } from "../setupFocus";
 import { CHAT_PLAN_DAYS, changedDates, PLAN_FITS, restPlanned, weekFrom, wholeDays } from "./cycle";
 import { messageText } from "./render";
 import { FIRST_PLAN_CLOSE } from "./keep";
-import { factsSay } from "./routes";
+import { FACTS_SAY } from "./routes";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const plate = (dishes: string[]) => [{ who: "household", dishes }];
@@ -66,11 +66,12 @@ describe("M3: feedback", () => {
     expect(r.facts.week_link).toMatch(/^\/\S*#\/week\?week=2026-11-30$/);
     expect(r.facts.meals).toBeUndefined();
     expect(JSON.stringify(r.facts)).not.toContain("Here is the rest of the week.");
-    // The grocery question goes with the reply, alone in `message`, posted as written (owner, 17 Dec).
-    expect(r.message).toBe(GROCERY_ASK);
+    // The grocery question comes with it (owner, 17 Dec), in the focus, for the Butler to word.
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
     expect(r.messages).toBeUndefined();
-    expect(r.post_message).toBe(true);
-    expect(r.facts_say).toBe(factsSay(true));
+    expect(r.post_message).toBeUndefined();
+    expect(r.facts_say).toBe(FACTS_SAY);
   });
 
   // Owner, 10 Dec: a change to the first plan is no OK. The change is made and the first plan's days are shown again in full,
@@ -91,10 +92,11 @@ describe("M3: feedback", () => {
     expect(JSON.stringify(r.facts)).not.toContain("Friday is lighter.");
     expect(JSON.stringify(r)).not.toContain("Anything else?");
     expect(r.facts.week_link).toBeUndefined();
-    // 5.6.1-beta.6: the grocery question goes with it, once; alone in `message` (5.6.1-beta.8).
-    expect(r.message).toBe(GROCERY_ASK);
+    // The grocery question is due with it, not asked until the Butler says so.
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
     expect(r.messages).toBeUndefined();
-    expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeTruthy();
+    expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeFalsy();
   });
 
   it("their OK after a change plans the rest of the week, told as a fact with the Week page link", async () => {
@@ -129,7 +131,8 @@ describe("M3: feedback", () => {
     expect(r.facts.notes).toEqual([restPlanned("2026-12-05", "2026-12-08")]);
     expect(r.facts.week_link).toMatch(/#\/week/);
     expect(r.facts.meals).toBeUndefined();
-    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
   });
 
   it("a change on the first plan while the top-up has planned the rest: the change with the first plan's close; the rest untouched", async () => {
@@ -144,7 +147,8 @@ describe("M3: feedback", () => {
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-05", "2026-12-08"))).toBe(before);
     expect(r.facts.changed).toEqual([{ date: "2026-12-04", day: "Friday", meal: "Dinner", dishes: "Moong dal khichdi" }]);
     expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
-    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
   });
 
@@ -162,7 +166,8 @@ describe("M3: feedback", () => {
     expect(k.planner.week.plans.list("2026-12-06", "2026-12-06").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Chole"]);
     expect(r.facts.changed).toContainEqual({ date: "2026-12-06", day: "Sunday", meal: "Lunch", dishes: "Chapati, Chole" });
     expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
-    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
   });
 
   it("one message that swaps a first-plan dish and saves a lasting hard need: a top-up day that breaks the need is re-planned too", async () => {
@@ -185,7 +190,8 @@ describe("M3: feedback", () => {
     expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Bhindi sabzi"]);
     // Still the open first plan: its close goes with the facts.
     expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
-    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.message).toBeUndefined();
+    expect(r.focus).toContain(GROCERY_DUE);
   });
 
   it("feedback alone (no OK) never plans the rest of the week on a later turn", async () => {
@@ -333,6 +339,20 @@ describe("feedback in several lines", () => {
   });
 });
 
+it("a status read waiting on Flock for the family never writes over what was saved meanwhile", async () => {
+  let hold = false, answer = (): void => {}, waiting = (): void => {};
+  const asked = new Promise<void>((go) => { waiting = go; });
+  const k = await boot({ now: NOW, household: async () => { if (!hold) return null; waiting(); return new Promise((go) => { answer = () => go(null); }); } });
+  hold = true;
+  const status = k.op("status");
+  await asked;
+  const cur = k.planner.week.households.load();
+  k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { ...cur.household.routine, words: ["fish on Fridays"] } } } as never, "test");
+  answer();
+  await status;
+  expect(k.planner.week.households.load().household.routine.words as unknown[]).toEqual(["fish on Fridays"]);
+});
+
 describe("why is this in the plan (owner, 7 Dec, Esha)", () => {
   it("answered with where it came from, who said it, never the plan sent again", async () => {
     const answer = "Yogesh said Evani gets a little extra ghee on her chapati, so I kept that. Want me to change it?";
@@ -454,7 +474,7 @@ describe("tell's message is posted by Flock as its own message (owner, 7 Dec: th
     expect(r.post_message).toBeUndefined();
     expect(r.instructions).toBeUndefined();
     expect(r.facts.meals).toHaveLength(1);
-    expect(r.facts_say).toBe(factsSay(false));
+    expect(r.facts_say).toBe(FACTS_SAY);
     expect(typeof r.focus).toBe("string");
   });
 

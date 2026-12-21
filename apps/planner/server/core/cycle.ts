@@ -266,13 +266,14 @@ export const afterFirstPlan = (setup: Pick<Stored["setup"], "firstPlan" | "doneA
  *  the plan?"); `week_link`, the Week page, when the whole plan or the rest of the week is the subject. */
 export type PlanFacts = { changed?: MealFact[]; meals?: MealFact[]; rules?: string[]; notes?: string[]; failed?: string; sources?: string; week_link?: string };
 /** The coming week as the Sunday run gives it to the agent (weekFacts). */
-export type WeekFacts = PlanFacts & { prep?: string[]; prep_assumed?: string[] };
+export type WeekFacts = PlanFacts & { days_without_meals?: { date: string; day: string }[]; days_on_week_page?: { date: string; day: string }[]; prep?: string[]; prep_assumed?: string[] };
 export const hasFacts = (f: PlanFacts | undefined): f is PlanFacts => !!f && Object.values(f).some((v) => (Array.isArray(v) ? v.length > 0 : !!v));
-/** The meals of `after` the family would see differently from `before` (new, or other dishes, people or status), by the chat's
- *  own words for each meal. */
+/** The meals of `after` the family would see differently from `before` (new, or other dishes, people or status), by the
+ *  facts' own words for each meal's dishes. */
 export function changedMeals(before: readonly PlannedMeal[], after: readonly PlannedMeal[], tree: readonly TreeNode[]): PlannedMeal[] {
-  const was = new Map(before.map((m) => [mealKey(m), mealText(m, tree)]));
-  return after.filter((m) => was.get(mealKey(m)) !== mealText(m, tree));
+  const said = (m: PlannedMeal) => mealFacts([m], tree, [])[0].dishes;
+  const was = new Map(before.map((m) => [mealKey(m), said(m)]));
+  return after.filter((m) => was.get(mealKey(m)) !== said(m));
 }
 
 const asPlanned = (m: StoredMeal): PlannedMeal => ({ date: m.date, meal: m.meal, status: m.status, dishes: m.dishes, plates: m.plates, cook: m.cook, note: m.note });
@@ -1572,18 +1573,20 @@ export function cycle(d: CycleDeps) {
     return { ok: true, filled };
   }
 
-  /** The coming week for the Sunday run, as facts: every meal of the days from `from`, the prep done at home by the evening it is
+  /** The coming week for the Sunday run, as facts: every meal of the days from `from`, the days with none, the prep done at home by the evening it is
    *  done (owner, 11 Dec), the kinds of it only assumed to be made at home, and the Week page. Null with no meal saved. */
   function weekFacts(from: string, days: number): WeekFacts | null {
     const to = addDays(from, days - 1);
     const facts = planFacts(from, to);
     if (!facts.meals) return null;
+    const planned = new Set(facts.meals.map((m) => m.date));
+    const bare = Array.from({ length: days }, (_, n) => addDays(from, n)).filter((date) => !planned.has(date)).map((date) => ({ date, day: weekdayLong(date) }));
     const cooked = d.plans.list(from, to).filter((m) => m.status === "cook").map((m) => ({ date: m.date, dishes: m.dishRows.map((x) => ({ name: x.name, prep: x.prep })) }));
     const habits = d.prepHabits?.() ?? [];
     const ahead = cooked.flatMap((m) => m.dishes.flatMap((x) => x.prep.map((p) => ({ dish: x.name, prep: p, date: m.date }))))
       .filter((x) => { const n = nightsAhead(habits, x.prep, x.dish); return n > 0 && addDays(x.date, -n) >= d.today(); });
     const prep = weekPrep(cooked, habits, d.today()), assumed = assumedKinds(ahead, habits).map((k) => PREP_KIND_SAID[k]);
-    return { ...facts, ...(prep.length ? { prep } : {}), ...(assumed.length ? { prep_assumed: assumed } : {}) };
+    return { ...facts, ...(bare.length ? { days_without_meals: bare } : {}), ...(prep.length ? { prep } : {}), ...(assumed.length ? { prep_assumed: assumed } : {}) };
   }
 
   // One change at a time for the household: a call that comes while another runs waits for it, then works on its result.

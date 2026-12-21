@@ -8,6 +8,7 @@ import { hasModel } from "../model";
 import { PREP_ASSUMED_SAY } from "../dailyFacts";
 import { SHARE_RULE } from "../core/shareRule";
 import { allNeeds } from "../core/types";
+import type { WeekFacts } from "../core/cycle";
 import { fitsWake, routineEnv, wake, type RoutineCtx } from "./ctx";
 import { householdStore } from "../core/householdStore";
 import { firstPlanUnanswered } from "../core/setup";
@@ -15,15 +16,13 @@ import { recordTime, scheduleTime } from "./reminders";
 
 /** What the week's facts are and what they are for. */
 export const WEEK_PROMPT =
-  "`facts` in the data below is next week as the Meal Planner saved it, so the family knows it is planned and has the time to change it: `meals` (every meal of each day with its dishes, whom a dish is for when it is not for everyone), "
-  + "`prep` (what is done at home on which evenings before), `week_link` (the Week page, sent as [Week page](week_link)), `failed` (why there is no plan). "
+  "`facts` in the data below is the week from `week_start` as the Meal Planner saved it, so the family knows it is planned and has the time to change it: `meals` (every meal of each day with all its dishes, whom a meal or a dish is for or not for when it is not everyone's), "
+  + "`days_without_meals` (nothing is planned on them), `days_on_week_page` (planned, too long to list here: the Week page shows them), `prep` (what is done at home on which evenings before), `week_link` (the Week page, sent as [Week page](week_link)), `failed` (why there is no plan). "
   + `${PREP_ASSUMED_SAY}. `
   + "The Week page shows them every meal, so a short note with the link is usually enough. " + SHARE_RULE
-  + " What they answer about the meals or the prep goes to tell. Plan nothing yourself: the week is already saved.";
-/** In place of the meals, for a week too long for a wake's data. */
-export const MEALS_LEFT_OUT = "The meals are too many to list here: plan { from: week_start, days: 7 } answers them, and plans nothing again.";
-/** Why next week has no meals. */
-export const WEEK_NOT_PLANNED = "Next week's meals could not be planned yet. The Meal Planner tries again every morning.";
+  + " What they answer about the meals or the prep goes to tell. Plan nothing yourself: what is planned is already saved.";
+/** Why the week has no meals. */
+export const WEEK_NOT_PLANNED = "This week's meals could not be planned yet. The Meal Planner tries again every morning.";
 export const FLOCK_CANNOT_PLAN = "This version of Flock cannot plan meals. Once Flock is updated, they can ask for the week to be planned.";
 
 /** The safety net of the weekly run (design 03 "After setup"): before the week goes out, the agent passes on anything new about
@@ -68,7 +67,20 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promi
   const family = h.tree.filter((n) => n.kind !== "household").map((n) => n.name);
   const observances = allNeeds(h).map((x) => x.said.quote).filter(Boolean);
   const data = { week_start: weekStart, facts, family, ...(observances.length ? { observances } : {}) };
-  const { meals: _tooMany, ...rest } = facts;
-  await wake(ctx, `${NEWS_PROMPT} ${WEEK_PROMPT} ${FESTIVAL_PROMPT(weekStart)}`,
-    fitsWake(data) ? data : { ...data, facts: { ...rest, notes: [MEALS_LEFT_OUT] } });
+  await wake(ctx, `${NEWS_PROMPT} ${WEEK_PROMPT} ${FESTIVAL_PROMPT(weekStart)}`, fitted(data));
+}
+
+type WeekData = { facts: WeekFacts; observances?: string[] };
+/** The week's data within what a wake carries. The meals are what it is about, so the family's own words about observances, which
+ *  only help guess a festival, go first, from the last. A week that alone is too long gives whole days from the last to the Week
+ *  page, each named (`days_on_week_page`), never a meal cut out of a day. */
+export function fitted<T extends WeekData>({ observances = [], ...data }: T): Omit<T, "observances"> & WeekData {
+  const sent = (facts: WeekFacts, words: string[]) => ({ ...data, facts, ...(words.length ? { observances: words } : {}) });
+  let words = observances, facts = data.facts;
+  while (words.length && !fitsWake(sent(facts, words))) words = words.slice(0, -1);
+  while (facts.meals?.length && !fitsWake(sent(facts, words))) {
+    const { date, day } = facts.meals[facts.meals.length - 1];
+    facts = { ...facts, meals: facts.meals.filter((m) => m.date !== date), days_on_week_page: [{ date, day }, ...(facts.days_on_week_page ?? [])] };
+  }
+  return sent(facts, words);
 }

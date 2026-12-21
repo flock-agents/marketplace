@@ -179,7 +179,7 @@ describe("a week of shopping", () => {
       const which: Which = "morning", date = nextDay(day);
       const outOfOpen = k.rows("orders").filter((o) => o.status !== "open").length;
       const ran = await k.run(which, day);
-      // The first message also asks its time, once (reminderAsks.ts; Zepto is connected, so no connect offer).
+      // The first message also asks its time, and says so (questions.ts; Zepto is connected, so no connect offer).
       const questions = key === `${MON}:evening` ? ["message_time"] : [];
       // Every message this week has something to say (and it always wakes the agent: Zepto is connected).
       expect(ran, key).not.toBeNull();
@@ -216,6 +216,7 @@ describe("a week of shopping", () => {
       if (key !== `${SUN}:evening`) expect(r.facts.ordered).toBeUndefined();
       // 7. No reminder asks about a dish (owner, 11 Dec): the only question all week is the message's time.
       expect((r.facts.open_questions ?? []).map((q: any) => q.id)).toEqual(questions);
+      for (const id of questions) await k.op("question_asked", { id });
 
       table.push({ day, which, meals: meals.map((m) => (due.find((x) => x.meal === m.meal)!.status === "cook" ? m.meal : `${m.meal} (${m.dishes})`)),
         added: r.added.map((a: any) => a.item), cart, ordered: r.facts.ordered ?? [] });
@@ -264,8 +265,8 @@ describe("a week of shopping", () => {
     const auto = k.rows("orders").find((o) => o.reminder_key === `${NEXT_MON}:morning`);
     expect(auto).toMatchObject({ status: "paid", app_order_ref: "ZO-auto" });
     expect(k.rows("order_lines").filter((l) => l.order_id === auto.id).map((l) => [l.item, l.qty, l.source])).toEqual([["atta", 1, "low"], ["milk", 2, "low"], ["curd", 1, "low"], ["bread", 1, "low"]]);
-    expect(table.at(-1)!.ordered.map((o) => [o.app, o.items.map((i) => [i.name_on_app ?? i.item, i.qty]), o.total])).toEqual([
-      ["Zepto", [["atta", 1], ["Amul Taaza toned milk", 2], ["Mother Dairy dahi", 1], ["Harvest Gold white bread", 1]], undefined]]);   // atta has no price: no total
+    expect(table.at(-1)!.ordered.map((o) => [o.app, o.items.map((i) => [i.name_on_app ?? i.item, i.qty]), o.total_estimate])).toEqual([
+      ["Zepto", [["atta", 1], ["Amul Taaza toned milk", 2], ["Mother Dairy dahi", 1], ["Harvest Gold white bread", 1]], null]]);   // atta has no price: no total
     // Every other order was her yes.
     expect(k.rows("orders").filter((o) => o.status !== "open")).toHaveLength(yeses + 1);
 

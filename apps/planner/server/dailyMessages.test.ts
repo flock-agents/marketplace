@@ -14,10 +14,11 @@ import { MOVED_NOTE, PREP_WINDOW } from "./reminderAsks";
 const MON = "2026-11-23", TUE = "2026-11-24", WED = "2026-11-25";
 const cron = (hhmm: string) => ({ type: "schedule", cron: `${Number(hhmm.slice(3))} ${Number(hhmm.slice(0, 2))} * * *` });
 const at = (day: number, hhmm: string) => new Date(2026, 10, day, Number(hhmm.slice(0, 2)), Number(hhmm.slice(3)));
-const PREP = ["soak the rajma for tomorrow's lunch"];
+const PREP = [{ task: "soak the rajma", dish: "Rajma", date: TUE, day: "Tuesday", meal: "Lunch", evening: MON }];
 const meals = (o: Record<string, string>) => Object.entries(o).map(([meal, dishes]) => ({ date: TUE, day: "Tuesday", meal, dishes }));
 const MEALS = meals({ Breakfast: "Poha", Lunch: "Rajma, Steamed rice", Dinner: "Methi thepla" });
-const CART = [{ app: "Zepto", items: [{ item: "curd", qty: 1 }] }];
+const CURD = { item: "curd", qty: 1, price_estimate: null };
+const CART = [{ app: "Zepto", for_date: TUE, day: "Tuesday", items: [CURD], total_estimate: null }];
 const asked = (r: any): string[] => (r.facts.open_questions ?? []).map((q: any) => q.id);
 
 /** A known family (first plan answered) with tomorrow's meals planned, curd every day, refill reminders on, and Zepto
@@ -73,7 +74,7 @@ describe("two daily messages, no 15:00 one", () => {
     await k.owner("PATCH", "/api/_app/settings", { order_without_asking: true });
     k.kit.sqlite.run("UPDATE house SET time_asked_at = 'earlier'");
     const r = await k.get("morning");
-    expect(r.facts.ordered).toEqual([{ order_id: expect.any(String), app: "Zepto", items: [{ item: "curd", qty: 1 }] }]);
+    expect(r.facts.ordered).toEqual([{ order_id: expect.any(String), app: "Zepto", items: [CURD], total_estimate: null }]);
     // The prep message never orders.
     k.clock(at(23, "19:00"));
     expect((await k.get("prep")).facts.ordered).toBeUndefined();
@@ -85,7 +86,7 @@ describe("two daily messages, no 15:00 one", () => {
     await k.runPrep();
     expect(k.wakes.map((w) => w.data.which)).toEqual(["prep"]);
     const r = await k.get("prep");
-    expect(r.facts).toEqual({ prep: [...PREP, "set the idli batter to ferment for tomorrow's breakfast"], prep_assumed: ["batter"] });
+    expect(r.facts).toEqual({ prep: [...PREP, { task: "set the idli batter to ferment", dish: "Idli", date: TUE, day: "Tuesday", meal: "Breakfast", evening: MON }], prep_assumed: ["batter"] });
     // No cart work in the evening.
     expect(r.added).toEqual([]);
     expect(k.rows("order_lines")).toEqual([]);
@@ -139,7 +140,7 @@ describe("moving them", () => {
     expect(k.calls).toEqual([["evening-prep", "17:00"], ["evening-prep", "22:00"]]);
   });
 
-  it("the first morning message asks about its time once: 9 am, or the time it was moved to", async () => {
+  it("the morning message carries the question of its time until it was asked; never once they gave one", async () => {
     const k = await home();
     await k.runMorning();
     const first = await k.get("morning");
@@ -147,12 +148,14 @@ describe("moving them", () => {
     expect((await k.get("morning")).facts).toEqual(first.facts);
     k.clock(at(24, "09:00"));
     k.plan([{ date: WED, slot: "Lunch", dishes: [{ name: "Dal" }] }]);
+    expect(asked(await k.get("morning", WED))).toEqual(["message_time"]);
+    await k.op("question_asked", { id: "message_time" });
     expect(asked(await k.get("morning", WED))).toEqual([]);
     // Never on the prep message.
     expect(asked(await k.get("prep", WED))).toEqual([]);
     const moved = await home();
     await moved.op("set_reminder_time", { time: "07:45" });
-    expect((await moved.get("morning")).facts.open_questions[0].find_out).toContain("7:45 am");
+    expect(asked(await moved.get("morning"))).toEqual([]);
   });
 });
 

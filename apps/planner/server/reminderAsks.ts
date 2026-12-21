@@ -7,19 +7,20 @@ import type { Stored } from "./core/householdStore";
 import type { OpenQuestion } from "./dailyFacts";
 import { groceryToCome } from "./core/setup";
 
-/** A message's time as it is said: 19:00 is "7 pm", 19:30 "7:30 pm", 09:00 "9 am". Anything unreadable is `usual`, the
- *  morning message's own time unless another is given. */
-export function sayTime(hhmm: string | null | undefined, usual = "9 am"): string {
+/** A message's time as it is said: 19:00 is "7 pm", 19:30 "7:30 pm", 09:00 "9 am". Anything unreadable is the morning message's
+ *  own time. */
+export function sayTime(hhmm: string | null | undefined): string {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm ?? "");
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return usual;
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return sayTime(MORNING_TIME);
   const h = Number(m[1]), mins = m[2];
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}${mins === "00" ? "" : `:${mins}`} ${h < 12 ? "am" : "pm"}`;
 }
 
+/** The question of the message's time asks for a time, never for a yes: a yes beside a cart could order it. */
 export const timeQuestion = (hhmm: string | null | undefined): OpenQuestion => ({ id: "message_time",
-  find_out: `whether ${sayTime(hhmm)} suits them for this message`, why: "it comes every day at that time unless they choose another",
-  then: "a time they give is set_reminder_time { time }; no answer keeps it as it is" });
+  find_out: "what time of day they would like this message", why: `it comes every day at ${sayTime(hhmm)} unless they give another time`,
+  then: "a time they give is set_reminder_time { time }; no answer keeps it as it is, and a yes or an ok answers nothing here" });
 
 export const CONNECT_QUESTION: OpenQuestion = { id: "connect_app",
   find_out: "whether to connect their grocery app", why: "no app is connected; with one you can tell them each morning what is running low",
@@ -34,18 +35,15 @@ export const PREP_WINDOW = "the prep reminder goes only in the evening, between 
 
 /** Once, on the first morning message of a home from before the two daily messages (upgrades.ts twoDailyMessages); never for a
  *  new home. */
-export const MOVED_NOTE = "New from today: tomorrow's meals come in the morning, and the evening message is only the prep reminder.";
+export const MOVED_NOTE = "The daily messages changed: the next day's meals and cart now come in the morning, and the evening message is only the prep reminder.";
 
-/** The connect question is due when no app is connected, it has not been said (setup.grocery.reofferedAt), the planner's own grocery
- *  question after the first plan never went (askedAt: asked once, nothing more about groceries until they write; owner, 17
- *  Dec), and the home's first connect offer is not still to come: the setup is done and its grocery question can no longer
- *  come (setup.ts groceryToCome: the 9 am message may still carry it, or the reply to their OK), or the offer (connectLater)
- *  was closed. `key` is this reminder's own, kept as reofferedAt when the question goes, so the same reminder built again still
- *  has it. `today`: the message's run day. */
-export function connectQuestionDue(stored: Stored, shop: { connected: GroceryApp[]; connections: Connection[] }, key: string, today: string): boolean {
+/** The connect question is due when no app is connected, it was not asked (setup.grocery.reofferedAt), the grocery question after
+ *  the first plan was not asked either (askedAt: asked once, nothing more about groceries until they write; owner, 17 Dec), and
+ *  the home's first connect offer is not still to come: the setup is done and its grocery question can no longer come (setup.ts
+ *  groceryToCome: a morning may still carry it, or the reply to their OK), or the offer (connectLater) was closed. `today`: the
+ *  message's run day. */
+export function connectQuestionDue(stored: Stored, shop: { connected: GroceryApp[]; connections: Connection[] }, today: string): boolean {
   const { setup } = stored;
-  const used = setup.grocery?.reofferedAt ?? null;
-  if (used !== null && used !== key) return false;
-  if (shop.connected.length || shop.connections.length || setup.grocery?.askedAt) return false;
+  if (setup.grocery?.reofferedAt || setup.grocery?.askedAt || shop.connected.length || shop.connections.length) return false;
   return (!!setup.doneAt && !groceryToCome(setup, today)) || [...setup.answered, ...setup.skipped].includes("connectLater");
 }

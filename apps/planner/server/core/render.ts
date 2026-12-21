@@ -128,19 +128,35 @@ export function daysText(meals: readonly PlannedMeal[], tree: readonly TreeNode[
   }).join("\n\n");
 }
 
-/** One meal as a fact for the Butler (owner 19 Dec: after the first plan the Butler answers in its own words): its date and
- *  weekday, the meal, and its dishes as the chat would list them (a dish made for someone "for them", a box's dishes on the box). */
-export type MealFact = { date: string; day: string; meal: string; dishes: string };
-/** Meals as facts, in chat order (daysText's order and box rule), never text to send. */
+/** One meal as a fact for the agent: its date and weekday, the meal and whom it is for when it is not everyone's, all its dishes,
+ *  and what its plates need. */
+export type MealFact = { date: string; day: string; meal: string; for?: string; dishes: string; notes?: string[] };
+
+/** A meal's dishes in full, each with who has it: nothing for a dish everyone at the meal has, "not for Riya" for one most have,
+ *  "for Riya" for one only some have. The meal's own plates decide, never what else a person eats that day. */
+function dishesInFull(m: PlannedMeal, tree: readonly TreeNode[]): string {
+  if (m.status !== "cook") return STATUS_WORDS[m.status];
+  if (!m.dishes.length) return "no dishes yet";
+  const names = (plates: PlannedMeal["plates"]) => andNames(plates.map((p) => chatName(tree, p.who)));
+  return m.dishes.map((dish) => {
+    const on = m.plates.filter((p) => p.dishes.includes(dish)), off = m.plates.filter((p) => !p.dishes.includes(dish));
+    // On nobody's plate (its person is not at this meal): the meal's own, named for no one.
+    if (!on.length || !off.length) return dish;
+    const most = on.some((p) => p.who === "household") || (on.length > off.length && !off.some((p) => p.who === "household"));
+    return most ? `${dish} (not for ${names(off)})` : `${dish} for ${names(on)}`;
+  }).join(", ");
+}
+
+/** Meals as facts, in chat order. Nothing the chat's list leaves out to read shorter is left out here (owner, 21 Dec: the agent
+ *  decides what to share, so it is given everything): a dish also in someone's box, and the note of every plate that differs from
+ *  the shared dishes, one with a dish of its own too. A note on a plate like everyone's is a standing need, never a reminder
+ *  (notesFor; owner, v5-6). */
 export function mealFacts(meals: readonly PlannedMeal[], tree: readonly TreeNode[], slots: readonly RoutineMeal[]): MealFact[] {
-  const days = [...new Set(meals.map((m) => m.date))].sort();
-  return days.flatMap((d) => {
-    const day = meals.filter((m) => m.date === d);
-    const boxes = boxesOf(day, slots);
-    return inChatOrder(day, slots).map((m) => {
-      const line = mealText(m, tree, !isBox(m.meal, slots) ? (dish: string, who: string) => !!boxes.get(who)?.has(low(dish)) : undefined);
-      return { date: d, day: dayName(weekdayOf(d)), meal: m.meal, dishes: line.slice(m.meal.length + 2) };
-    });
+  return inChatOrder(meals, slots).map((m) => {
+    const people = slots.find((s) => low(s.name) === low(m.meal))?.for ?? [];
+    const notes = m.status === "cook" ? notesFor(m, tree) : [];
+    return { date: m.date, day: dayName(weekdayOf(m.date)), meal: m.meal, ...(people.length ? { for: andNames(people.map((who) => chatName(tree, who))) } : {}),
+      dishes: dishesInFull(m, tree), ...(notes.length ? { notes } : {}) };
   });
 }
 

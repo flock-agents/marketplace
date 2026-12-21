@@ -3,4 +3,5 @@
 // checks what the agent sends.
 export const SHARE_RULE = "Whether to tell them, what and how is yours to decide: use your own words, or say nothing when there is no need. "
   + "When you do share a day's meals, include every meal of that day and every dish in it, a box and a dish made for one person too: "
-  + "a dropped dish means someone goes without. Never change a name, a day, a quantity or a price.";
+  + "a dropped dish means someone goes without. An order placed or money spent is always worth telling them, even one they need do nothing "
+  + "about: each item with its quantity, and the amount. Never change a name, a day, a quantity or a price.";

@@ -9,7 +9,7 @@ import { boot } from "./testkit";
 import { householdClock } from "./dates";
 import { routines } from "./routines";
 import { routineEnv } from "./routines/ctx";
-import { FESTIVAL_PROMPT, FLOCK_CANNOT_PLAN, MEALS_LEFT_OUT, NEWS_PROMPT, WEEK_NOT_PLANNED, WEEK_PROMPT, weeklyPlan } from "./routines/weekly-plan";
+import { FESTIVAL_PROMPT, fitted, FLOCK_CANNOT_PLAN, NEWS_PROMPT, WEEK_NOT_PLANNED, WEEK_PROMPT, weeklyPlan } from "./routines/weekly-plan";
 import { dailyTime, reminder, REMINDER_PROMPT, scheduleTime } from "./routines/reminders";
 import { mountOrderJobs, orderJobHandlers } from "./orderJobs";
 import { emptyHousehold, emptySetup } from "./core/householdStore";
@@ -146,14 +146,31 @@ describe("weekly plan", () => {
     expect(k.wakes).toHaveLength(2);
   });
 
-  it("a week too long for a wake: the meals are left out with how to get them, never cut in the middle; the rest stays", async () => {
-    const k = await app();
-    const meals = Array.from({ length: 80 }, (_, i) => ({ date: MON, day: "Monday", meal: `Meal ${i}`, dishes: "Phulka, Rajma, ".repeat(20) }));
-    routineEnv.cycle = standInCycle({ saved: { ...WEEK, meals } });
+  /** A very big home's week as the cycle hands it over: 7 meals a day, 6 dishes each, one of them for some only. */
+  const bigWeek = (dishes = 6): WeekFacts["meals"] => Array.from({ length: 49 }, (_, i) => ({ date: `2026-11-${23 + Math.floor(i / 7)}`, day: "Monday", meal: `Meal ${i % 7}`,
+    dishes: [...Array.from({ length: dishes - 1 }, (_x, n) => `Dish number ${n}`), "Egg curry for Asha and Noor"].join(", ") }));
+
+  it("a very big home with much said about observances: every meal goes, the observances that do not fit are left out", async () => {
+    const k = await app({ family: false });
+    k.knownFamily([person("Asha")], Array.from({ length: 80 }, (_, i) => `Fast number ${i}: ${"no grains that day, ".repeat(6)}`));
+    routineEnv.cycle = standInCycle({ saved: { ...WEEK, meals: bigWeek() } });
     await weeklyPlan(k.ctx(), SUN_MORNING);
     const { message, data } = k.wakes[0];
     expect(flockRefusal(message, data)).toBeNull();
-    expect(data.facts).toEqual({ prep: WEEK.prep, week_link: "/week", notes: [MEALS_LEFT_OUT] });
+    expect(data.facts.meals).toEqual(bigWeek());
+    expect(data.observances.length).toBeGreaterThan(0);
+    expect(data.observances.length).toBeLessThan(80);
+    // Nothing it is told can plan the week again.
+    expect(message + JSON.stringify(data.facts)).not.toMatch(/plan \{/);
+  });
+
+  it("a week too long even alone: whole days from the last are named as on the Week page, never a meal cut out of a day", () => {
+    const { facts, observances } = fitted({ facts: { ...WEEK, meals: bigWeek(20) }, observances: ["Thursday fast"] });
+    expect(observances).toBeUndefined();
+    const listed = [...new Set(facts.meals!.map((m) => m.date))], left = facts.days_on_week_page!.map((d) => d.date);
+    expect(left.length).toBeGreaterThan(0);
+    expect([...listed, ...left]).toEqual([...new Set(bigWeek()!.map((m) => m.date))]);
+    expect(facts.meals).toHaveLength(listed.length * 7);
   });
 
   it("a first plan nobody answered yet: next week is still filled, but nothing is sent on Sunday (owner, 14 and 15 Dec)", async () => {
@@ -344,7 +361,7 @@ describe("the reminders", () => {
       expect(k.wakes).toHaveLength(1);
       const r = await k.op("get_reminder", { which: "morning", date: TUE });
       expect(Object.keys(r.facts)).toEqual(["cart", "open_questions"]);
-      expect(r.facts.cart).toEqual([{ app: "Zepto", items: [{ item: "curd", qty: 1 }] }]);
+      expect(r.facts.cart).toEqual([{ app: "Zepto", for_date: TUE, day: "Tuesday", items: [{ item: "curd", qty: 1, price_estimate: null }], total_estimate: null }]);
     });
     it("no plan, morning, nothing due and no cart: the message is empty", async () => {
       const none = await app({ now: () => MON_9AM });
@@ -401,29 +418,27 @@ describe("the reminders", () => {
     expect(message).toContain("Never read the shops' orders yourself");
     for (const s of ["import_order_history", "about 8 orders a call", "read_orders_first"]) expect(message, s).not.toContain(s);
     for (const s of ["get_reminder", "`date`", "`since`", "`empty`", "`facts`", "`facts_say`", "whether, what and how",
-      "sync: true", "sync_cart", "`facts.ordered`", "record_order", "`free_delivery_short`", "set_cart_line",
-      "order_cart"]) expect(message, s).toContain(s);
+      "sync: true", "sync_cart", "`facts.ordered`", "record_order", "`free_delivery_short`"]) expect(message, s).toContain(s);
     expect(message).not.toContain("answer_running_low");
-    // The steps in their order: history, the facts, copy its carts to the apps, the facts again, what to tell them, check out, replies.
+    // The steps in their order: history, the facts, copy its carts to the apps, the facts again, what to tell them, check out.
     // The carts are copied before anything is told, so the delivery gap it names is the app's cart as it now is.
     for (const p of [message, REMINDER_PROMPT("prep")]) {
       const at = (s: string, from = 0) => p.indexOf(s, from);
       const first = at("get_reminder"), again = at("get_reminder", first + 1);
-      const steps = [at("Never read the shops"), first, at("sync_cart"), again, at("whether, what and how"), at("`facts.ordered`"), at("The family's replies")];
+      const steps = [at("Never read the shops"), first, at("sync_cart"), again, at("whether, what and how"), at("`facts.ordered`")];
       expect(steps.every((i) => i >= 0)).toBe(true);
       expect(steps).toEqual([...steps].sort((a, b) => a - b));
       expect(p).toContain("again with the same date");
       for (const old of ["`messages`", "word for word", "`text`"]) expect(p).not.toContain(old);
-      // The family's replies to tomorrow's cart: remove is qty 0, add is set_cart_line, and a yes orders first, before payment.
-      for (const s of ["\"remove the curd\"", "set_cart_line { item, qty: 0 }", "order_cart { app } for every app in `facts.cart`, called FIRST",
-        "the payment question included", "only a Zepto or Instamart cart", "\"change Tuesday dinner\"", "which: \"prep\" only when they ask to move the prep reminder",
-        "a time with no message named moves the morning message"]) expect(p, s).toContain(s);
+      expect(p).toContain("only a Zepto or Instamart cart");
+      // What a reply means stands in the skill alone: the turn that reads the reply has the skill, not this prompt.
+      for (const s of ["order_cart", "set_cart_line", "set_reminder_time", "replies"]) expect(p, s).not.toContain(s);
       for (const s of ["\"1 3 2 5 4\"", "by `n`", "in_stock", "15:00", "afternoon"]) expect(p, s).not.toContain(s);
       expect(p).not.toContain("\u2014");
       expect(p).not.toMatch(/about 20 orders/);
     }
-    expect(REMINDER_PROMPT("morning")).toContain("The morning message about tomorrow's meals and tomorrow's cart is due.");
-    expect(REMINDER_PROMPT("prep")).toContain("The evening message about tonight's prep is due.");
+    expect(REMINDER_PROMPT("morning")).toContain("The morning message about the next day's meals and cart is due.");
+    expect(REMINDER_PROMPT("prep")).toContain("The evening message about the prep to do at home is due.");
   });
 
   it("a message whose wake did not go fails the run", async () => {

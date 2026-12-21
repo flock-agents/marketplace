@@ -4,7 +4,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
-import { assumedKinds, boughtItem, boughtPrepHabit, habitFor, withHabit, type PrepHabit } from "./prep";
+import { assumedKinds, boughtItem, boughtPrepHabit, habitFor, withHabit, type PrepHabit, prepFact } from "./prep";
 import { prepHabits, setPrepHabit } from "./prepBook";
 
 const h = (kind: PrepHabit["kind"], value: PrepHabit["value"], from: PrepHabit["from"], at: string, item?: string): PrepHabit => ({ kind, value, from, at, ...(item ? { item } : {}) });
@@ -29,7 +29,7 @@ describe("a habit that is only assumed", () => {
     return Object.assign(k, {
       evening: async (): Promise<any> => { const morning = await k.op("get_reminder", { which: "morning" }); return { ...(await k.op("get_reminder", { which: "prep" })), morning }; } });
   };
-  const RAJMA = "soak the rajma for tomorrow's lunch", BATTER = "set the masala dosa batter to ferment for tomorrow's breakfast";
+  const RAJMA = prepFact("Rajma", "soak_overnight", "Lunch", "2026-11-24", "2026-11-23"), BATTER = prepFact("Masala dosa", "ferment_overnight", "Breakfast", "2026-11-24", "2026-11-23");
 
   it("at 19:00: the prep and that batter at home is assumed, every evening until they say; 'we make it' keeps the prep and drops the assumption", async () => {
     const k = await start();

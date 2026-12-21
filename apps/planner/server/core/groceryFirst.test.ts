@@ -7,7 +7,7 @@ import { setupStatus, type StatusInput } from "./setup";
 import { CONNECT_DURING_INTERVIEW, setupFocus } from "../setupFocus";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
-import { GROCERY_ASK } from "./grocery";
+import { GROCERY_DUE } from "../setupFocus";
 import { NAMED_ONLY } from "../family";
 
 const NOW = new Date("2026-12-01T10:00:00");
@@ -20,16 +20,16 @@ describe("no grocery step before the first plan", () => {
     for (const apps of [{ named: [], connected: [] }, { named: ["zepto"], connected: [] }, { named: ["zepto"], connected: ["zepto"] }]) {
       const s = setupStatus(input({}, apps));
       expect(s.step).toMatchObject({ do: "ask", ids: ["familyBreakfast", "familyLunch", "familyDinner"] });
-      expect(s.groceryAsk).toBeUndefined();
+      expect(s.groceryDue).toBeUndefined();
       expect(setupFocus(s).act_now).toBeUndefined();
     }
   });
 
   it("a tell before the plan never carries the grocery question, nor keeps it as asked", async () => {
     const k = await boot({ model: fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: false }] }), now: () => NOW });
-    expect(JSON.stringify(await k.op("status"))).not.toContain(GROCERY_ASK);
+    expect(JSON.stringify(await k.op("status"))).not.toContain("question_asked");
     const r = await k.op("tell", { lines: [{ who: "Asha", text: "we usually have poha in the morning" }] });
-    expect(String(r.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(String(r.focus)).not.toContain(GROCERY_DUE);
     expect(k.planner.week.households.load().setup.grocery?.askedAt ?? null).toBeNull();
   });
 
@@ -37,7 +37,7 @@ describe("no grocery step before the first plan", () => {
   it("feedback on the first plan that is no OK and changed nothing (a question): no grocery step", () => {
     const s = setupStatus(input({ firstPlan: { from: "2026-12-02", to: "2026-12-08" }, feedbackAt: "2026-12-01T11:00:00Z" }));
     expect(s.step.do).not.toBe("grocery_apps");
-    expect(s.groceryAsk).toBeUndefined();
+    expect(s.groceryDue).toBeUndefined();
   });
 
   it("every connect focus, during the questions or after them, says a yes connects now and never has the Butler read or import orders", () => {

@@ -2,27 +2,30 @@
 // and never a ready message. Today is Monday 23 Nov 2026.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { cartItem, dailySay, dishNotes, filled, totalOf } from "./dailyFacts";
+import { cartItem, dailySay, dishNotes, filled, totalEstimate } from "./dailyFacts";
 import { SHARE_RULE } from "./core/shareRule";
 import { REMINDER_PROMPT } from "./routines/reminders";
-import { WEEK_PROMPT } from "./routines/weekly-plan";
+import { WEEK_NOT_PLANNED, WEEK_PROMPT } from "./routines/weekly-plan";
 import type { PlannedMeal } from "./core/types";
 import { emptySetup, emptyHousehold } from "./core/householdStore";
 
 const TUE = "2026-11-24";
 
 describe("what the facts are made of", () => {
-  it("a cart line keeps its name on the app, quantity and price; no price is no price, never a guess", () => {
-    expect(cartItem({ item: "milk", name_on_app: "Taaza 500 ml", qty: 2, price: 30 })).toEqual({ item: "milk", name_on_app: "Taaza 500 ml", qty: 2, price: 30 });
-    expect(cartItem({ item: "ghee", name_on_app: null, qty: null, price: null })).toEqual({ item: "ghee", qty: 1 });
+  it("a cart line keeps its name on the app and quantity; its price is an estimate, rounded, and null when only the checkout knows it", () => {
+    expect(cartItem("zepto", { item: "milk", name_on_app: "Taaza 500 ml", qty: 2, price: 29.6 })).toEqual({ item: "milk", name_on_app: "Taaza 500 ml", qty: 2, price_estimate: 30 });
+    expect(cartItem("zepto", { item: "ghee", name_on_app: null, qty: null, price: null })).toEqual({ item: "ghee", qty: 1, price_estimate: null });
+    expect(cartItem("zomato-blinkit", { item: "ghee", qty: 1, price: 600 }).price_estimate).toBeNull();
   });
-  it("a total only when every line has a price", () => {
-    expect(totalOf([{ item: "milk", qty: 2, price: 30 }, { item: "bread", qty: 1, price: 45 }])).toBe(105);
-    expect(totalOf([{ item: "milk", qty: 2, price: 30 }, { item: "atta", qty: 1, price: null }])).toBeNull();
-    expect(totalOf([])).toBeNull();
+  it("a total only when every line has a price and the app tells it before the checkout", () => {
+    const priced = [{ item: "milk", qty: 2, price: 30.4 }, { item: "bread", qty: 1, price: 45 }];
+    expect(totalEstimate("zepto", priced)).toBe(106);
+    expect(totalEstimate("bigbasket", priced)).toBeNull();
+    expect(totalEstimate("zepto", [priced[0], { item: "atta", qty: 1, price: null }])).toBeNull();
+    expect(totalEstimate("zepto", [])).toBeNull();
   });
   it("what holds nothing is left out", () => {
-    expect(filled({ meals: [], prep: ["soak the rajma for tomorrow's lunch"], cart: [], week_link: undefined })).toEqual({ prep: ["soak the rajma for tomorrow's lunch"] });
+    expect(filled({ meals: [], prep_assumed: ["batter"], cart: [], week_link: undefined })).toEqual({ prep_assumed: ["batter"] });
   });
   it("a dish's note once, none for a meal ordered in or a dish with nothing to say", () => {
     const dish = (name: string, video?: string) => ({ name, video: video ? { url: video } : null, last_time: null });
@@ -33,11 +36,23 @@ describe("what the facts are made of", () => {
 
 describe("what the agent is told about them", () => {
   it("the choice is the agent's, a day shared is shared whole, and nothing is changed; no send wording anywhere", () => {
-    for (const s of ["yours to decide", "your own words", "or say nothing", "every meal of that day and every dish in it", "a box and a dish made for one person", "Never change a name, a day, a quantity or a price"])
+    for (const s of ["An order placed or money spent is always worth telling them", "each item with its quantity, and the amount", "yours to decide", "your own words", "or say nothing", "every meal of that day and every dish in it", "a box and a dish made for one person", "Never change a name, a day, a quantity or a price"])
       expect(SHARE_RULE).toContain(s);
     for (const p of [dailySay("morning"), dailySay("prep"), WEEK_PROMPT]) expect(p).toContain(SHARE_RULE);
     for (const p of [dailySay("morning"), dailySay("prep"), WEEK_PROMPT, REMINDER_PROMPT("morning"), REMINDER_PROMPT("prep")])
       expect(p).not.toMatch(/word for word|as written|exactly as|`messages?`|\bsend it\b|\u2014/i);
+  });
+  it("a wake can come late: no fact and no word of the guide leans on today or tomorrow", async () => {
+    const k = await boot({ now: () => new Date(2026, 10, 23, 9) });
+    await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [] });
+    k.plan([{ date: TUE, slot: "Lunch", dishes: [{ name: "Rajma" }] }, { date: TUE, slot: "Dinner", dishes: [{ name: "Cucumber raita" }] }]);
+    k.kit.sqlite.run("UPDATE house SET prep_time = '09:00', morning_time = '09:00', moved_note = 'due'");
+    const { facts } = await k.op("get_reminder", { which: "morning", date: TUE });
+    expect(facts.prep[0]).toMatchObject({ date: TUE, day: "Tuesday", meal: "Lunch", evening: "2026-11-23" });
+    expect(facts.cart[0]).toMatchObject({ for_date: TUE, items: [{ item: "Curd", for_meal: { date: TUE, day: "Tuesday", meal: "Dinner" } }] });
+    expect(JSON.stringify([facts, WEEK_NOT_PLANNED, k.rows("order_lines").map((l) => l.for_note)])).not.toMatch(/\b(today|tonight|tomorrow|next week)\b/i);
+    expect(dailySay("morning")).toContain("Go by the dates given");
+    for (const p of [dailySay("morning"), dailySay("prep")]) expect(p.replace("not by today or tomorrow", "")).not.toMatch(/\b(today|tonight|tomorrow)\b/i);
   });
   it("the evening's guide is about the prep only", () => {
     expect(dailySay("prep")).toContain("`prep_assumed`");

@@ -83,21 +83,25 @@ export function prepItem(dish: string, prep: PrepAhead): string {
 }
 
 const mealWord = (slot: string) => (["breakfast", "lunch", "dinner"].includes(slot.trim().toLowerCase()) ? slot.trim().toLowerCase() : slot.trim());
-/** "tomorrow's lunch", or "Saturday's lunch" further ahead. */
-export const whenSaid = (date: string, today: string, slot: string) => `${date === addDays(today, 1) ? "tomorrow" : weekdayLong(date)}'s ${mealWord(slot)}`;
+/** "Saturday's lunch": always the weekday, so it stays true whenever it is read. */
+export const whenSaid = (date: string, slot: string) => `${weekdayLong(date)}'s ${mealWord(slot)}`;
 
-/** What is done tonight for a dish made at home (owner, 11 Dec), given `nights` evenings before its meal on `date`: "soak the
- *  rajma for tomorrow's lunch". A dough may also be made the next morning. */
-export function prepTonight(dish: string, prep: PrepAhead, slot: string, date: string, today: string): string {
-  const d = dish.trim(), low = d.toLowerCase(), item = prepItem(dish, prep), when = whenSaid(date, today, slot);
-  const named = item !== low ? ` (${d})` : "";
+/** One thing done at home ahead of a meal: the work, the dish it is for, the meal and its date, and the date of the evening it is
+ *  done on. */
+export type PrepFact = { task: string; dish: string; date: string; day: string; meal: string; evening: string };
+/** The work of a dish made at home (owner, 11 Dec), done on `evening` for its meal on `date`. */
+export const prepFact = (dish: string, prep: PrepAhead, meal: string, date: string, evening: string): PrepFact =>
+  ({ task: prepTask(dish, prep), dish: dish.trim(), date, day: weekdayLong(date), meal, evening });
+/** "soak the rajma". A dough may also be made the morning after. */
+function prepTask(dish: string, prep: PrepAhead): string {
+  const item = prepItem(dish, prep);
   switch (KIND_OF_PREP[prep]) {
-    case "soak": return `soak the ${item} for ${when}${named}`;
-    case "sprout": return `soak the ${item} for ${weekdayLong(date)}'s sprouts${/sprout/i.test(d) ? "" : ` (${d})`}`;
-    case "batter": return `set the ${low} batter to ferment for ${when}`;
-    case "dough": return `make the ${item} dough for ${when}, tomorrow morning or tonight`;
-    case "marinate": return `marinate the ${item} for ${when}${named}`;
-    case "set_curd": return `set the curd for ${when}${named}`;
+    case "soak": return `soak the ${item}`;
+    case "sprout": return `soak the ${item} for sprouts`;
+    case "batter": return `set the ${item} batter to ferment`;
+    case "dough": return `make the ${item} dough, that evening or the next morning`;
+    case "marinate": return `marinate the ${item}`;
+    case "set_curd": return "set the curd";
   }
 }
 

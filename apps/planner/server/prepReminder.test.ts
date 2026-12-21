@@ -3,12 +3,14 @@
 // the 19:00 prep message is about them. A dish that needs nothing says nothing; a day with nothing to do sends nothing.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { prepTonight } from "./core/prep";
+import { prepFact } from "./core/prep";
 import type { PlannedMeal } from "./core/types";
 
 const MON = "2026-11-23", TUE = "2026-11-24";
-const meal = (date: string, slot: string, dishes: string[], prep?: PlannedMeal["prep"]): PlannedMeal =>
-  ({ date, meal: slot, status: "cook", dishes, plates: [{ who: "household", dishes }], ...(prep ? { prep } : {}) });
+/** What is done on Monday evening for a meal of Tuesday. */
+const prep = (task: string, dish: string, slot: string) => ({ task, dish, date: TUE, day: "Tuesday", meal: slot, evening: MON });
+const meal = (date: string, slot: string, dishes: string[], tags?: PlannedMeal["prep"]): PlannedMeal =>
+  ({ date, meal: slot, status: "cook", dishes, plates: [{ who: "household", dishes }], ...(tags ? { prep: tags } : {}) });
 
 const start = async () => {
   const k = await boot({ now: () => new Date(2026, 10, 23, 19) });
@@ -56,8 +58,8 @@ describe("the evening message is what tomorrow needs tonight", () => {
     const r = await k.evening();
     expect(r.empty).toBe(false);
     // Today's chole is today's: the prep is for the meals ahead only. Batter at home is only assumed.
-    expect(r.facts).toEqual({ prep: ["set the idli batter to ferment for tomorrow's breakfast", "soak the ajji's kadale usli for tomorrow's lunch",
-      "marinate the chicken for tomorrow's dinner (Chicken tikka)"], prep_assumed: ["batter"] });
+    expect(r.facts).toEqual({ prep: [prep("set the idli batter to ferment", "Idli", "Breakfast"), prep("soak the ajji's kadale usli", "Ajji's kadale usli", "Lunch"),
+      prep("marinate the chicken", "Chicken tikka", "Dinner")], prep_assumed: ["batter"] });
   });
 
   it("nothing at all when tomorrow's dishes need nothing ahead", async () => {
@@ -72,14 +74,13 @@ describe("the evening message is what tomorrow needs tonight", () => {
     k.planner.week.plans.save([meal(TUE, "Lunch", ["Rajma", "Steamed rice"])], "app");
     const r = await k.evening();
     expect(r.empty).toBe(false);
-    expect(r.facts.prep).toEqual(["soak the rajma for tomorrow's lunch"]);
+    expect(r.facts.prep).toEqual([prep("soak the rajma", "Rajma", "Lunch")]);
   });
 
-  it("each kind of prep reads as the family would say it", () => {
-    const say = (dish: string, prep: Parameters<typeof prepTonight>[1], slot: string) => prepTonight(dish, prep, slot, TUE, MON);
-    expect(say("Rajma", "soak_overnight", "Lunch")).toBe("soak the rajma for tomorrow's lunch");
-    expect(say("Chole", "soak_overnight", "Dinner")).toBe("soak the chole for tomorrow's dinner");
-    expect(say("Idli", "ferment_overnight", "Breakfast")).toBe("set the idli batter to ferment for tomorrow's breakfast");
-    expect(say("Curd rice", "set_curd", "Leo's tiffin")).toBe("set the curd for tomorrow's Leo's tiffin (Curd rice)");
+  it("each kind of prep names the work, the dish and the meal it is for with its date, never a relative day", () => {
+    const say = (dish: string, kind: Parameters<typeof prepFact>[1], slot: string) => prepFact(dish, kind, slot, TUE, MON);
+    expect(say("Rajma", "soak_overnight", "Lunch")).toEqual(prep("soak the rajma", "Rajma", "Lunch"));
+    expect(say("Idli", "ferment_overnight", "Breakfast")).toEqual(prep("set the idli batter to ferment", "Idli", "Breakfast"));
+    expect(say("Curd rice", "set_curd", "Leo's tiffin")).toEqual(prep("set the curd", "Curd rice", "Leo's tiffin"));
   });
 });

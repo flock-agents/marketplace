@@ -465,7 +465,7 @@
       },
       {
         "name": "tell",
-        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together and saves what they mean; lines already read change nothing. It no longer re-plans for a saved change: it answers plan_update: null when no plan update is needed, else { meals: [{ date, meal }], about: what they are in plain words } (call update_plan next with those meals). A question about the plan or days asked for are still answered from the plan. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, plan_update, facts?, facts_say?, message?, done, focus, act_now?, not_read_yet?, say?, cannot?, cannot_say?, kept?, kept_say? }: once the first plan is made it answers facts (what changed, the meals a question is about, the rest of the week, the Week page link), never plan text: answer them in your own words as facts_say says; kept is what it just kept, acknowledged in your own words as kept_say says, never text to send. A message (the first plan's answers before then, or the Meal Planner's own grocery question) is sent exactly as written, as its own message; then do what its focus says.",
+        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together and saves what they mean; lines already read change nothing. It no longer re-plans for a saved change: it answers plan_update: null when no plan update is needed, else { meals: [{ date, meal }], about: what they are in plain words } (call update_plan next with those meals). A question about the plan or days asked for are still answered from the plan. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, plan_update, facts?, facts_say?, message?, done, focus, act_now?, not_read_yet?, say?, cannot?, cannot_say?, kept?, kept_say? }: once the first plan is made it answers facts (what changed, the meals a question is about, the rest of the week, the Week page link), never plan text: answer them in your own words as facts_say says; kept is what it just kept, acknowledged in your own words as kept_say says, never text to send. A message (the first plan's answers, before then) is sent exactly as written, as its own message; then do what its focus says.",
         "use": "Any message from the family about food, the family's meals or the plan.",
         "input": {
           "type": "object",
@@ -1113,7 +1113,7 @@
       },
       {
         "name": "get_reminder",
-        "description": "What today's daily message is about, as facts, built from the plan and the carts; whether, what and how to tell the family is yours to decide. { which: morning | prep, date?: the date the message's wake gave, YYYY-MM-DD (so a call after midnight builds that same message); without it you are only looking, and no question of the planner's own comes with it }. morning is tomorrow's meals and tomorrow's cart: it puts on what is due by each item's cycle and what the meals ahead need, each for tomorrow, once however often you call it; when the prep message is set to the same time, tonight's prep is in it too. prep is tonight's prep only, and empty on a day with nothing to do tonight or when the morning message carries it. Nothing is asked about stock. Answers { which, date, empty, facts: { meals?, dish_notes?, prep?, prep_assumed?, cart?: [{ app, items, from_before?, total? }], free_delivery_short?, ordered?: [{ order_id, app, items, total? }], notes?, open_questions?: [{ id, find_out, why, then }], week_link? }, facts_say, added, carts: [{ order_id, app, status, lines, sync }] }. empty: nothing they need to hear. facts_say says what each fact is. Copy each cart with sync: true (a Zepto or Instamart cart with changes) to its app, then sync_cart, then call get_reminder again with the same which and date and use that answer. Check out every cart in facts.ordered (Order without asking is on; a retry lists the same ones), then record_order.",
+        "description": "What a daily message is about, as facts, built from the plan and the carts; whether, what and how to tell the family is yours to decide. { which: morning | prep, date?: the date the message's wake gave, YYYY-MM-DD (so a call after midnight builds that same message); without it you are only looking, and no open question comes with it }. morning is tomorrow's meals and tomorrow's cart: it puts on what is due by each item's cycle and what the meals ahead need, each for tomorrow, once however often you call it; when the prep message is set to the same time, tonight's prep is in it too. prep is tonight's prep only, and empty on a day with nothing to do tonight or when the morning message carries it. Nothing is asked about stock. Answers { which, date, empty, facts: { meals?, dish_notes?, prep?, prep_assumed?, cart?: [{ app, for_date, day, items, from_before?, for_later?, total_estimate, free_delivery_short? }], ordered?: [{ order_id, app, items, total_estimate }], notes?, open_questions?: [{ id, find_out, why, then }] (at most one: once you ask it, question_asked), week_link? }, facts_say, added, carts: [{ order_id, app, status, lines, sync }] }. empty: nothing they need to hear. facts_say says what each fact is. Prices are estimates, the last seen; null: only the app's checkout knows. Copy each cart with sync: true (a Zepto or Instamart cart with changes) to its app, then sync_cart, then call get_reminder again with the same which and date and use that answer. Check out every cart in facts.ordered (Order without asking is on; a retry lists the same ones), then record_order.",
         "use": "A daily message wake: build the morning message or the evening prep message to send.",
         "input": {
           "type": "object",
@@ -1137,8 +1137,26 @@
         }
       },
       {
+        "name": "question_asked",
+        "description": "You asked the family a question the Meal Planner would like answered: the open question of a daily message (get_reminder facts.open_questions), or the grocery question a focus gives you. { id: its id }. Call it in the turn you ask it, never for one you did not ask: until then the question counts as not asked and comes again. Answers { ok, id }.",
+        "use": "Right after you ask an open question of the Meal Planner's.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The question's id, as it was given to you"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "set_reminder_time",
-        "description": "Change the time of one of the two daily messages, when the family asks (\"send it at 8\"). { time: 24-hour HH:MM, which?: morning | prep }. morning (the default, also when they name no message) is tomorrow's meals and cart, any time of day; prep is the evening prep reminder, only from 17:00 to 22:00. Both at the same time go as one message. Answers { ok: true, which, time }; { ok: false, reason } for a prep time outside the evening; or { ok: false } when Flock could not change it: tell them the time is as it was.",
+        "description": "Change the time of one of the two daily messages, when the family asks (\"send it at 8\") or answers the open question message_time with a time. { time: 24-hour HH:MM, which?: morning | prep }. morning (the default, also when they name no message) is tomorrow's meals and cart, any time of day; prep is the evening prep reminder, only from 17:00 to 22:00. Both at the same time go as one message. Answers { ok: true, which, time }; { ok: false, reason } for a prep time outside the evening; or { ok: false } when Flock could not change it: tell them the time is as it was.",
         "use": "Change the time of the morning message or the evening prep reminder when the family asks for another.",
         "input": {
           "type": "object",
@@ -1182,7 +1200,7 @@
       },
       {
         "name": "get_cart",
-        "description": "The carts: one open cart per shopping app, and any being ordered. { app?: one app by id or name }. Answers { carts: [{ order_id, app, app_name, status: open | ordering, lines: [{ id, item, qty, product_id, name_on_app, pack, price, source, for_note, for_date }], total, delivery_gap, sync_state, synced_at, outside_lines, building_at_order }] }. A line is kept until it is ordered or taken off (for_date: the delivery day it was first wanted for); only a meal's need (source meal) goes once its meal is over. A Blinkit, BigBasket or Amazon cart is built on the shop only when the family orders (building_at_order).",
+        "description": "The carts: one open cart per shopping app, and any being ordered. { app?: one app by id or name }. Answers { carts: [{ order_id, app, app_name, status: open | ordering, lines: [{ id, item, qty, product_id, name_on_app, pack, price, source, for_note, for_date }], total, delivery_gap, sync_state, synced_at, outside_lines, building_at_order }] }. price and total are the last seen: the checkout's are the real ones. A line is kept until it is ordered or taken off (for_date: the delivery day it was first wanted for); only a meal's need (source meal) goes once its meal is over. A Blinkit, BigBasket or Amazon cart is built on the shop only when the family orders (building_at_order).",
         "use": "Read the carts before changing, copying or ordering one.",
         "input": {
           "type": "object",
@@ -1289,8 +1307,8 @@
       },
       {
         "name": "order_cart",
-        "description": "The family said yes to ordering one app's cart (\"order\", \"yes\", or the message \"Order my <App> cart\" from the Order button). { app }. Call it first, before anything else, the payment question included. The cart is being ordered from now on, and anything added later goes to a new cart. Tell them what is being ordered from its lines and total, every item, quantity and price as given, then check out on the app and record_order. Asked again while that order is being placed, it answers the same order. Answers { order_id, app, app_name, lines, total (null when only the checkout knows it), already? }; an empty cart is refused (409).",
-        "use": "The family said yes to ordering one app's cart, or sent \"Order my <App> cart\".",
+        "description": "The family clearly said to order one app's cart (\"order\", a yes to your question whether to order it, or the message \"Order my <App> cart\" from the Order button). When it is not clear what a yes was for, do not call this: ask what they meant. { app }. Call it first, before anything else, the payment question included. The cart is being ordered from now on, and anything added later goes to a new cart. Tell them what is being ordered from its lines, every item and quantity as given and its prices as estimates, then check out on the app, record_order, and tell them the amount the checkout took. Asked again while that order is being placed, it answers the same order. Answers { order_id, app, app_name, lines: [{ id, item, name_on_app?, qty, pack, product_id, price_estimate }], total_estimate (both null when only the checkout knows them), already? }; an empty cart is refused (409).",
+        "use": "The family clearly said yes to ordering one app's cart, or sent \"Order my <App> cart\".",
         "input": {
           "type": "object",
           "properties": {
@@ -1684,6 +1702,6 @@
         ]
       }
     },
-    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes, in the same turn; plan plans some days or a week; status says where setup is (follow the planner-setup skill). Once the first plan is made, tell, update_plan and plan answer facts, never plan text: you answer in your own words as their facts_say says (short is fine; send the Week page link when the whole plan or the rest of the week is the subject). A daily message and an order are facts too: whether, what and how to tell the family is yours, with every meal, dish, quantity and price as given. What the app still writes itself (the first plan's message, the Meal Planner's own grocery question) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
+    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); when it answers plan_update meals, call update_plan with them next, in the same turn; plan plans some days or a week; status says where setup is (follow the planner-setup skill). Once the first plan is made, tell, update_plan and plan answer facts, never plan text: you answer in your own words as their facts_say says (short is fine; send the Week page link when the whole plan or the rest of the week is the subject). A daily message and an order are facts too: whether, what and how to tell the family is yours; prices are estimates. An open question counts as asked only once you call question_asked. The first plan's own message is sent word for word. Nothing is ordered until the family clearly says so or taps Order (\"Order my <App> cart\" is that yes); when it is not clear what a yes is for, ask before ordering anything. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
   }
 }

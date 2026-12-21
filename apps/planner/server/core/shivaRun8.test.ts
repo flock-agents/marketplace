@@ -109,7 +109,7 @@ describe("b: a person's usual dish is theirs, beside the family's meal", () => {
     expect(model.calls[1].user).toContain("- 2026-12-02|Breakfast\n  now: Idli, Coconut chutney | plates:");
     expect(model.calls[1].user).toContain("  family wants: Appa's own ragi dosa or oats");
     // After the first plan (owner 19 Dec): the changed breakfast as a fact.
-    expect(r.facts.changed.map((m: any) => `${m.meal}: ${m.dishes}`)).toContain("Breakfast: Idli, Coconut chutney, Oats porridge for Appa");
+    expect(r.facts.changed.map((m: any) => `${m.meal}: ${m.dishes}`)).toContain("Breakfast: Idli (not for Appa), Coconut chutney (not for Appa), Oats porridge for Appa");
   });
 });
 
@@ -196,7 +196,7 @@ describe("can-do: failures left after the loop become one question about what th
     const r = await k.op("plan", { from: "2026-12-02", days: 1 });
     expect(model.purposes()).toEqual(["plan", "score", "reply"]);
     expect(model.calls[2].user).toContain("Still not working (for you only):\n- Appa's dinner after the fast is not light");
-    expect(r.facts.meals.map((m: any) => `${m.meal}: ${m.dishes}`)).toContain("Breakfast: Idli, Coconut chutney, Ragi dosa for Appa");
+    expect(r.facts.meals.map((m: any) => `${m.meal}: ${m.dishes}`)).toContain("Breakfast: Idli (not for Appa), Coconut chutney, Ragi dosa for Appa");
     expect(r.confirm).toEqual([question]);
     expect(JSON.stringify([r.facts, r.confirm])).not.toMatch(CANT);
   });

@@ -3,13 +3,13 @@
 // connection was the house's, and Navi was never asked for his own.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { connectorOf, setupFocus } from "../setupFocus";
+import { connectorOf, GROCERY_DUE, setupFocus } from "../setupFocus";
 import { routineEnv } from "../routines/ctx";
 import { reminder } from "../routines/reminders";
 import { getHouse, houseView } from "../family";
 import { house } from "../db/schema";
 import { fakeModel, told } from "./fakeModel.fixture";
-import { adultsToConnect, appName, askedApp, carriesGroceryAsk, connectNamedAsk, connectionsOf, namesShopApp, ownAsk, GROCERY_ASK, personOf, planningAdults } from "./grocery";
+import { adultsToConnect, appName, askedApp, connectNamedAsk, connectionsOf, namesShopApp, ownAsk, personOf, planningAdults } from "./grocery";
 import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { HOW_IT_WORKS_NEXT, HOW_IT_WORKS_NO_SHOP, setupStatus, type StatusInput } from "./setup";
 import type { PlannedMeal, TreeNode } from "./types";
@@ -56,7 +56,7 @@ describe("feedback is only what is about the plan (family-c)", () => {
     const setup = k.planner.week.households.load().setup;
     expect(setup.feedbackAt ?? null).toBeNull();
     expect(setup.grocery?.askedAt ?? null).toBeNull();
-    expect(String(r.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(String(r.focus)).not.toContain(GROCERY_DUE);
   });
 
   it("real feedback asks no grocery question: it was the setup's first (groceryFirst.test.ts)", async () => {
@@ -66,7 +66,7 @@ describe("feedback is only what is about the plan (family-c)", () => {
     k.planner.week.plans.save(PLAN, "app");
     const r = await k.op("tell", { lines: [{ text: "the kadhi was too sour", who: "Esha" }] });
     expect(k.planner.week.households.load().setup.feedbackAt).toBeTruthy();
-    expect(String(r.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(String(r.focus)).not.toContain(GROCERY_DUE);
   });
 
   // 5.6.1-beta.6 (owner, 17 Dec): no grocery step before the first plan; the meals question comes first.
@@ -74,10 +74,10 @@ describe("feedback is only what is about the plan (family-c)", () => {
     const k = await boot({ model: fakeModel({ read: [quiet, quiet] }), now: () => NOW });
     k.planner.week.households.save({ ...familyC(), setup: emptySetup() }, "test");
     const r = await k.op("tell", { lines: [{ text: "hi", who: "Esha" }] });
-    expect(String(r.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(String(r.focus)).not.toContain(GROCERY_DUE);
     expect(r.focus).not.toMatch(/which apps/i);
     const again = await k.op("tell", { lines: [{ text: "ok", who: "Sameer", relation: "husband" }] });
-    expect(String(again.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(String(again.focus)).not.toContain(GROCERY_DUE);
   });
 });
 
@@ -100,7 +100,7 @@ describe("the grocery question never replaces the reply (Task 9 fix round 1, fam
     k.planner.week.plans.save(PLAN, "app");
     const r = await k.op("tell", { lines: [{ text: "khichdi sometimes on Sundays", who: "Jaya", relation: "self" }] });
     expect(told(r)).toBe("Added to your Sunday dinner options.");
-    expect(String(r.message)).not.toContain(GROCERY_ASK);
+    expect(String(r.focus)).not.toContain(GROCERY_DUE);
   });
 
   it("before the first plan, a line that saved something: the reply alone (no grocery question before the plan since 5.6.1-beta.6)", async () => {
@@ -331,29 +331,38 @@ describe("the spouse's own account: the planner asks the agent to find out, in t
     platform: { household: { get: async () => ({ ok: true, data: FAMILY }) } },
     wakeAgent: async (message: string, data?: unknown) => { if (refuse) return { ok: false, reason: "agent busy" }; wakes.push({ message, data }); return { ok: true }; } });
 
-  it("the wake carries what to find out from the spouse, why and what to do with the answer, once; kept as asked once the wake went", async () => {
+  /** The morning run at 15:00 on 8 Dec, then the agent's own read of the message; `ask`: it asks the question and says so. */
+  const morning = async (k: Awaited<ReturnType<typeof boot>>, ask: boolean, wakes: { message: string; data: any }[] = []) => {
+    await reminder(routine(k, wakes) as never, "morning", new Date("2026-12-08T15:00:00"));
+    const r = await k.op("get_reminder", { which: "morning", date: "2026-12-09" });
+    if (ask) await k.op("question_asked", { id: "own_account" });
+    return r.facts.open_questions as any[] | undefined;
+  };
+
+  it("the message carries what to find out from the spouse, why and what to do with the answer, until the agent asked it", async () => {
     const { k, g } = await home();
     const wakes: { message: string; data: any }[] = [];
-    await reminder(routine(k, wakes) as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(wakes).toHaveLength(1);
-    const q = wakes[0].data.open_question;
+    const [q] = (await morning(k, false, wakes))!;
+    // One place for open questions: the message's facts, never the wake's data too.
+    expect(wakes[0].data).not.toHaveProperty("open_question");
     expect(q).toMatchObject({ id: "own_account", find_out: "from Navi, by name: whether they want to connect their own Zepto account too" });
     expect(q.why).toContain("Jaya's Zepto is connected");
     expect(q.then).toContain("pass their reply to tell");
-    expect(g()?.offered?.husband).toBe(new Date("2026-12-08T15:00:00").toISOString());
+    // Given is not asked: Navi's next "ok", about something else, answers nothing, and the question is there again.
+    expect(g()?.offered).toBeUndefined();
+    await k.op("tell", { lines: [said("ok", "Navi", 18000, "husband"), said("not now", "Navi", 18010, "husband")] });
+    expect([g()?.replied?.husband, g()?.declined]).toEqual([undefined, undefined]);
+    expect((await morning(k, true))!.map((x) => x.id)).toEqual(["own_account"]);
+    expect(g()?.offered?.husband).toBe(NOW.toISOString());
     expect(g()?.offered?.self).toBeUndefined();
-    await reminder(routine(k, wakes) as never, "morning", new Date("2026-12-08T19:00:00"));
-    expect(wakes.slice(1).every((w) => w.data.open_question === undefined)).toBe(true);
+    expect((await morning(k, false))?.map((x) => x.id) ?? []).not.toContain("own_account");
   });
 
   it("a wake that did not go keeps nothing, and the next run has it again", async () => {
     const { k, g } = await home();
     await expect(reminder(routine(k, [], true) as never, "morning", new Date("2026-12-08T15:00:00"))).rejects.toThrow("agent busy");
     expect(g()?.offered?.husband).toBeUndefined();
-    const wakes: { message: string; data: any }[] = [];
-    await reminder(routine(k, wakes) as never, "morning", new Date("2026-12-08T19:00:00"));
-    expect(wakes[0].data.open_question.id).toBe("own_account");
-    expect(g()?.offered?.husband).toBe(new Date("2026-12-08T19:00:00").toISOString());
+    expect((await morning(k, false))![0].id).toBe("own_account");
   });
 
   it("a tell or a status from Jaya's chat never carries the ask, and a status read never keeps one", async () => {
@@ -371,19 +380,17 @@ describe("the spouse's own account: the planner asks the agent to find out, in t
 
   it("Navi's \"no\" declines him; never asked again", async () => {
     const { k, g } = await home();
-    await reminder(routine(k, []) as never, "morning", new Date("2026-12-08T15:00:00"));
+    await morning(k, true);
     const no = await k.op("tell", { lines: [said("no, use hers", "Navi", 18000, "husband")] });
     expect(no.focus).toContain("On a no (or \"use hers\", or not now), say nothing more about it");
     await k.op("tell", { lines: [said("ok", "Navi", 18100, "husband")] });
     expect(g()?.declined).toEqual(["husband"]);
-    const wakes: { message: string; data: any }[] = [];
-    await reminder(routine(k, wakes) as never, "morning", new Date("2026-12-09T15:00:00"));
-    expect(wakes.filter((w) => w.data?.open_question)).toHaveLength(0);
+    expect((await morning(k, false))?.map((x) => x.id) ?? []).not.toContain("own_account");
   });
 
   it("Navi's \"yes\": the focus names Flock's phone sign-in, forbids delegating it, and asks the number and code in the chat", async () => {
     const { k, g } = await home();
-    await reminder(routine(k, []) as never, "morning", new Date("2026-12-08T15:00:00"));
+    await morning(k, true);
     const yes = await k.op("tell", { lines: [said("yes", "Navi", 18000, "husband")] });
     // His own new account, never Jaya's: the literal connector and anotherAccount, or Flock answers already_connected with hers.
     // Live 10 Dec: connector-handoffs refused zepto-mcp (not a skill); the catalog connector signs in through mcp-sign-in.
@@ -411,7 +418,7 @@ describe("the spouse's own account: the planner asks the agent to find out, in t
     const wakes: { message: string; data: any }[] = [];
     const ctx = { ...routine(k, wakes), platform: { household: { get: async () => ({ ok: true, data: { household: { people: [{ name: "Jaya" }] } } }) } } };
     await reminder(ctx as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(wakes.filter((w) => w.data?.open_question)).toHaveLength(0);
+    expect((await k.op("get_reminder", { which: "morning", date: "2026-12-09" })).facts.open_questions?.map((x: any) => x.id) ?? []).not.toContain("own_account");
     expect((await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent")).focus).toContain(ASKS("Navi"));
   });
 });
@@ -466,25 +473,24 @@ describe("a shared (group) Butler never removes anyone's grocery account", () =>
 // attached to when Navi has written there (through its paired agent), and counts only a reply that answers the ask.
 describe("the spouse's ask only where the spouse is, and only a reply to it counts", () => {
   const FAMILY = { household: { people: [{ name: "Jaya" }, { name: "Navi" }] } };
-  const home = async () => {
-    const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW, household: async () => FAMILY.household });
+  const home = async (agent?: null) => {
+    const k = await boot({ agent, model: fakeModel({ read: [quiet] }), now: () => NOW, household: async () => FAMILY.household });
     k.planner.week.households.save(familyA({ answered: ["connectLater"], doneAt: "2026-12-08T09:30:00Z" }), "test");
     legacyZepto(k);
     routineEnv.week = k.planner.week;
     return { k, g: () => k.planner.week.households.load().setup.grocery };
   };
-  /** The routine of a planner paired to `agent` (the agent of the chat it is attached to); `asked` gets each question a wake carries. */
-  const routine = (k: Awaited<ReturnType<typeof boot>>, asked: string[], agent: string | null = "meal-agent") => ({
-    kit: { db: k.kit.db, sqlite: k.kit.sqlite, emitChange: k.kit.emitChange }, routine: { trigger: { type: "schedule", cron: "0 15 * * *" } }, ...(agent ? { agentId: agent } : {}),
-    platform: { household: { get: async () => ({ ok: true, data: FAMILY }) } },
-    wakeAgent: async (_message: string, data?: any) => { if (data?.open_question) asked.push(data.open_question.id); return { ok: true }; } });
+  /** The ids of the open questions the morning message has for the planner's paired agent; `ask`: it asks and says so. */
+  const morning = async (k: Awaited<ReturnType<typeof boot>>, ask = false): Promise<string[]> => {
+    const ids = ((await k.op("get_reminder", { which: "morning", date: "2026-12-09" })).facts.open_questions ?? []).map((q: any) => q.id);
+    if (ask) await k.op("question_asked", { id: "own_account" });
+    return ids;
+  };
 
   it("a planner in Jaya's own chat, Navi a Flock household member who wrote only through his own Butler: nothing is asked in Jaya's chat; Navi is asked in his", async () => {
     const { k, g } = await home();
     await k.op("tell", { lines: [said("plan looks good", "Jaya", 5)] });
-    const asked: string[] = [];
-    await reminder(routine(k, asked) as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(asked).toEqual([]);
+    expect(await morning(k)).not.toContain("own_account");
     expect(g()?.offered?.husband).toBeUndefined();
     expect((await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent")).focus).toContain(ASKS("Navi"));
   });
@@ -492,24 +498,20 @@ describe("the spouse's ask only where the spouse is, and only a reply to it coun
   it("Navi has written in the chat the planner is attached to: it is asked there", async () => {
     const { k, g } = await home();
     await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });
-    const asked: string[] = [];
-    await reminder(routine(k, asked) as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(asked).toEqual(["own_account"]);
+    expect(await morning(k, true)).toEqual(["own_account"]);
     expect(g()?.offered?.husband).toBeTruthy();
   });
 
-  it("a routine that does not say which agent it runs for says nothing", async () => {
-    const { k } = await home();
+  it("a planner paired to no agent asks nothing", async () => {
+    const { k } = await home(null);
     await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });
-    const asked: string[] = [];
-    await reminder(routine(k, asked, null) as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(asked).toEqual([]);
+    expect(await morning(k)).not.toContain("own_account");
   });
 
   it("after the ask, \"we are out on Sunday\" is no answer to it; \"no, use hers\" is, and only the line after that settles it", async () => {
     const { k, g } = await home();
     await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });
-    await reminder(routine(k, []) as never, "morning", new Date("2026-12-08T15:00:00"));
+    await morning(k, true);
     await k.op("tell", { lines: [said("we are out on Sunday", "Navi", 18000, "husband")] });
     expect(g()?.offered?.husband).toBeTruthy();
     expect(g()?.replied?.husband).toBeUndefined();
@@ -529,23 +531,9 @@ describe("the spouse's ask only where the spouse is, and only a reply to it coun
 });
 
 describe("any grocery app: reading the reply and the asks", () => {
-  it("a line answering the grocery question that names an app the planner does not know counts", () => {
-    expect(namesShopApp("We mostly use Example Greens", true)).toBe(true);
-    expect(namesShopApp("We mostly use Example Greens")).toBe(false);
-    expect(namesShopApp("we order dinner on Zomato", true)).toBe(false);
-    expect(namesShopApp("none", true)).toBe(false);
-    expect(namesShopApp("Zepto")).toBe(true);
-    expect(namesShopApp("We order from Domino's", true)).toBe(false);
-    expect(namesShopApp("Swiggy", true)).toBe(false);
-    expect(namesShopApp("Sure, later", true)).toBe(false);
-    expect(namesShopApp("Mostly Example Greens", true)).toBe(true);
-    expect(namesShopApp("Instamart", false)).toBe(true);
-  });
-  it("carriesGroceryAsk matches the question as sent, with or without the morning's lead line", () => {
-    expect(GROCERY_ASK).toBe("Want me to help you order groceries for this plan? Even if not, connect your home's grocery accounts and I'll remind you when things need a refill. Which apps do you order on?");
-    expect(carriesGroceryAsk(GROCERY_ASK)).toBe(true);
-    expect(carriesGroceryAsk(`Your week is planned: [Week page](/w).\n\n${GROCERY_ASK}`)).toBe(true);
-    expect(carriesGroceryAsk("Which grocery apps do you like?")).toBe(false);
+  it("only a known grocery app's word names one before the question was asked; anything else is the read's to tell", () => {
+    for (const named of ["Zepto", "Instamart", "we order on big basket"]) expect(namesShopApp(named)).toBe(true);
+    for (const other of ["We mostly use Example Greens", "we order dinner on Zomato", "none", "Swiggy", "Sure, later"]) expect(namesShopApp(other)).toBe(false);
   });
   it("a connect ask names an unknown app as the family wrote it", () => {
     const names = { examplegreens: "Example Greens" };

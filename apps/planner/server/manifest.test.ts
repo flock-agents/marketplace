@@ -8,7 +8,7 @@ import { PLAN_SYSTEM } from "./core/plan";
 import { READ_SYSTEM } from "./core/read";
 import { REPLY_SYSTEM } from "./core/reply";
 import { SCORE_SYSTEM } from "./core/score";
-import { factsSay, SEND_ASK, SEND_PLAN } from "./core/routes";
+import { FACTS_SAY, SEND_PLAN } from "./core/routes";
 import { SEND_PLAN_RULE } from "./setupFocus";
 import { FESTIVAL_PROMPT, NEWS_PROMPT, WEEK_PROMPT } from "./routines/weekly-plan";
 import { REMINDER_PROMPT } from "./routines/reminders";
@@ -371,7 +371,7 @@ describe("the agent's interface", () => {
     expect(skill).toContain("Never drop it, never swap it for a later topic.");
     expect(skill).toContain("Your own lines are only messages you really sent");
     expect(skill).not.toContain("message_sent");
-    expect(operations.find((o) => o.name === "tell")!.description).toContain("A message (the first plan's answers before then, or the Meal Planner's own grocery question) is sent exactly as written, as its own message");
+    expect(operations.find((o) => o.name === "tell")!.description).toContain("A message (the first plan's answers, before then) is sent exactly as written, as its own message");
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
@@ -392,9 +392,18 @@ describe("the agent's interface", () => {
     expect(setupSkill).not.toMatch(/who else eats/i);
   });
 
+  it("a yes orders only when it is clear that it is for the cart: said once, over every open question, and with order_cart", () => {
+    const replies = guide.slice(guide.indexOf("## What the family replies"), guide.indexOf("## The cart and ordering"));
+    expect(replies).toStartWith("## What the family replies\n\n**When it is not clear what a yes is for, nothing is ordered until they say.**");
+    expect(replies).not.toMatch(/"order" or "yes"/);
+    expect(operations.find((o) => o.name === "order_cart")!.description).toContain("When it is not clear what a yes was for, do not call this: ask what they meant.");
+    // A question counts as asked only by its id, in the turn it was asked.
+    for (const text of [guide, operations.find((o) => o.name === "question_asked")!.description]) expect(text).toMatch(/(in that same turn|in the turn you ask it)/);
+  });
+
   it("no prompt says how or where a message is delivered: that is Flock's", () => {
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8");
-    const prompts = [guide, setupSkill, JSON.stringify(operations), SEND_PLAN, SEND_ASK, factsSay(true), SEND_PLAN_RULE];
+    const prompts = [guide, setupSkill, JSON.stringify(operations), SEND_PLAN, FACTS_SAY, SEND_PLAN_RULE];
     for (const text of prompts) expect(text).not.toMatch(/send_to|same in every chat|only `?---|Flock sends each part/i);
   });
 

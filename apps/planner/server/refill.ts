@@ -25,18 +25,13 @@ export const refillAsk = (items: readonly string[]): OpenQuestion => ({ id: "ref
   why: `from their orders, this is what the home buys regularly: ${items.join("; ")}. Until they say yes nothing goes on a cart because it is running out`,
   then: "a yes is set_refill_reminders { on: true }, a no { on: false }; neither orders anything" });
 
-/** The question when it is due on the morning message `key` (reminder.ts), else null: a read made it due and it has not gone, or
- *  it went with this same message, built again. Never once they answered. */
-export function refillQuestion(db: Db, stored: Stored, key: string): OpenQuestion | null {
+/** The question when it is due (questions.ts), else null: a read made it due and it was neither asked nor answered. */
+export function refillQuestion(db: Db, stored: Stored): OpenQuestion | null {
   const g = stored.setup.grocery;
-  if (!g || g.refill !== undefined) return null;
-  const due = g.refillAskedAt ? g.refillAskedIn === key : g.refillAskDue === true;
-  const items = due ? boughtList(db) : [];
+  if (!g || g.refill !== undefined || g.refillAskedAt || !g.refillAskDue) return null;
+  const items = boughtList(db);
   return items.length ? refillAsk(items) : null;
 }
-/** The question went with the morning message `key`: asked once, whatever is read later. */
-export const refillAsked = (stored: Stored, key: string, at: string): Stored =>
-  ({ ...stored, setup: { ...stored.setup, grocery: { ...stored.setup.grocery, refillAskDue: false, refillAskedAt: at, refillAskedIn: key } } });
 
 /** The app the house's past orders came from most (distinct orders per app, a connected app only); null when none, or a tie. */
 export function mostOrderedApp(db: Db): GroceryApp | null {

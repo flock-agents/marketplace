@@ -9,15 +9,13 @@ import { house } from "../db/schema";
 import { addDays, householdClock, todayStr } from "../dates";
 import { hasModel } from "../model";
 import { FIRST_PLAN_LEAD_HOURS } from "../core/setup";
-import { getHouse, houseAppNames, houseView, isObject, namedApps, readUntil, shoppingApps } from "../family";
+import { getHouse, houseView, isObject, readUntil, shoppingApps } from "../family";
 import { familyKnown } from "../gate";
 import { householdOf } from "../platform";
-import { sendTo } from "../core/sendTo";
 import { buildReminder, changeRoutineTime, type Which } from "../reminder";
 import { weekLink } from "../messages";
-import { spouseAskDue } from "../core/grocery";
+import { spouseQuestion } from "../questions";
 import { hasPlan } from "./starts";
-import type { OpenQuestion } from "../dailyFacts";
 import { routineEnv, wake, type RoutineCtx } from "./ctx";
 
 /** The time of day a routine runs at, as "HH:MM", read from its trigger as Flock sends it (`{ type: "schedule", cron }`, or
@@ -47,13 +45,12 @@ export function recordTime(ctx: RoutineCtx, column: "morning_time" | "prep_time"
 /** What the agent does when a daily message wakes it, as the app's operations in the order they are called. The carts are copied to
  *  their apps before it writes to anyone, so the delivery gap it reads is the app's cart as it now is. */
 export const REMINDER_PROMPT = (which: Which): string => [
-  `${which === "morning" ? "The morning message about tomorrow's meals and tomorrow's cart" : "The evening message about tonight's prep"} is due. The data below has \`which\`, \`date\` (the day of the meals it is about), \`connected\` (the shopping apps the family signed in to), \`since\` (how far you read each app's order history) and, at times, \`open_question\` (what the Meal Planner would like to know: \`find_out\`, \`why\`, and \`then\`, what to do with the answer).`,
+  `${which === "morning" ? "The morning message about the next day's meals and cart" : "The evening message about the prep to do at home"} is due. The data below has \`which\`, \`date\` (the day of the meals it is about), \`connected\` (the shopping apps the family signed in to) and \`since\` (how far you read each app's order history).`,
   "1. Never read the shops' orders yourself: the planner reads them in the background, and holds back what it cannot know yet.",
-  `2. get_reminder { which: "${which}", date } with the \`date\` from the data. If it answers \`empty\`: true and there is no \`open_question\`, stop: there is nothing new for them.`,
+  `2. get_reminder { which: "${which}", date } with the \`date\` from the data. If it answers \`empty\`: true, stop: there is nothing new for them.`,
   "3. For each cart in `carts` with sync: true (only a Zepto or Instamart cart with changes not copied yet), put the same lines in that app's cart with its connector, then sync_cart what the app's cart now holds (its delivery gap included). Copy no other cart now: a Blinkit, BigBasket or Amazon cart is built on the shop only after the family says order.",
-  `4. Call get_reminder { which: "${which}", date } again with the same date: nothing is added twice, and \`free_delivery_short\` now comes from the app's cart. Its \`facts\` are what this is about; decide whether, what and how to tell the family, as its \`facts_say\` says.`,
+  `4. Call get_reminder { which: "${which}", date } again with the same date: nothing is added twice, and each cart's \`free_delivery_short\` now comes from the app's cart. Its \`facts\` are what this is about; decide whether, what and how to tell the family, as its \`facts_say\` says.`,
   "5. For each order in `facts.ordered` (Order without asking is on; a retry lists the same ones): check out on its app as the guide says, then record_order { order_id, placed: true, app_order_ref }.",
-  "6. The family's replies. About the cart: \"remove the curd\" (or \"we still have curd\") is set_cart_line { item, qty: 0 }; \"add dal\" is set_cart_line { item, qty }; \"order\" or \"yes\" to the cart is order_cart { app } for every app in `facts.cart`, called FIRST, before anything else you say or ask (the payment question included), then check out as the guide says and record_order. About the meals, a dish or the prep (\"change Tuesday dinner\", \"we buy it ready\"): tell { lines } with what you wrote first, as your own line ({ who: \"Butler\" }), then their words; \"go ahead\" or no reply, no call. A new time is set_reminder_time { time } in 24-hour HH:MM, with which: \"prep\" only when they ask to move the prep reminder (\"send the prep at 9 pm\"); a time with no message named moves the morning message. An answer to an open question: do its `then`. Never ask what was cooked or how a dish went.",
 ].join("\n");
 
 /** One daily message's run: record its time; for a family the app knows, wake the agent when the message has something to say
@@ -73,7 +70,7 @@ export async function reminder(ctx: RoutineCtx, which: Which, now: Date = new Da
   }
   // The rolling plan first (owner, 11 Dec): the next 7 days always planned, so tomorrow's meals are there.
   await topUpAhead(ctx, now);
-  await remind(ctx, which, now, await spouseQuestion(ctx));
+  await remind(ctx, which, now);
 }
 
 /** The prep message's time the upgrade asked for (house.prep_time_wanted: a home that had moved its evening reminder into the
@@ -115,27 +112,17 @@ export async function topUpAhead(ctx: RoutineCtx, now: Date): Promise<void> {
   } catch (e) { console.warn("[planner] top-up failed; the reminder goes on with what is planned", e); }
 }
 
-type SpouseQuestion = { person: string; question: OpenQuestion };
-/** The question about the spouse's own account (grocery.ts spouseAskDue, owner 9 Dec), only where the spouse has written: the chat
- *  this routine's agent relays (grocery.ts spouseReached). Null when not due. */
-async function spouseQuestion(ctx: RoutineCtx): Promise<SpouseQuestion | null> {
-  const week = routineEnv.week;
-  if (!week) throw new Error("the week's readers are not set up");
-  const stored = week.households.load();
-  const to = sendTo(await householdOf(ctx.platform), stored.household);
-  return spouseAskDue(stored, shoppingApps(ctx.kit.db).connections, namedApps(ctx.kit.db), to, ctx.agentId ? `agent:${ctx.agentId}` : null, houseAppNames(ctx.kit.db));
-}
-
-/** Wakes the agent for the message when it is about something, or with the spouse's question (`ask`), kept as asked once the wake
- *  went: a wake that failed keeps nothing and the next run has it again. */
-async function remind(ctx: RoutineCtx, which: Which, now: Date, ask: SpouseQuestion | null = null): Promise<void> {
+/** Wakes the agent for the message when it is about something. Whether its question was asked is the agent's to say (questions.ts):
+ *  the wake keeps nothing. */
+async function remind(ctx: RoutineCtx, which: Which, now: Date): Promise<void> {
   const { db } = ctx.kit;
   const date = addDays(todayStr(now), 1);
   const { connected } = shoppingApps(db);
   const week = routineEnv.week;
   if (!week) throw new Error("the week's readers are not set up");
-  const r = buildReminder(db, week, which, now, { dryRun: true, date, link: (w) => weekLink(routineEnv.basePath, w) });
-  if (r.empty && !ask && !(which === "morning" && connected.length)) return;
+  const own = which === "morning" ? spouseQuestion(db, week.households.load(), await householdOf(ctx.platform), ctx.agentId ? `agent:${ctx.agentId}` : null) : null;
+  const r = buildReminder(db, week, which, now, { dryRun: true, date, link: (w) => weekLink(routineEnv.basePath, w), own });
+  if (r.empty && !(which === "morning" && connected.length)) return;
   // How far the agent woken read each app: its own reading only, so orders another person's agent gave from that person's
   // account never make this one skip its own. A run that does not say which agent it wakes gets the earliest reading of each
   // app: orders read twice are recorded once, orders skipped are lost. An account read with import_order_history's `account`
@@ -143,12 +130,7 @@ async function remind(ctx: RoutineCtx, which: Which, now: Date, ask: SpouseQuest
   const synced = houseView(getHouse(db)).history_synced;
   const mine = (app: string) => (ctx.agentId ? readUntil(synced, app, `agent:${ctx.agentId}`, true) : Object.values(synced[app]).sort()[0] ?? null);
   const since = Object.fromEntries(Object.keys(synced).map((app) => [app, mine(app)]).filter((e): e is [string, string] => !!e[1]));
-  await wake(ctx, REMINDER_PROMPT(which),
-    { which, date, connected, since, ...(ask ? { open_question: ask.question } : {}) });
-  if (!ask) return;
-  const cur = week.households.load();
-  week.households.save({ ...cur, setup: { ...cur.setup, grocery: { ...cur.setup.grocery,
-    offered: { ...cur.setup.grocery?.offered, [ask.person]: now.toISOString() } } } }, "app");
+  await wake(ctx, REMINDER_PROMPT(which), { which, date, connected, since });
 }
 
 export const morningMessage = (ctx: RoutineCtx, now?: Date) => reminder(ctx, "morning", now);

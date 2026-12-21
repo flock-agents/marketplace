@@ -15,7 +15,7 @@ import { dateOf, flag } from "./meals";
 import { imageUrl, normItem, parsePack, positive, productFor, productId, rememberProduct, setItemImage, toBase, type ProductInput } from "./products";
 import { cycleText, notRemindedWhy, pantryStatus, pattern, quantityText, runOut, tagEvents, type Ev, type ItemState } from "./estimate";
 import { boughtElsewhere, emitAll, linesOf, markPaid, setOrderRef, type Change, type OrderRow } from "./cart";
-import { noteImport, noteOrdersRead } from "./ordersRead";
+import { noteImport } from "./ordersRead";
 import { addAka, akaOf, itemByAka, matchItems } from "./itemMatch";
 import { NO_MODEL, type ModelCall } from "./model";
 import { refillOnIn } from "./refill";
@@ -391,7 +391,6 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
     emitAll(emit, lineChanges);
     const probably = out.filter((r) => r.confident && r.run_out && r.run_out <= day && !r.subscription && !r.dont_ask && r.last_bought)
       .map((r) => ({ item: r.name, days_ago: daysBetween(r.last_bought!, day) })).sort((x, y) => y.days_ago - x.days_ago);
-    noteOrdersRead(by, app, (opts.now ?? (() => new Date()))().getTime());
     noteImport({ by, app, account, refs: kept.flatMap((o) => (o.ref ? [o.ref] : [])) });
     return { body: { recorded, duplicates, skipped_old: read.length - kept.length - future, skipped_future: future,
       probably_out: probably, read_until: readTo(houseView(getHouse(db)).history_synced), said: boughtSaid(db) } };

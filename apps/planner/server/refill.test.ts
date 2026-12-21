@@ -29,7 +29,7 @@ const asked = (r: any): any => (r.facts.open_questions ?? []).find((q: any) => q
 const QUESTION = expect.objectContaining({ id: "refill_reminders", why: expect.stringMatching(/regularly: milk \(.+\)\./) });
 
 describe("the refill question when a read ends", () => {
-  it("something to show: due, and the next morning message carries it, once per home", async () => {
+  it("something to show: due, and the morning message carries it until it was asked, once per home", async () => {
     let now = new Date(2026, 10, 23, 9);
     const k = await home(() => now);
     hook(k)({ state: "done" });
@@ -44,7 +44,10 @@ describe("the refill question when a read ends", () => {
     const first = await k.op("get_reminder", { which: "morning", date: TUE });
     expect(asked(first)).toEqual(QUESTION);
     expect((await k.op("get_reminder", { which: "morning", date: TUE })).facts).toEqual(first.facts);
-    // Another read, another morning: not asked again.
+    // Given is not asked: until the agent says it asked it, a later morning has it again. Then never, whatever is read.
+    expect(grocery(k)?.refillAskedAt).toBeUndefined();
+    expect(await k.op("question_asked", { id: "refill_reminders" })).toEqual({ ok: true, id: "refill_reminders" });
+    expect(grocery(k)).toMatchObject({ refillAskDue: false, refillAskedAt: now.toISOString() });
     hook(k)({ state: "done" });
     now = new Date(2026, 10, 24, 9);
     expect(asked(await k.op("get_reminder", { which: "morning", date: WED }))).toBeUndefined();
@@ -63,28 +66,21 @@ describe("the refill question when a read ends", () => {
     expect(grocery(k)?.refillAskedAt).toBeUndefined();
     now = new Date(2026, 10, 24, 9);
     expect(asked(await k.op("get_reminder", { which: "morning", date: WED }))).toEqual(QUESTION);
-    // Asked this morning: looking at the same day's message in the evening does not ask it again.
     now = new Date(2026, 10, 24, 20);
     expect(asked(await k.op("get_reminder", { which: "morning" }))).toBeUndefined();
   });
 
-  it("a run cut short after the message was built loses nothing: run again with its date, past midnight too, it still asks", async () => {
+  it("a run cut short after the message was built loses nothing: run again with its date, past midnight too, it still has the question", async () => {
     let now = new Date(2026, 10, 23, 23, 50);
     const k = await home(() => now);
     hook(k)({ state: "done" });
     expect(asked(await k.op("get_reminder", { which: "morning", date: TUE }))).toEqual(QUESTION);
     now = new Date(2026, 10, 24, 0, 10);
     expect(asked(await k.op("get_reminder", { which: "morning", date: TUE }))).toEqual(QUESTION);
-    // A build that fails before it is done keeps nothing: the question is still due.
-    const other = await home(() => now);
-    hook(other)({ state: "done" });
-    other.planner.week.households.save = new Proxy(other.planner.week.households.save, { apply: (save, self, args) => { Reflect.apply(save, self, args); throw new Error("cut short"); } });
-    expect(() => buildReminder(other.kit.db, other.planner.week, "morning", now, { dryRun: false, date: WED })).toThrow("cut short");
-    expect(grocery(other)).toMatchObject({ refillAskDue: true });
-    expect(grocery(other)?.refillAskedAt).toBeUndefined();
+    expect(grocery(k)).toMatchObject({ refillAskDue: true });
   });
 
-  it("the daily message turned off: never asked, however many orders are read; turned on again, the next morning message asks once", async () => {
+  it("the daily message turned off: never asked, however many orders are read; turned on again, the next morning message has it", async () => {
     let now = new Date(2026, 10, 23, 9);
     const k = await home(() => now);
     for (const day of [23, 24, 25]) {
@@ -94,8 +90,6 @@ describe("the refill question when a read ends", () => {
     }
     now = new Date(2026, 10, 26, 9);
     expect(asked(await k.op("get_reminder", { which: "morning", date: "2026-11-27" }))).toEqual(QUESTION);
-    now = new Date(2026, 10, 27, 9);
-    expect(asked(await k.op("get_reminder", { which: "morning", date: "2026-11-28" }))).toBeUndefined();
   });
 
   it("a read that stopped, or nothing to show, makes nothing due; an answer before it went drops it", async () => {

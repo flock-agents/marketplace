@@ -32,7 +32,7 @@ describe("the short setup's order", () => {
     for (const apps of [{}, { named: ["zepto"] }, { named: ["zepto"], connected: [] }]) {
       const s = setupStatus(input(home(), {}, apps));
       expect(s.step.do).toBe("ask");
-      expect(s.groceryAsk).toBeUndefined();
+      expect(s.groceryDue).toBeUndefined();
     }
   });
 

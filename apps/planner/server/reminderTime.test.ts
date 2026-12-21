@@ -21,17 +21,23 @@ const questions = (r: any): any[] => r.facts.open_questions ?? [];
 const asked = (r: any): string[] => questions(r).map((q) => q.id);
 
 describe("the reminder time, asked once", () => {
-  it("time asked once", async () => {
+  it("in the message until it was asked, then never", async () => {
     const k = await start({ connected: true });
     const first = await k.morning();
     expect(questions(first)).toEqual([timeQuestion("09:00")]);
-    expect(questions(first)[0].find_out).toContain("9 am");
+    expect(questions(first)[0].why).toContain("9 am");
     expect(questions(first)[0].then).toContain("set_reminder_time");
     k.day(24);
     k.plan([{ date: "2026-11-25", slot: "Lunch", dishes: [{ name: "dal" }] }]);
+    expect(asked(await k.morning())).toEqual(["message_time"]);
+    await k.op("question_asked", { id: "message_time" });
     const second = await k.morning();
     expect(second.empty).toBe(false);
     expect(asked(second)).toEqual([]);
+  });
+  it("asks what time, never something a yes could answer", () => {
+    expect(timeQuestion("09:00").find_out).toMatch(/^what time/);
+    expect(timeQuestion("09:00").then).toContain("a yes or an ok answers nothing here");
   });
   it("the same reminder built again (the agent's second call) has the same question", async () => {
     const k = await start({ connected: true });
@@ -41,7 +47,7 @@ describe("the reminder time, asked once", () => {
   it("names the time the morning routine really runs at, half hours as 7:30 am", async () => {
     const k = await start({ connected: true });
     k.kit.sqlite.run("UPDATE house SET morning_time = '07:30'");
-    expect(questions(await k.morning())[0].find_out).toContain("7:30 am");
+    expect(questions(await k.morning())[0].why).toContain("7:30 am");
   });
   it("an empty reminder says nothing and does not use the ask up", async () => {
     const k = await start({ plan: false });
@@ -88,24 +94,25 @@ describe("set_reminder_time", () => {
 describe("the connect question for homes with no grocery app", () => {
   const setDone = (k: Awaited<ReturnType<typeof start>>) =>
     k.planner.week.households.save({ household: emptyHousehold(), setup: { ...emptySetup(), doneAt: "2026-11-01T00:00:00.000Z" } }, "t");
-  it("existing home asked to connect once", async () => {
+  it("existing home asked to connect, until it was asked", async () => {
     const k = await start();
     setDone(k);
-    const first = await k.morning();
-    expect(questions(first).at(-1)).toEqual(CONNECT_QUESTION);
-    expect(k.planner.week.households.load().setup.grocery?.reofferedAt).toBeTruthy();
-    const again = await k.morning();   // the agent's second call of the same reminder
-    expect(questions(again).at(-1)).toEqual(CONNECT_QUESTION);
+    expect(questions(await k.morning())).toEqual([CONNECT_QUESTION]);
+    expect(k.planner.week.households.load().setup.grocery?.reofferedAt).toBeFalsy();
     k.day(24);
     k.plan([{ date: "2026-11-25", slot: "Lunch", dishes: [{ name: "dal" }] }]);
+    expect(questions(await k.morning())).toEqual([CONNECT_QUESTION]);
+    await k.op("question_asked", { id: "connect_app" });
     expect(asked(await k.morning())).not.toContain("connect_app");
   });
-  it("an existing home's first reminder carries both questions, time first, and a repeat has the same", async () => {
+  it("one question a message, the most useful first: to connect, then, once that was asked, the time", async () => {
     const k = await start();
     setDone(k);
     const first = await k.morning();
-    expect(asked(first)).toEqual(["message_time", "connect_app"]);
+    expect(asked(first)).toEqual(["connect_app"]);
     expect((await k.morning()).facts).toEqual(first.facts);
+    await k.op("question_asked", { id: "connect_app" });
+    expect(asked(await k.morning())).toEqual(["message_time"]);
   });
   it("not asked when connected", async () => {
     const k = await start({ connected: true });

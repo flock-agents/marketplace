@@ -15,7 +15,7 @@ import { appLabel, list, refuse, shoppingApps, type Db, type Emit } from "./fami
 import { itemFor, recomputeItem, recordPurchase, type ItemRow } from "./items";
 import { imageFor, normItem, parsePack, productFor, setItemImage } from "./products";
 import { todayStr } from "./dates";
-import { totalOf } from "./dailyFacts";
+import { cartItem, totalEstimate, type CartItem } from "./dailyFacts";
 
 export type OrderRow = typeof orders.$inferSelect;
 export type LineRow = typeof order_lines.$inferSelect;
@@ -194,12 +194,12 @@ export function startOrdering(tx: Db, cart: OrderRow, by: string, opts: CartOpts
   opts.changes?.push(["orders", cart.id, "update", by]);
 }
 
-export type OrderAnswer = { order_id: string; app: string; app_name: string; lines: LineRow[]; total: number | null; already?: true };
+export type OrderAnswer = { order_id: string; app: string; app_name: string; lines: (CartItem & { id: string; product_id: string | null; pack: string | null })[]; total_estimate: number | null; already?: true };
 
-/** What is being ordered on a cart: its lines and what they cost (null when a line has no price). */
+/** What is being ordered on a cart: its lines and about what they cost (dailyFacts.ts totalEstimate). */
 export function orderAnswer(db: Db, o: OrderRow, already = false): OrderAnswer {
   const lines = linesOf(db, o.id).filter((l) => (l.qty ?? 0) > 0);
-  return { order_id: o.id, app: o.app, app_name: appLabel(db, o.app), lines, total: totalOf(lines), ...(already ? { already: true as const } : {}) };
+  return { order_id: o.id, app: o.app, app_name: appLabel(db, o.app), lines: lines.map((l) => ({ id: l.id, product_id: l.product_id, pack: l.pack, ...cartItem(o.app, l) })), total_estimate: totalEstimate(o.app, lines), ...(already ? { already: true as const } : {}) };
 }
 
 /** A yes to one app's cart: order_cart, and the reminder when Order without asking is on. One order at a time per app: while one

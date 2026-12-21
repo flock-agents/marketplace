@@ -10,8 +10,9 @@ const MON = "2026-11-23", TUE = "2026-11-24";
 
 // The prep is the evening message's (prepReminder.test.ts): the morning plan has none while the two times differ.
 const MEALS = [{ date: TUE, day: "Tuesday", meal: "Breakfast", dishes: "poha" }, { date: TUE, day: "Tuesday", meal: "Lunch", dishes: "rajma chawal, bhindi" }];
-const CURD = { item: "curd", name_on_app: "Mother Dairy curd", qty: 1, price: 50 }, BREAD = { item: "bread", name_on_app: "Harvest Gold bread", qty: 1, price: 45 };
-const CART = [{ app: "Zepto", items: [CURD, BREAD], total: 95 }];
+const CURD = { item: "curd", name_on_app: "Mother Dairy curd", qty: 1, price_estimate: 50 }, BREAD = { item: "bread", name_on_app: "Harvest Gold bread", qty: 1, price_estimate: 45 };
+const ZEPTO = { app: "Zepto", for_date: TUE, day: "Tuesday" };
+const CART = [{ ...ZEPTO, items: [CURD, BREAD], total_estimate: 95 }];
 
 const at = (day: number, hour: number, minute = 0, month = 10) => new Date(2026, month, day, hour, minute).getTime();
 
@@ -74,7 +75,7 @@ describe("the reminder", () => {
     const k = await start();
     await gap(k, 35);
     const r = await k.reminder("morning");
-    expect(r.facts).toEqual({ meals: MEALS, cart: CART, free_delivery_short: { app: "Zepto", rupees: 35 } });
+    expect(r.facts).toEqual({ meals: MEALS, cart: [{ ...CART[0], free_delivery_short: 35 }] });
     expect(r).toMatchObject({ which: "morning", date: TUE, empty: false, added: [{ app: "zepto", item: "curd" }, { app: "zepto", item: "bread" }] });
     // Due by their stated cycles, for tomorrow, as many packs as the remembered product needs. Atta and toor dal, bought only
     // twice, are not put on; nothing waits on the cart at 0.
@@ -100,11 +101,12 @@ describe("the reminder", () => {
       k.clock(day, 9, 0, 11);
       said.push(...((await k.reminder("morning")).facts.cart ?? []));
     }
-    expect(said).toEqual([{ app: "Zepto", items: [{ item: "pasta", qty: 1 }] }]);
+    const pasta = { item: "pasta", qty: 1, price_estimate: null };
+    expect(said).toEqual([{ app: "Zepto", for_date: "2026-12-08", day: "Tuesday", items: [pasta], total_estimate: null }]);
     expect(k.rows("order_lines").map((l) => l.item)).toEqual(["pasta"]);
     // Something new on the cart later: the pasta is named after it, as still there from before.
     await k.op("set_cart_line", { item: "onions", qty: 1 });
-    expect((await k.reminder("morning")).facts.cart).toEqual([{ app: "Zepto", items: [{ item: "onions", qty: 1 }], from_before: [{ item: "pasta", qty: 1 }] }]);
+    expect((await k.reminder("morning")).facts.cart).toEqual([{ app: "Zepto", for_date: "2026-12-14", day: "Monday", items: [{ item: "onions", qty: 1, price_estimate: null }], from_before: [pasta], total_estimate: null }]);
   });
 
   // The berries replay (a live family): asked every day for ever. Two paid purchases are not enough to put it on by itself.
@@ -140,15 +142,26 @@ describe("the reminder", () => {
       zepto: false, "swiggy-instamart": true, "zomato-blinkit": false, bigbasket: false, amazon: false });
   });
 
-  it("the cart's cost: a total on Zepto, none on a shop priced at checkout or with a line that has no price", async () => {
+  it("the cart's cost is an estimate, rounded: none on a shop priced at checkout, no total with a line that has no price", async () => {
     const k = await start({ regulars: false, history: false, plan: false, connected: ["zepto", "blinkit"] });
     await k.op("remember_product", { item: "ghee", app: "blinkit", product_id: "b-ghee", name_on_app: "Amul Ghee", pack: "1 l", price: 600 });
+    await k.op("remember_product", { item: "curd", app: "zepto", product_id: "z-curd", name_on_app: "Mother Dairy curd", pack: "400 g", price: 49.6 });
     await k.op("set_cart_line", { item: "curd", qty: 2 });
     await k.op("set_cart_line", { item: "ghee", qty: 1, app: "blinkit" });
     expect((await k.reminder("morning")).facts.cart).toEqual([
-      { app: "Zepto", items: [{ ...CURD, qty: 2 }], total: 100 }, { app: "Blinkit", items: [{ item: "ghee", name_on_app: "Amul Ghee", qty: 1, price: 600 }] }]);
+      { ...ZEPTO, items: [{ ...CURD, qty: 2 }], total_estimate: 99 }, { ...ZEPTO, app: "Blinkit", items: [{ item: "ghee", name_on_app: "Amul Ghee", qty: 1, price_estimate: null }], total_estimate: null }]);
     await k.op("set_cart_line", { item: "coriander", qty: 1 });
-    expect((await k.reminder("morning")).facts.cart[0]).toEqual({ app: "Zepto", items: [{ ...CURD, qty: 2 }, { item: "coriander", qty: 1 }] });
+    expect((await k.reminder("morning")).facts.cart[0]).toEqual({ ...ZEPTO, items: [{ ...CURD, qty: 2 }, { item: "coriander", qty: 1, price_estimate: null }], total_estimate: null });
+  });
+
+  it("a yes orders the whole open cart, so a line for a later day is in the facts too, with its day and in the cost", async () => {
+    const k = await start({ regulars: false, history: false, plan: false });
+    await k.op("set_cart_line", { item: "curd", qty: 1 });
+    await k.op("set_cart_line", { item: "bread", qty: 1, for_date: "2026-11-28" });
+    expect((await k.reminder("morning")).facts.cart).toEqual([{ ...ZEPTO, items: [CURD], for_later: [{ ...BREAD, for_date: "2026-11-28" }], total_estimate: 95 }]);
+    const ordered = await k.op("order_cart", { app: "zepto" });
+    expect(ordered.lines.map((l: any) => l.item)).toEqual(["curd", "bread"]);
+    expect(ordered.total_estimate).toBe(95);
   });
 
   it("what a planned meal needs goes on tomorrow's cart, with what it is for, though it was never bought", async () => {
@@ -159,7 +172,7 @@ describe("the reminder", () => {
     const r = await k.reminder("morning");
     expect(r.added).toEqual([{ app: "zepto", item: "paneer" }]);
     expect(k.rows("order_lines").map((l) => [l.item, l.qty, l.source, l.for_date, l.for_note])).toEqual([["paneer", 1, "meal", TUE, "for Wednesday's dinner"]]);
-    expect(r.facts.cart).toEqual([{ app: "Zepto", items: [{ item: "paneer", qty: 1 }] }]);
+    expect(r.facts.cart).toEqual([{ ...ZEPTO, items: [{ item: "paneer", qty: 1, price_estimate: null, for_meal: { date: "2026-11-25", day: "Wednesday", meal: "Dinner" } }], total_estimate: null }]);
     // "We still have paneer": taken off, it is not put on again for that meal.
     await k.op("set_cart_line", { item: "paneer", qty: 0 });
     expect(k.rows("item_events").map((e) => [e.kind, e.date])).toEqual([["removed", TUE]]);
@@ -208,7 +221,7 @@ describe("the reminder", () => {
     const k = await start();
     k.clock(28, 19);
     const r = await k.reminder("morning");
-    expect(r.facts).toEqual({ cart: CART });
+    expect(r.facts).toEqual({ cart: [{ ...CART[0], for_date: "2026-11-29", day: "Sunday" }] });
   });
 
   it("order without asking: tomorrow's cart goes to ordering, and the facts say so", async () => {
@@ -218,7 +231,7 @@ describe("the reminder", () => {
     const cart = k.rows("orders");
     expect(cart.map((o) => [o.app, o.status])).toEqual([["zepto", "ordering"]]);
     expect(linesOn(k, cart[0].id).map((l) => [l.item, l.qty, l.source])).toEqual([["curd", 1, "low"], ["bread", 1, "low"]]);
-    expect(r.facts).toEqual({ meals: MEALS, ordered: [{ order_id: cart[0].id, app: "Zepto", items: [CURD, BREAD], total: 95 }] });
+    expect(r.facts).toEqual({ meals: MEALS, ordered: [{ order_id: cart[0].id, app: "Zepto", items: [CURD, BREAD], total_estimate: 95 }] });
   });
 
   it("an app the family has not signed in to: its cart is filled but not marked to copy, and never ordered without asking", async () => {
@@ -355,7 +368,7 @@ describe("the reminder", () => {
       const r = await k.reminder(which);
       expect(JSON.stringify(r.facts)).not.toMatch(/soak the rajma tonight|soak overnight|less spicy/i);
       // The prep is code's own, from the dish (core/prep.ts), never a note's words.
-      expect(r.facts.prep).toEqual(which === "prep" ? ["soak the rajma for tomorrow's lunch"] : undefined);
+      expect(r.facts.prep).toEqual(which === "prep" ? [{ task: "soak the rajma", dish: "Rajma", date: TUE, day: "Tuesday", meal: "Lunch", evening: MON }] : undefined);
     }
   });
 
