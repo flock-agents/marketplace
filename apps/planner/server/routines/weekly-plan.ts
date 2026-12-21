@@ -1,36 +1,34 @@
 // The weekly run (Sunday 11:00): a reminder of the coming week (owner, 11 Dec: "The Sunday message is just a reminder to the
 // user for the upcoming week"). The plan is kept 7 days ahead every day by the morning run's top-up (reminders.ts topUpAhead);
 // here any day of next Monday to Sunday still with no meal is filled the same way (cycle.ts topUp, a safety net), and the agent
-// is woken only to send the family the week as saved, in the app's words (cycle.ts savedMessage), with one question when a
+// is woken only to give the family the week as saved, in the app's words (cycle.ts savedMessage), with one question when a
 // festival the family likely keeps is near (FESTIVAL_PROMPT). Nothing is bought or put on a cart here.
 import { addDays, dayLabel, nextMonday, todayStr } from "../dates";
-import { WEEK_SEND_TEXT } from "../messages";
 import { hasModel, stopSaid } from "../model";
 import { PLAN_LATER } from "../core/cycle";
-import { householdOf } from "../platform";
-import { SEND_TO_LINE, sendTo } from "../core/sendTo";
 import { allNeeds } from "../core/types";
 import { routineEnv, wake, type RoutineCtx } from "./ctx";
 import { householdStore } from "../core/householdStore";
 import { firstPlanUnanswered } from "../core/setup";
 import { recordTime, scheduleTime } from "./reminders";
 
-/** The wake with the coming week as saved: deliver what the app wrote, nothing else. */
+/** The wake with the coming week as saved: what the app wrote, nothing else. */
 export const DELIVER_PROMPT =
-  `Send this message to the family word for word: \`message\` in the data below. ${WEEK_SEND_TEXT} Plan nothing and change nothing: the week is already saved.`;
+  "The week's message for the family is `message` in the data below: use it word for word, as one message. It already holds the only links they need "
+  + "(the Week page, signed in to this app, and a dish's video when it has one): add no other link. Plan nothing and change nothing: the week is already saved.";
 
 /** The safety net of the weekly run (design 03 "After setup"): before the week goes out, the agent passes on anything new about
  *  the family's food it heard that week and did not send yet; update plans again only the meals it changes. */
 export const NEWS_PROMPT = "First, check your memory and this week's chats for anything new about the family's food you have not passed on yet "
   + "(a new diet, a dislike, a visit, a fast): send it to the Meal Planner's update in the family's own words. It plans again only the meals it changes. "
-  + "Then send the week as below; if update answered a `message`, send it right after, word for word.";
+  + "Then give the week as below; if update answered a `message`, add it right after, word for word, as its own message.";
 
 /** The festival question (spec §5.6): not a table or a list, the agent's own judgement, always asked, never assumed. */
 export const FESTIVAL_PROMPT = (weekStart: string): string =>
   `Before ending your turn, look at the week of ${dayLabel(weekStart)} to ${dayLabel(addDays(weekStart, 6))}: if a festival or observance this family likely keeps falls in it `
   + "(judge from the people's names in `family` and what they said about fasts or observances in `observances`; check the date with a calendar or search tool when you have one), "
-  + "send one more short line after the message, asking whether to change anything for it, for example \"<festival> is around <weekday>. Want any changes?\". "
-  + "Always as a question: dates of lunar festivals can be off by a day. Never change the plan for it yourself. No such day: send nothing more.";
+  + "add one more short line after the message, asking whether to change anything for it, for example \"<festival> is around <weekday>. Want any changes?\". "
+  + "Always as a question: dates of lunar festivals can be off by a day. Never change the plan for it yourself. No such day: add nothing more.";
 
 export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promise<void> {
   // Its own rule first (routines/starts.ts): a person who switched it on by hand early gets nothing until the first week is planned.
@@ -64,6 +62,6 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promi
   const h = week.households.load().household;
   const family = h.tree.filter((n) => n.kind !== "household").map((n) => n.name);
   const observances = allNeeds(h).map((x) => x.said.quote).filter(Boolean);
-  await wake(ctx, `${NEWS_PROMPT} ${DELIVER_PROMPT} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(weekStart)}`,
-    { week_start: weekStart, message, send_to: sendTo(await householdOf(ctx.platform), h), family, ...(observances.length ? { observances } : {}) });
+  await wake(ctx, `${NEWS_PROMPT} ${DELIVER_PROMPT} ${FESTIVAL_PROMPT(weekStart)}`,
+    { week_start: weekStart, message, family, ...(observances.length ? { observances } : {}) });
 }

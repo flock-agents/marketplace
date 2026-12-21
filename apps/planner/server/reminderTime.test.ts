@@ -3,6 +3,7 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { GROCERY_ASK } from "./core/grocery";
+import { addDays, todayStr } from "./dates";
 import { emptyHousehold, emptySetup } from "./core/householdStore";
 
 const MON = "2026-11-23", TUE = "2026-11-24";
@@ -15,7 +16,7 @@ const start = async (o: { connected?: boolean; plan?: boolean; platform?: unknow
   if (o.connected) await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
   if (o.plan !== false) k.plan([{ date: TUE, slot: "Lunch", dishes: [{ name: "dal" }] }]);
   const day = (n: number) => { t = new Date(2026, 10, n, 9).getTime(); };
-  const morning = () => k.op("get_reminder", { which: "morning" });
+  const morning = () => k.op("get_reminder", { which: "morning", date: addDays(todayStr(new Date(t)), 1) });
   return Object.assign(k, { day, morning });
 };
 const last = (r: any): string => r.messages[r.messages.length - 1];
@@ -47,6 +48,11 @@ describe("the reminder time, asked once", () => {
     expect(r.empty).toBe(true);
     expect(r.messages.join("")).not.toContain("different time");
     expect(k.rows("house").every((h) => h.time_asked_at == null)).toBe(true);
+  });
+  it("looking at the message with no date does not say it or use it up", async () => {
+    const k = await start({ connected: true });
+    expect((await k.op("get_reminder", { which: "morning" })).messages.join("\n")).not.toContain("Want a different time");
+    expect(last(await k.morning())).toContain(TIME_LINE("9 am"));
   });
   it("a dry run keeps nothing", async () => {
     const k = await start({ connected: true });

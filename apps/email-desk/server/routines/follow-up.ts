@@ -36,10 +36,11 @@ import { createTransport, readAppEnv, type RoutineContext } from "@flock/app-sdk
 import { NO_READ_TURNS, routineCtx, type ReadTurnResult, type RoutineCtx } from "../platform-ext";
 import { getStore } from "../store";
 import { SENT_LIST_MAX, sentQuery } from "../journal";
-import { extractEmailAddress } from "../lib/draft-eligibility";
+import { extractEmailAddress } from "../lib/email-address";
 import { decideNudgeEligibility, nextFollowUpAction, ownerMsgKey, businessDaysSetting, type NudgeThread, type FollowUpStatus } from "../lib/follow-up-rules";
 import { followUpKindForTo } from "../lib/reply-context";
-import { isSentRow } from "../lib/sent-row";
+import { isOwnAddress, isOwnMessage, ownAddressSet } from "../lib/own-message";
+import { ownAddresses } from "../own-addresses";
 import { addBusinessDays } from "../lib/business-days";
 import { parseGmailDate, parseGmailDateTime } from "../lib/gmail-date";
 import { processTimezone } from "../lib/local-day";
@@ -222,6 +223,8 @@ export async function runFollowUpForAccount(
   if (!me) { deps.log(`[email-desk] follow-up ${accountId}: no mailbox address, skipped`); return tally; }
   const now = deps.now();
   const tz = deps.tz();
+  const own = ownAddressSet([me, ...(await ownAddresses(ctx.platform))]);
+  const otherMailboxes = ownAddressSet([...own].filter((a) => a !== me));
 
   // Today's room under the daily limit: TODOs already raised today (a second Run now) count.
   const today = localDateKey(now, tz);
@@ -303,7 +306,8 @@ export async function runFollowUpForAccount(
         prev = getFollowUp(accountId, row.id);
       }
       const last = thread?.messages?.[thread.messages.length - 1];
-      const lastIsOwner = !!last && extractEmailAddress(last.from) === me;
+      // Sent from another of the person's mailboxes: that one's pass follows it up, so a thread both hold raises one TODO.
+      const lastIsOwner = !!last && isOwnMessage(last, own) && !isOwnAddress(last.from, otherMailboxes);
       const key = lastIsOwner ? ownerMsgKey(last!) : null;
       const action = nextFollowUpAction(prev, { lastIsOwner, ownerMsgKey: key });
       if (action === "settle_replied") {
@@ -315,8 +319,9 @@ export async function runFollowUpForAccount(
       const lastMsg = last!;
       const lastAt = parseGmailDateTime(lastMsg.date);
       if (deletedAt !== null && lastAt !== null && lastAt <= deletedAt) { mem.read.add(row.id); continue; }
-      const gate = decideNudgeEligibility(me, thread!, now, cfg.businessDays, tz);
-      const to = (lastMsg.to ?? []).filter((a) => extractEmailAddress(a) !== me);
+      const gate = decideNudgeEligibility(own, thread!, now, cfg.businessDays, tz);
+      const others = (list?: string[]) => (list ?? []).filter((a) => !isOwnAddress(a, own));
+      const to = others(lastMsg.to);
       if (!gate.ok) {
         // The person wrote again since their TODO went up: it is out of date, so it comes down.
         if (prev?.status === "offered") {
@@ -338,7 +343,7 @@ export async function runFollowUpForAccount(
         let rules: FollowUpRules | null = null;
         try { rules = await readRules([kind]); }
         catch (e: any) { deps.log(`[email-desk] follow-up ${accountId}: rules unreadable (${e?.message ?? e}); nothing dropped`); }
-        const people = [...new Set([...(lastMsg.to ?? []), ...(lastMsg.cc ?? [])].map((a) => extractEmailAddress(a)).filter((a) => a && a !== me))].sort();
+        const people = [...new Set([...to, ...others(lastMsg.cc)].map((a) => extractEmailAddress(a)).filter(Boolean))].sort();
         always = !!rules?.always.some((set) => [...new Set(set)].sort().join(",") === people.join(","));
         if (!always && rules?.never.includes(kind)) { mem.read.add(row.id); continue; }
       }
@@ -350,7 +355,7 @@ export async function runFollowUpForAccount(
       candidates.push({
         threadId: row.id, ownerMsgKey: key!, subject: typeof thread!.subject === "string" ? thread!.subject : "",
         recipientName: fallbackName(to), to, sentAt: parseGmailDateTime(lastMsg.date) ?? now,
-        ...(always ? { auto: { cc: (lastMsg.cc ?? []).filter((a) => extractEmailAddress(a) !== me), body: plain(String(lastMsg.body ?? "")).slice(0, WAKE_SNIPPET_CHARS) } } : {}),
+        ...(always ? { auto: { cc: others(lastMsg.cc), body: plain(String(lastMsg.body ?? "")).slice(0, WAKE_SNIPPET_CHARS) } } : {}),
       });
     }
   } finally {
@@ -495,6 +500,7 @@ export async function settleRepliedFollowUps(ctx: RoutineCtx, accountId: string,
   if (open.length === 0) return 0;
   const me = owner.trim().toLowerCase();
   if (!me) return 0; // cannot tell the person's rows from a reply: settle nothing
+  const own = ownAddressSet([me, ...(await ownAddresses(ctx.platform))]);
   const byThread = new Map(open.map((f) => [f.threadId, f]));
   const since = Math.min(...open.map((f) => f.checkedAt));
   const rows = getStore().query(
@@ -504,8 +510,7 @@ export async function settleRepliedFollowUps(ctx: RoutineCtx, accountId: string,
   for (const r of rows) {
     const f = byThread.get(r.thread_key);
     if (!f || !(r.ts > f.checkedAt)) continue;
-    if (isSentRow({ raw: parsed(r.raw ?? "") ?? null })) continue;
-    if (actorEmail(r.actor) === me) continue;
+    if (isOwnMessage({ from: actorEmail(r.actor), raw: parsed(r.raw ?? "") }, own)) continue;
     replied.add(f.threadId);
   }
   let settled = 0;

@@ -139,8 +139,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
   mountRefillRoutes(hono, planner.week.households);
   const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, holdBusy: opts.holdBusy,
-    readDone: afterRead({ db: kit.db, households: planner.week.households, household: opts.household ?? (async () => null), learn: (key, value) => { kit.settings.learn(key, value); },
-      wake: async (routine, message, data) => opts.shop ? opts.shop.wake(routine, message, data) : { ok: false, reason: "no Flock wakes in this test" } }) });
+    readDone: afterRead({ db: kit.db, households: planner.week.households, learn: (key, value) => { kit.settings.learn(key, value); } }) });
   mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads, link: (w) => weekLink(deps.basePath, w) });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
   return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs, orderClock, clockStore };
