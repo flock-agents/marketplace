@@ -6,7 +6,8 @@
 // skill-executor at draft time as the backstop. Testing it here tests both.
 
 import { describe, test, expect } from "bun:test";
-import { decideDraftEligibility, extractEmailAddress, gateReadView, PRINT_VIEW_SHOWS_DRAFTS } from "../lib/draft-eligibility";
+import { extractEmailAddress } from "../lib/email-address";
+import { decideDraftEligibility, gateReadView, PRINT_VIEW_SHOWS_DRAFTS } from "../lib/draft-eligibility";
 // Flock's gmail skill constant this mirrors is not in this app, so the pin is a literal here.
 const SKILLS_PRINT_VIEW_SHOWS_DRAFTS = false;
 
@@ -235,6 +236,13 @@ describe("a draft already on the thread draws no draft", () => {
 });
 
 // REPLY ALL (owner, 2026-09-23): who a reply to the newest message must reach.
+describe("decideDraftEligibility: the person's other addresses", () => {
+  const last = thread([msg("Naresh <naresh@acme.com>", [OWNER]), msg("Shiva <shiva@home.com>", ["naresh@acme.com"])]);
+  test("a newest message from another of their own addresses is their answer", () => {
+    expect(decideDraftEligibility(OWNER, last, { ownAddresses: new Set(["shiva@home.com"]) })).toMatchObject({ ok: false, code: "draft_already_answered" });
+  });
+});
+
 describe("replyAllRecipients", () => {
   const { replyAllRecipients } = require("../lib/draft-eligibility") as typeof import("../lib/draft-eligibility");
   test("the sender plus To and Cc of the newest message, minus the owner, once each", () => {

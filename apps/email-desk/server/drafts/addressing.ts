@@ -14,7 +14,7 @@
 // set came from. So the set is bound to the read's newest message (newestMessageKey), and create_draft reads the thread
 // again once the draft is written (confirmedAddressing): only when that read's newest message is the same one, reaching
 // the same people, does the draft keep the set. A message that came in between, or a read that fails, gives none.
-import { extractEmailAddress } from "../lib/draft-eligibility";
+import { extractEmailAddress } from "../lib/email-address";
 
 export interface ReplyAddressing {
   /** The newest message's sender, as Gmail shows it ("Name <addr>"). */
@@ -164,6 +164,18 @@ export function confirmedByWrite(candidate: DraftAddressing, written: unknown): 
   const want = candidate.addressing.recipients;
   if (reached.length !== want.length || !want.every((a) => reached.includes(a))) return null;
   return candidate.addressing;
+}
+
+/** Who Gmail put on the reply it composed (createReplyDraft's `reply`, gmail 1.6.8+): what the card shows. It proves nothing
+ *  to a standing rule; that is ReplyAddressing's. */
+export interface ComposedReply { to: string[]; cc: string[] }
+
+/** Null when the write could not read its own compose (an older skill). */
+export function composedReplyOf(written: unknown): ComposedReply | null {
+  const reply = (written as { reply?: { to?: unknown; cc?: unknown } } | null)?.reply;
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(address).filter((a): a is string => !!a) : []);
+  const to = list(reply?.to);
+  return to.length > 0 ? { to, cc: list(reply?.cc) } : null;
 }
 
 /** Tests: forget every read, and set the clock (null: the real one). */

@@ -20,6 +20,7 @@ import { allOps } from "../registry";
 import { replyContext } from "../reply-context";
 import { recordHarvestRun } from "../platform-ops";
 import { topicTerms, followUpKindForTo, senderOf, threadFromRead } from "../lib/reply-context";
+import { ownAddressSet } from "../lib/own-message";
 import { _resetAddressingForTesting } from "../drafts/addressing";
 
 const ME = "me@acme.com";
@@ -140,7 +141,7 @@ describe("pure helpers (ported)", () => {
     expect(threadFromRead({ subject: "s", messages: [] })).toBeNull();
   });
   test("senderOf: the newest message not from the mailbox", () => {
-    expect(senderOf([{ from: "Asha <asha@acme.com>" }, { from: `Me <${ME}>` }], ME)).toBe("asha@acme.com");
+    expect(senderOf([{ from: "Asha <asha@acme.com>" }, { from: `Me <${ME}>` }], ownAddressSet([ME]))).toBe("asha@acme.com");
   });
 });
 
@@ -153,6 +154,7 @@ describe("reply_context", () => {
       { from: `Me <${ME}>`, to: "Asha Rao <asha@acme.com>", date: "Mon, 23 Nov 2026, 08:00", body: "How about next week?" },
       { from: "Asha Rao <asha@acme.com>", to: ME, date: "Mon, 23 Nov 2026, 09:00", body: "Are you free on Tuesday?" },
     ]);
+    expect(json.wroteLast).toEqual({ who: "someone else", when: "Mon, 23 Nov 2026, 09:00" });
     expect(json.sender).toEqual({ facts: ["Asha runs the Acme account", "Asha prefers mornings"] });
     expect(memoryQueries).toEqual(["Tuesday"]);
     expect(json.voice).toBeNull();
@@ -160,6 +162,13 @@ describe("reply_context", () => {
     expect(json.existingDraft).toBeNull();
     expect(calls).toEqual([{ functionName: "getThread", accountHint: A1 }]);
     expect(getThreadTurnIds).toEqual([`turn-${A1}`]);
+  });
+
+  test("wroteLast: the person, from any mailbox of theirs; null when their addresses are not known", async () => {
+    gmailThread.messages.push({ from: "Me <me@home.com>", to: ["asha@acme.com"], cc: [], date: "Mon, 23 Nov 2026, 10:15", body: "Yes, see you then." });
+    expect((await call("reply_context", { threadId: T1 })).json.wroteLast).toEqual({ who: "the person", when: "Mon, 23 Nov 2026, 10:15" });
+    accountsAnswer = { ok: false, reason: "unreachable" } as never;
+    expect((await call("reply_context", { threadId: T1 })).json.wroteLast).toBeNull();
   });
 
   test("an open draft shows as existingDraft; a sent one does not", async () => {

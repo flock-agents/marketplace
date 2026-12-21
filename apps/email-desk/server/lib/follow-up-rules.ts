@@ -7,7 +7,8 @@
 //   - the statuses are three: `waiting` (the person spoke last but not long enough ago), `offered` (the TODO is raised) and
 //     `replied` (they answered, the TODO is withdrawn). The built-in desk's `considered`, `nudged` and `not_needed` belonged
 //     to waking the Inbox Assistant and judging its turn; the person is the judge now, on the TODO.
-import { extractEmailAddress, type Eligibility } from "./draft-eligibility";
+import type { Eligibility } from "./draft-eligibility";
+import { extractEmailAddress } from "./email-address";
 import { isBusinessDaysElapsed } from "./business-days";
 import { parseGmailDateTime } from "./gmail-date";
 

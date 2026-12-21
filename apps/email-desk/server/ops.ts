@@ -20,11 +20,12 @@ import {
 import { deleteDraft, draftStatus, getDraft, lockDraft, openDraftForThread, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
 import { answeredMessage, publishDraftCard, withdrawDraftCard } from "./drafts/card";
 import { sendDraft } from "./drafts/send";
-import { addressingForDraft, confirmedAddressing, confirmedByWrite, type DraftAddressing, type ReplyAddressing } from "./drafts/addressing";
+import { addressingForDraft, composedReplyOf, confirmedAddressing, confirmedByWrite, type DraftAddressing, type ReplyAddressing } from "./drafts/addressing";
 import { releaseThreadHold, settleUnconfirmedSend, threadSendInDoubt } from "./drafts/send-check";
 import { tryAfterText, voiceStateFor, voiceLearningUntil } from "./voice/crawl";
 import { processTimezone } from "./lib/local-day";
 import { resolveDeskThread } from "./desk-thread";
+import { ownAddresses } from "./own-addresses";
 import { followUpAwaitingDraft, markFollowUpDrafted } from "./routines/follow-up-store";
 
 export interface OpCtx {
@@ -183,7 +184,7 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
     await withdrawDraftCard(ctx.platform, open.id);
   }
 
-  const answered = answeredMessage(db, accountId, threadId);
+  const answered = answeredMessage(db, accountId, threadId, await ownAddresses(ctx.platform));
   // Gmail's own Reply all sets who the reply reaches; the skill still asks for a `to` and a subject.
   const params: Record<string, unknown> = { threadId, to: answered?.address || answered?.from || "", body };
   if (answered?.subject) params.subject = answered.subject;
@@ -212,6 +213,7 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
   const draft = recordDraft(db, {
     accountId, threadId, draftId: ids.draftId, draftMessageId: ids.draftMessageId,
     bodyWritten: saved || body, answeredMessageRef: answered?.eventId ?? "", why, replyAll,
+    composedReply: written.ok ? composedReplyOf(written.data) : null,
     // R-F5 (Ruling P3-R14): a draft made in one of this copy's routine runs, on Flock's proof only (P3-R15). A standing
     // mail rule sends only such a draft; one the person asked for in chat is theirs to send.
     automated,

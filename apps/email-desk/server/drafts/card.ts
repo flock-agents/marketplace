@@ -8,7 +8,8 @@
 import type { Database } from "bun:sqlite";
 import type { PlatformContext } from "@flock/app-sdk";
 import { rfc5322Actor } from "../journal";
-import { isSentRow } from "../lib/sent-row";
+import { isOwnMessage, type OwnAddresses } from "../lib/own-message";
+import { ownAddresses } from "../own-addresses";
 import { PREVIEW_SEPARATOR, THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { getStore } from "../store";
 import type { DraftRecord } from "./records";
@@ -19,6 +20,8 @@ export const draftSourceRef = (id: string): string => `${DRAFT_SOURCE_PREFIX}${i
 
 /** What a card shows of one text at most (the built-in card's CARD_BODY_MAX). */
 const CARD_TEXT_MAX = 8000;
+/** The longest To or Cc line Flock takes on a card. */
+const CARD_LINE_MAX = 500;
 const DEFAULT_WHY = "A reply is drafted for you. Nothing sends until you press Send.";
 const FOLLOW_UP_WHY = "No reply yet, so a follow-up is drafted for you.";
 
@@ -44,7 +47,7 @@ export interface AnsweredMessage {
   quoted?: string;
 }
 
-const clip = (s: string): string => (s.length > CARD_TEXT_MAX ? `${s.slice(0, CARD_TEXT_MAX - 1)}…` : s);
+const clip = (s: string, max = CARD_TEXT_MAX): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
 function shown(name: string, address: string): string {
@@ -65,10 +68,10 @@ function messageText(threadBody: string, address: string): string {
 
 /**
  * The message the draft answers. The reply_messages row reply_context keeps (the built-in card's source) when there is
- * one, else the journal: the thread's newest message not sent by the person, else its newest at all. Null when this copy
- * holds nothing of the thread.
+ * one, else the journal: the thread's newest message that is not the person's own (own-message.ts), else its newest at all
+ * (mail to themselves, or one nobody answered). Null when this copy holds nothing of the thread.
  */
-export function answeredMessage(db: Database, accountId: string, threadId: string): AnsweredMessage | null {
+export function answeredMessage(db: Database, accountId: string, threadId: string, own: OwnAddresses): AnsweredMessage | null {
   const kept = db.query("SELECT * FROM reply_messages WHERE account_id = ? AND thread_id = ?").get(accountId, threadId) as any;
   const rows = db.query(
     `SELECT e.event_id, e.actor, e.ts, e.raw, e.preview, COALESCE(c.body, e.body) AS body
@@ -79,7 +82,7 @@ export function answeredMessage(db: Database, accountId: string, threadId: strin
   ).all(accountId, threadId) as any[];
   const parse = (s: unknown): Record<string, unknown> => { try { return typeof s === "string" && s ? JSON.parse(s) : {}; } catch { return {}; } };
   const journal = rows.map((r) => ({ ...r, raw: parse(r.raw), actor: parse(r.actor) }));
-  const newest = journal.find((r) => !isSentRow(r)) ?? journal[0];
+  const newest = journal.find((r) => !isOwnMessage({ from: r.actor.email, raw: r.raw }, own)) ?? journal[0];
 
   if (kept && str(kept.from_addr) && str(kept.body)) {
     const who = rfc5322Actor(kept.from_addr);
@@ -112,11 +115,23 @@ export function answeredMessage(db: Database, accountId: string, threadId: strin
   };
 }
 
+/** Who the draft goes to, as the card and Flock's line say it: the people Gmail put on the reply, else the set a rule may
+ *  send to, else the sender of the message being answered. `name` is the first of them, for the title. */
+function recipientsShown(draft: DraftRecord, m: AnsweredMessage | null): { to: string; cc: string; name: string } {
+  const composed = draft.composedReply;
+  if (!composed) return { to: draft.replyAll?.to ?? m?.from ?? "", cc: draft.replyAll?.cc ?? "", name: rfc5322Actor(draft.replyAll?.to ?? "").name || m?.name || "" };
+  // Gmail's compose gives bare addresses; the names are the ones already known on this thread.
+  const known = new Map([m?.from, draft.replyAll?.to].map((who) => rfc5322Actor(who)).filter((a) => a.email).map((a) => [a.email.toLowerCase(), a.name]));
+  const nameOf = (address: string): string => known.get(address) || address;
+  return { to: composed.to.map((a) => shown(nameOf(a), a)).join(", "), cc: composed.cc.join(", "), name: nameOf(composed.to[0]!) };
+}
+
 /** Publishes (or re-publishes) the draft's card as it stands now. Never throws: the draft is already in Gmail, and a card
  *  that failed is logged, not a failed draft. */
 export async function publishDraftCard(platform: PlatformContext, draft: DraftRecord, opts: { republished?: boolean } = {}): Promise<boolean> {
   try {
-    const m = answeredMessage(getStore(), draft.accountId, draft.threadId);
+    const m = answeredMessage(getStore(), draft.accountId, draft.threadId, await ownAddresses(platform));
+    const goesTo = recipientsShown(draft, m);
     const blocks: Record<string, unknown>[] = [];
     if (m) {
       blocks.push({
@@ -126,14 +141,14 @@ export async function publishDraftCard(platform: PlatformContext, draft: DraftRe
         ...(m.quoted ? { quoted: clip(m.quoted) } : {}),
       });
     }
-    blocks.push({ type: "draft", from: "You", to: m?.from ?? "", body: clip(draft.bodyWritten) });
+    blocks.push({ type: "draft", from: "You", to: clip(goesTo.to, CARD_LINE_MAX), ...(goesTo.cc ? { cc: clip(goesTo.cc, CARD_LINE_MAX) } : {}), body: clip(draft.bodyWritten) });
 
     // An "always follow up" rule's draft (follow-up-store.ts): Flock scopes its card as a follow-up to these people, the
     // scope of that rule, so the rule sends it.
     const fu = getFollowUp(draft.accountId, draft.threadId);
     const followUp = fu?.draftId === draft.id;
     const published = await platform.tasks.publish({
-      title: followUp ? (fu?.recipientName ? `Follow up with ${fu.recipientName}` : "Follow up on an email you sent") : `Reply to ${m?.name || "this email"}`,
+      title: followUp ? (fu?.recipientName ? `Follow up with ${fu.recipientName}` : "Follow up on an email you sent") : `Reply to ${goesTo.name || "this email"}`,
       sourceRef: draftSourceRef(draft.id),
       // An upgrade moving the person's existing card under this copy: not a new draft, so Flock does not notify about it.
       ...(opts.republished ? { republished: true } : {}),

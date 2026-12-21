@@ -36,10 +36,11 @@ import { createTransport, readAppEnv, type RoutineContext } from "@flock/app-sdk
 import { NO_READ_TURNS, routineCtx, type ReadTurnResult, type RoutineCtx } from "../platform-ext";
 import { getStore } from "../store";
 import { SENT_LIST_MAX, sentQuery } from "../journal";
-import { extractEmailAddress } from "../lib/draft-eligibility";
+import { extractEmailAddress } from "../lib/email-address";
 import { decideNudgeEligibility, nextFollowUpAction, ownerMsgKey, businessDaysSetting, type NudgeThread, type FollowUpStatus } from "../lib/follow-up-rules";
 import { followUpKindForTo } from "../lib/reply-context";
-import { isSentRow } from "../lib/sent-row";
+import { isOwnMessage, ownAddressSet } from "../lib/own-message";
+import { ownAddresses } from "../own-addresses";
 import { addBusinessDays } from "../lib/business-days";
 import { parseGmailDate, parseGmailDateTime } from "../lib/gmail-date";
 import { processTimezone } from "../lib/local-day";
@@ -495,6 +496,7 @@ export async function settleRepliedFollowUps(ctx: RoutineCtx, accountId: string,
   if (open.length === 0) return 0;
   const me = owner.trim().toLowerCase();
   if (!me) return 0; // cannot tell the person's rows from a reply: settle nothing
+  const own = ownAddressSet([me, ...(await ownAddresses(ctx.platform))]);
   const byThread = new Map(open.map((f) => [f.threadId, f]));
   const since = Math.min(...open.map((f) => f.checkedAt));
   const rows = getStore().query(
@@ -504,8 +506,7 @@ export async function settleRepliedFollowUps(ctx: RoutineCtx, accountId: string,
   for (const r of rows) {
     const f = byThread.get(r.thread_key);
     if (!f || !(r.ts > f.checkedAt)) continue;
-    if (isSentRow({ raw: parsed(r.raw ?? "") ?? null })) continue;
-    if (actorEmail(r.actor) === me) continue;
+    if (isOwnMessage({ from: actorEmail(r.actor), raw: parsed(r.raw ?? "") }, own)) continue;
     replied.add(f.threadId);
   }
   let settled = 0;

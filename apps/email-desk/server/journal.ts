@@ -9,7 +9,8 @@
 import type { Database } from "bun:sqlite";
 import type { JournalEntry, StoredJournalEntry } from "./lib/journal-entry";
 import { parseGmailDate, parseGmailDateTime } from "./lib/gmail-date";
-import { SENT_FOLDER } from "./lib/sent-row";
+import { isAddress } from "./lib/email-address";
+import { meChipAddress, SENT_FOLDER } from "./lib/own-message";
 
 /** The journal's source id for Gmail. Every built-in desk row and cursor carries it. */
 export const GMAIL_SOURCE = "gmail";
@@ -40,15 +41,14 @@ export interface ClaimedJournalEntry extends StoredJournalEntry {
 // ---- listInbox row → journal entry (gmail manifest ingest.map, Flock ingest-manifest-loader TRANSFORMS) -----------------
 
 const asString = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : String(v));
-const ADDRESS = /^[^@\s,<>]+@[^@\s,<>]+$/;
 
 /** RFC5322 "Name <addr>" (or a bare addr) → { name, email }. Text with no address in it is a NAME: email stays "". */
 export function rfc5322Actor(value: unknown): { name: string; email: string } {
   const s = asString(value);
   const m = s.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
-  if (m) return ADDRESS.test(m[2].trim()) ? { name: m[1] || m[2], email: m[2] } : { name: m[1] || m[2], email: "" };
+  if (m) return isAddress(m[2].trim()) ? { name: m[1] || m[2], email: m[2] } : { name: m[1] || m[2], email: "" };
   const bare = s.trim();
-  return ADDRESS.test(bare) ? { name: s, email: s } : { name: s, email: "" };
+  return isAddress(bare) ? { name: s, email: s } : { name: s, email: "" };
 }
 
 /** Thread id + a short hash of the row's visible content: a new reply on a known thread is a new event, an unchanged
@@ -122,7 +122,7 @@ export function applyResolve(items: Record<string, unknown>[], reply: unknown): 
     if (!t || t.nav === "failed" || !Array.isArray(t.messages) || t.messages.length === 0) continue;
     const from = asString((t.messages[t.messages.length - 1] as Record<string, unknown>)?.from).trim();
     const m = from.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
-    if (!ADDRESS.test((m ? m[2] : from).trim())) continue;
+    if (!isAddress((m ? m[2] : from).trim())) continue;
     const resolved: Record<string, unknown> = { ...item, from };
     delete resolved[RESOLVE.flag];
     out.push(resolved);
@@ -145,13 +145,9 @@ export function sentQuery(days: number): string {
 /** Every sent message was written by the mailbox: its own address, else the address on the row's "me" chip, else "me". */
 export function sentRowSender(item: Record<string, unknown>, ownAddress: string | null | undefined): string {
   const own = (ownAddress ?? "").trim();
-  if (ADDRESS.test(own)) return `me <${own}>`;
-  const chips = Array.isArray(item.chips) ? (item.chips as Array<Record<string, unknown>>) : [];
-  const me = chips.find((c) => {
-    const label = String((c?.name as string) || (c?.text as string) || "").trim().toLowerCase();
-    return label === "me" && ADDRESS.test(String(c?.email ?? "").trim());
-  });
-  return me ? `me <${String(me.email).trim()}>` : "me";
+  if (isAddress(own)) return `me <${own}>`;
+  const me = meChipAddress(item);
+  return me ? `me <${me}>` : "me";
 }
 
 export function normalizeSentRow(item: Record<string, unknown>, accountId: string, ownAddress: string | null, now = new Date()): JournalEntry | null {

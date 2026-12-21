@@ -9,10 +9,11 @@
 import type { PlatformContext } from "@flock/app-sdk";
 import { getStore } from "./store";
 import { THREAD_BODY_SEPARATOR } from "./lib/thread-format";
-import { MEMORY_FACTS, senderOf, threadFromRead, topicTerms, type ContextThread } from "./lib/reply-context";
+import { MEMORY_FACTS, senderOf, threadFromRead, topicTerms, wroteLastOf, type ContextThread, type WroteLast } from "./lib/reply-context";
 import type { DraftRefusal } from "./drafts/rules";
 import { getDraftForThread } from "./drafts/records";
 import type { OpCtx } from "./ops";
+import { ownAddresses } from "./own-addresses";
 import { readThreadInTurn, resolveDeskThread } from "./desk-thread";
 import { voiceStateFor as crawlVoiceState, type VoiceState } from "./voice/crawl";
 import { followUpAddressingOf, newestMessageKey, noteThreadRead, replyAddressingOf } from "./drafts/addressing";
@@ -21,6 +22,8 @@ export type { VoiceState };
 
 export interface ReplyContextAnswer {
   thread: ContextThread;
+  /** Who wrote the newest message, by address and never by name: when it is the person, they have already answered. */
+  wroteLast: WroteLast | null;
   sender: { facts: string[] };
   voice: string | null;
   voiceState: VoiceState;
@@ -122,7 +125,8 @@ export async function replyContext(
   const got = await readThread(ctx, accountId, threadId, where.read);
   const thread = got.thread ?? { subject: "", messages: [] };
   const mailbox = await mailboxAddress(ctx.platform, accountId);
-  const sender = senderOf(thread.messages, mailbox);
+  const own = await ownAddresses(ctx.platform);
+  const sender = senderOf(thread.messages, own);
   // Who a reply written from this read reaches (drafts/addressing.ts): only Gmail's own read can say; a journal read
   // cannot, and replaces an earlier read that could.
   // A follow-up on the person's own newest message (an "always" rule's) reaches that message's To and Cc.
@@ -134,6 +138,7 @@ export async function replyContext(
   const draft = getDraftForThread(getStore(), accountId, threadId);
   return {
     thread,
+    wroteLast: wroteLastOf(thread.messages, own),
     sender: { facts },
     voice,
     // A block is a voice to write with; without one, "learning" only while a crawl is in flight (never "ready").
