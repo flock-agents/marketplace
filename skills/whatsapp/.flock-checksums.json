@@ -1,22 +1,22 @@
 {
   "version": 1,
   "generatedAt": "2026-12-19T12:00:00.000Z",
-  "sourceVersion": "2.3.5-beta.1",
-  "sourceTag": "whatsapp-v2.3.5-beta.1",
+  "sourceVersion": "2.3.6-beta.1",
+  "sourceTag": "whatsapp-v2.3.6-beta.1",
   "files": {
-    "CHANGELOG.md": "fe9af267e983b7884ec48a16cf889e821307feb0ac5a89586dcd44b0b02a8edd",
-    "flock.skill.json": "86ff4ecb2b507bef4408cdc91ae8b3e23aee7b282400ed624c2a32949188523b",
+    "CHANGELOG.md": "c6380db67d780e546e06bb39ba6e792b2acb7171ae74214453a75b845f79f104",
+    "flock.skill.json": "e20421c9148d74fd23da181a9ecec18a72aa2e32e38032c56c3ddbddc3b12fc8",
     "icon.svg": "1d9a927c3ad3cca31305211227611789007bb568d9414e9a78e1be9f84569e9f",
     "instructions.md": "38de754304754c77717e47be22d8b41b17467f72960ed62bebd76fc48ae9e019",
     "server/_guide.ts": "97138ea72b70c705f4800d31b73a4491e3562767a07915e9a34b7a7a77853415",
     "server/_limits.ts": "db80bfdda70268e3469fe50fe12d6bea0e19e2d93f4ebf4cb792d330a7b8e8b1",
     "server/_mcp.ts": "38d08f5d89cd425bacb8ddf22748a3557088a69b96f798fcfdb5309aa81688cf",
-    "server/_messages.ts": "bc2807dbb3b2041a2256ea3feb00dfee21e6b8457342b39f5512bf46bcca4850",
+    "server/_messages.ts": "02236991b4fee837da8a2b95159bce1538b0e31a4a99d7e8296a5564ae15c9a2",
     "server/_socket.ts": "6ee80fff398ab145c166c5f76c48a2f6bddafaa6d20cbbf8fc85f7bae572a69a",
     "server/_store.ts": "f87268212ef4489e1f16afa015a764f6b6a591a6f81685f78a10fc2f2230639a",
     "server/_tools.ts": "6908777609d9cd3b0f6fbe8c1ddae4baf6e3cddaac8031f9e0e3015244c8a0e4",
     "server/_whatsapp.ts": "44ad0c691c8092fc20138e9d3f61e200dd0ef54dd35b6345ace13b10ab39ad1e",
-    "server/lib/baileys.bundle.js": "460ec2153e0aadf62e8852102a8cd64894e4719c785067c9c8de30c37e461bc6",
+    "server/lib/baileys.bundle.js": "33a466110f21e4d1c87121767f515cba4378f3ffac86f06f53234c36e3e23381",
     "server/server.ts": "76a72fe255f98dc085dc785cb39cf0fb7e7f5d9622295f1f0db827709ed37fdf"
   }
 }

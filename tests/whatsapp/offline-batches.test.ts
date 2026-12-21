@@ -23,6 +23,8 @@ type Node = { tag: string; attrs: Record<string, string>; content?: any };
 /** What waits for this device on WhatsApp's server, and how often it was asked for. */
 let queue: Node[] = [];
 let asked = 0;
+/** What this device said it received. */
+let acked: string[] = [];
 /** WhatsApp says it sent everything once nothing is left. */
 let saysDone = true;
 /** What the server waits for before it hands over batch `n`. */
@@ -44,6 +46,7 @@ class FakeServer extends EventEmitter {
       else this.give({ tag: "success", attrs: { t: "1" } }, { tag: "ib", attrs: { from: SERVER }, content: [{ tag: "offline_preview", attrs: { count: String(queue.length) } }] });
       return;
     }
+    if (node.tag === "ack") acked.push(node.attrs.id);
     if (node.tag === "iq") this.give({ tag: "iq", attrs: { id: node.attrs.id, type: "result", from: SERVER }, content: [{ tag: "count", attrs: { value: "100" } }] });
     if (node.tag === "ib" && node.content?.[0]?.tag === "offline_batch") {
       await beforeBatch(++asked);
@@ -62,6 +65,7 @@ let lib: BaileysLib & { decodeBinaryNode: typeof decode };
 /** The service over the real library, with `count` messages of two groups waiting for it. */
 async function serviceWith(count: number): Promise<{ wa: WhatsAppService; dir: string }> {
   asked = 0;
+  acked = [];
   const start = Math.floor(Date.now() / 1000) - 24 * 3600;
   queue = Array.from({ length: count }, (_, i) => ({
     tag: "message",
@@ -154,6 +158,27 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
       expect(r.messages.map((m: any) => m.text)).toEqual(["notice 0", "moved to 5", "moved to 6"]);
     } finally { wa.shutdown(); }
   }, 60_000);
+
+  it("a contact's status update that waits among them is acknowledged, never read: it holds nothing back", async () => {
+    saysDone = true;
+    const { wa } = await serviceWith(4);
+    const status = Buffer.from(lib.proto.Message.encode({ conversation: "on holiday" }).finish());
+    queue.splice(1, 0, { tag: "status", attrs: { id: "ST", from: "status@broadcast", participant: `919833333333@${SERVER}`, t: "1766300000", type: "text", offline: "0" }, content: [{ tag: "plaintext", attrs: {}, content: status }] });
+    try {
+      const { chats }: any = await wa.listChats({});
+      expect(chats.map((c: any) => c.id).sort()).toEqual(GROUPS);
+      await until(() => acked.includes("ST"));
+      expect(acked).toContain("ST");
+      expect(((await wa.search({ query: "on holiday" })) as any).messages).toEqual([]);
+    } finally { wa.shutdown(); }
+  }, 60_000);
+
+  it("a signature made with someone else's key is refused (what the check of WhatsApp's own certificate rests on)", () => {
+    const { Curve } = lib as any;
+    const [own, other] = [Curve.generateKeyPair(), Curve.generateKeyPair()];
+    const signature = Curve.sign(own.private, Buffer.from("certificate"));
+    expect([own, other].map((k) => Curve.verify(k.public, Buffer.from("certificate"), signature))).toEqual([true, false]);
+  });
 
   it("what WhatsApp handed over is on disk within seconds, long before it says it is done: a hard kill loses none of it", async () => {
     saysDone = false;

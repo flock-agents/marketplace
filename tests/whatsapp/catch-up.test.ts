@@ -317,6 +317,11 @@ describe("messages edited or deleted after they came", () => {
     for (const m of r.messages) expect(m.media).toMatchObject({ kind: "document", fileName: "circular.pdf", size: 2048 });
   });
 
+  it("pinning a message is no message of its own", async () => {
+    const w = groupWorld((sock) => { upsert(sock, [...waiting(1), { ...waiting(1, 1)[0], message: { pinInChatMessage: { key: key("W0"), type: 1 } } }]); sock.sentAll(); });
+    expect(textsOf(await readPage(w, "M3"))).toEqual(["notice 0"]);
+  });
+
   it("a caption taken away is gone", async () => {
     const w = groupWorld((sock) => {
       upsert(sock, [{ ...waiting(1)[0], message: { imageMessage: { caption: "at 4" } } }]);
