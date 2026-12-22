@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1-beta.1
+
+- Needs Flock 0.35.1-beta.2 or later (`minFlockVersion`) for `useBackClose` in its component library.
+- The phone's Back closes an open invoice (or a new one being made) and its editor, instead of closing the app. An invoice is
+  opened from the list in the page, not by its address, so Back had nothing of the app's to go back to.
+
 ## 1.2.0
 
 - Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
