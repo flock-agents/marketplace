@@ -223,8 +223,8 @@ Flock's AppShell adds for the owner; `Thumb.tsx` (a product's picture, a dish's 
 
 **Tables** (all public; lists are JSON text, dates `YYYY-MM-DD`, times `HH:MM`, local; the slot model,
 `docs/slot-model-spec.md` §2). `people` (child | adult | elder; portions, diet, allergies in their own words) · `house` (one
-row: the cook, the connected apps the agent reported (no longer read: which apps are connected is asked of Flock before
-each request, `server/liveShops.ts`), `history_synced` per app and reader, `sync_session_id`, `profile_to_structure`,
+row: the cook, the connected apps and whose they are as the agent reported (no longer read: both are asked of Flock,
+`server/liveShops.ts`), `history_synced` per app and reader, `sync_session_id`, `profile_to_structure`,
 `intro_sent_at`, the check-in times, notes, `setup_state`: what apply_setup read beside the rows, for a correction's diff) · `slots` (unique name; main | custom | addon with `addon_of`; usual people,
 days, weekly `skip_days`, planning `order`) · `slot_days` (one per date and slot, unique; who it is for, guests, occasion,
 `skip` eaten_out | ordered_in, `status` planned | confirmed, `edited`; a setup seed example has no date and is confirmed) ·

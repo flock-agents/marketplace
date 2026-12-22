@@ -46,11 +46,13 @@ const jobs = { ...shopReadJobs(() => reads), ...orderJobHandlers(() => orderJobs
 // the other options. The variable can go once the dev kit is 0.29.
 const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts: kitStarts, jobs };
 const kit = await mountKit(flock, kitOpts);
-// Which grocery apps are connected is asked of Flock before each request, and once now (liveShops.ts): the routes, the start
-// rules and the upgrades read that answer.
+// Which grocery apps are connected, and whose, is asked of Flock (liveShops.ts): once now, before each request, before each
+// reminder run (routineEnv.shops), and after each change, ahead of the kit's start rules (checked 2 s after it).
 const shopsList = connectorList(flock.platform);
-await readConnectedShops(kit.db, shopsList);
-flock.hono.use("*", async (_c, next) => { await readConnectedShops(kit.db, shopsList); await next(); });
+const readShops = () => readConnectedShops(kit.db, shopsList);
+await readShops();
+flock.hono.use("*", async (_c, next) => { await readShops(); await next(); });
+kit.ctx.events.subscribe(() => { void readShops(); });
 // The data upgrades after the kit (upgrades.ts): each once, silent.
 try { runUpgrades(kit.db, kit.emitChange); } catch (e) { console.warn("[planner] a data upgrade did not run", e); }
 const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => appJobs(flock.platform), now: () => new Date(), holdBusy: () => flock.holdBusy(),
@@ -65,6 +67,7 @@ const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, mod
   household: () => householdOf(flock.platform), now: () => new Date(), decide: (req) => sdkDecide(flock.platform)(req), learn: (key, value) => { kit.settings.learn(key, value); },
   attached });
 routineEnv.basePath = flock.env.basePath;
+routineEnv.shops = async () => { await readShops(); };
 routineEnv.week = planner.week;
 routineEnv.cycle = planner.cycle;
 routineEnv.orderJobs = orderJobs;
