@@ -67,7 +67,7 @@ describe("facts in code's words", () => {
     const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
     for (const p of ["../../skills/planner/instructions.md", "../../skills/planner-setup/instructions.md", "../../flock.app.json"]) expect(read(p)).not.toMatch(/never retyped|`view`/);
     expect(read("../../skills/planner/instructions.md").replace(/\s+/g, " ")).toContain("Dish names and numbers only from this answer");
-    expect(factsSay(false, { numbers: true })).toContain("give a number only as given there, never one of your own");
+    expect(factsSay({ numbers: true })).toContain("give a number only as given there, never one of your own");
   });
 
   it("shortOf: one entry a person, nutrient and day; the sender by name too (5.7.0-beta.8); amounts with their unit, the aim as at least / at most", () => {
@@ -132,8 +132,8 @@ describe("update_plan's answer is facts, never a message (round 4; owner, 21 Dec
     for (const gone of ["message", "post_message", "say", "view", "view_how", "saved"]) expect(done[gone]).toBeUndefined();
     expect(done.kept).toBeUndefined();
     expect(done).toMatchObject({ ok: true, facts: { changed: [{ day: "Saturday", date: "2026-12-05", meal: "Dinner", dishes: "Moong dal khichdi" }] } });
-    expect(done.facts_say).toBe(factsSay(false));
-    expect(done.send_to).toBeDefined();
+    expect(done.facts_say).toBe(factsSay());
+    expect(JSON.stringify(done)).not.toContain("send_to");
     expect(model.purposes()).not.toContain("reply");
   });
 });

@@ -95,14 +95,3 @@ export type Decide = (req: DecideRequest) => Promise<DecideResult>;
 /** Does this platform give the app a model call at all (an older Flock's SDK does not). */
 export const hasModel = (platform: unknown): boolean =>
   typeof (platform as { model?: { json?: unknown } } | null | undefined)?.model?.json === "function";
-
-/** The line the family reads when a stop leaves the week unplanned. */
-export function stopSaid(code: ModelFailure): string {
-  switch (code) {
-    case "out_of_credits": return "I couldn't plan next week's meals: your Flock credits have run out. Top them up and tell me \"plan the week\".";
-    case "daily_budget": return "I couldn't plan next week's meals: today's spending limit is reached. Tell me \"plan the week\" tomorrow, or raise the limit.";
-    case "rate_limited": return "I couldn't plan next week's meals just now: too many requests at once. Tell me \"plan the week\" in a little while.";
-    case "not_declared": return "I couldn't plan next week's meals: this version of Flock can't plan them yet. Update Flock and tell me \"plan the week\".";
-    default: return "I couldn't plan next week's meals just now. Tell me \"plan the week\" in a little while.";
-  }
-}

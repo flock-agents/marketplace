@@ -72,7 +72,7 @@ describe("the first real run's setup", () => {
       cooks: { upsert: [{ cook: "the cook", paid: true, days: "every day", at: "06:00", meals: ["Breakfast", "Lunch"] }, { cook: "the cook", paid: true, days: "every day", at: "17:00", meals: ["Dinner"], time: "5 to 6:30" }] },
       words: { add: ["when the cook is off, Yogesh or Kritika cook something simple or order in from Swiggy"] },
     },
-    touches: [], answered: ["cook", "lunchWhere", "familyBreakfast", "familyLunch", "familyDinner", "special"], saved: ["Cook comes morning around 6 and evening 5 to 6:30"],
+    touches: [], answered: ["cook", "lunchWhere", "familyBreakfast", "familyLunch", "familyDinner"], saved: ["Cook comes morning around 6 and evening 5 to 6:30"],
   };
 
   it("the routine has the three meals with their words, the cook's two visits and lunch at home; each quote kept once", async () => {

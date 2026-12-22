@@ -11,7 +11,7 @@ import { FIRST_PLAN_CLOSE } from "./keep";
 import type { ModelRequest } from "../model";
 
 const NOW = () => new Date("2026-12-07T10:00:00"); // Monday 10:00: the first plan starts with today's dinner (before 16:00)
-const ALL = ["familyBreakfast", "familyLunch", "familyDinner", "special", "differently"];
+const ALL = ["familyBreakfast", "familyLunch", "familyDinner"];
 /** Every asked meal planned as poha. */
 const asked = (req: ModelRequest) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
 const read = (extra: object = {}) => ({ touches: [], answered: [], saved: [], plan_ok: false, ...extra });

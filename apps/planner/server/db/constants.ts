@@ -7,8 +7,6 @@ export const DATA_VERSION = "5.7.13";
 export const SLOTS = ["Breakfast", "Lunch", "Dinner"] as const;
 /** A meal not cooked at home that day: eaten out, ordered in, the leftovers of the meal before, or no meal at all. */
 export const SKIPS = ["eaten_out", "ordered_in", "leftovers", "skipped"] as const;
-/** A meal not cooked, in the family's words. */
-export const SKIP_WORDS: Record<(typeof SKIPS)[number], string> = { eaten_out: "eating out", ordered_in: "ordering in", leftovers: "leftovers", skipped: "no meal" };
 export type Skip = (typeof SKIPS)[number];
 /** planned: a suggestion the family was shown, never read as eaten; confirmed: the family said what was made. */
 export const SLOT_DAY_STATUSES = ["planned", "confirmed"] as const;

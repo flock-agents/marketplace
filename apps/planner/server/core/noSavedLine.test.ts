@@ -8,7 +8,6 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
 import { ASSISTANT } from "./householdStore";
-import { PREP_LINE_START } from "./prep";
 import { prepHabits } from "./prepBook";
 import { KEPT_SAY } from "./routes";
 
@@ -55,13 +54,13 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
     expect(prepHabits(k.kit.db as never)).toMatchObject([{ kind: "batter", value: "buy", from: "chat" }]);
   });
 
-  it("a reply to the evening prep line and to Sunday's prep line: the habit as a fact", async () => {
-    for (const [line, from] of [["Tonight: soak the rajma for tomorrow's lunch.", "reminder"], [`${PREP_LINE_START} Tuesday: soak the rajma.`, "sunday"]]) {
+  it("a reply to the evening's or Sunday's prep, in the agent's own words: the habit as a fact", async () => {
+    for (const line of ["Rajma needs soaking tonight for tomorrow's lunch.", "Next week, soak the rajma on Tuesday night."]) {
       const k = await settled({ ...nothing, prep_habits: [{ kind: "soak", item: "rajma", value: "buy", quote: "we use canned rajma" }] });
       const r = seen(await k.op("tell", { lines: [{ id: "q", text: line, who: ASSISTANT }, { id: "a", text: "we use canned rajma", who: "Asha" }] }));
       expect(r.message).toBeUndefined();
       expect(r.kept).toEqual({ facts: ["you use rajma ready, no soaking"], plan: null });
-      expect(prepHabits(k.kit.db as never)).toMatchObject([{ kind: "soak", value: "buy", from }]);
+      expect(prepHabits(k.kit.db as never)).toMatchObject([{ kind: "soak", value: "buy", from: "chat" }]);
     }
   });
 

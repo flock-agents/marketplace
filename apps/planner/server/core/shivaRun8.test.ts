@@ -162,7 +162,7 @@ describe("can-do: failures left after the loop never become can't-do words (roun
     k.planner.week.households.save({ ...stored, household: HOUSE, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-08" } } }, "test");
     const r = await k.op("plan", { from: "2026-12-02", days: 1 });
     expect(model.purposes()).toEqual(["plan"]);
-    expect(factsOf(r)).toContain("Breakfast: Idli, Coconut chutney, Ragi dosa for Appa");
+    expect(factsOf(r)).toContain("Breakfast: Idli (not for Appa), Coconut chutney, Ragi dosa for Appa");
     expect(factsOf(r)).not.toContain(question);
     expect(factsOf(r)).not.toMatch(CANT);
   });

@@ -102,16 +102,6 @@ describe("cancelled events, as 3.6 showed them", () => {
     expect(w.body.items.map((i: any) => i.title)).toEqual(["Train to Varkala"]);
   });
 
-  it("the brief lists it on its day as cancelled, not as new, and its steps are not due", async () => {
-    const k = await cancelled();
-    for (const e of k.store.byId.values()) e.createdAt = NOW().getTime() - 3600_000;
-    const b = await k.op("brief", { kind: "morning" });
-    expect(b.events.map((e: any) => [e.title, e.status])).toEqual([["School trip", "cancelled"]]);
-    expect(b.events[0].todos).toEqual({ open: 0, titles: [] });
-    expect(b.new.map((e: any) => e.title)).toEqual(["Train to Varkala"]);
-    expect(b.todos_due).toEqual([]);
-  });
-
   it("a Flock whose list never answers cancelled events: the pages and the brief simply leave it out", async () => {
     const k = await cancelled({ includeCancelled: false });
     const list = await k.owner("GET", "/api/events/list?from=2026-11-22&to=2026-11-28");
@@ -146,5 +136,101 @@ describe("the brief's moved line", () => {
     const b = await k.op("brief", { kind: "evening" });
     expect(b.changed).toEqual([]);
     expect(b.new.map((e: any) => e.title)).toEqual(["Dentist"]);
+  });
+});
+
+describe("the brief's cancelled line", () => {
+  /** Two events, a morning brief that saw them (unless `unseen`), then the mail calls off the one on `date`. */
+  async function calledOff(date: string, opts: { unseen?: boolean; includeCancelled?: boolean } = {}) {
+    let now = NOW();
+    const store = fakeStore(opts);
+    const k = await boot({ now: () => now, store });
+    store.as("trip:tp", { ref: "b1", kind: "train", title: "Train to Varkala", date: "2026-11-25" });
+    if (opts.unseen) await k.op("brief", { kind: "morning" });
+    const { id } = (store.as("email:mail", { ref: "m1", title: "Villa stay", date }) as any).data;
+    if (!opts.unseen) await k.op("brief", { kind: "morning" });
+    store.as("email:mail", { ref: "m1", title: "Villa stay", date, status: "cancelled" });
+    return Object.assign(k, { store, id, line: { id, title: "Villa stay", date, status: "cancelled" }, clock: (d: Date) => { now = d; } });
+  }
+
+  for (const [what, date] of [["today", "2026-11-22"], ["the brief's own day", "2026-11-23"], ["another day", "2026-12-04"]] as const) {
+    it(`one on ${what} is told in the next brief, in changed only, and never again, its own day's brief included`, async () => {
+      const k = await calledOff(date);
+      const b = await k.op("brief", { kind: "evening" });
+      expect(b.changed).toEqual([k.line]);
+      expect(b.events).toEqual([]);
+      const [y, m, d] = date.split("-").map(Number);
+      for (const at of [new Date(2026, 10, 22, 21, 30), new Date(y!, m! - 1, d!, 22, 0)]) {
+        k.clock(at);
+        const later = await k.op("brief", { kind: "morning" });
+        expect([later.changed, later.events.map((e: any) => e.title)]).toEqual([[], []]);
+      }
+    });
+  }
+
+  it("one whose day is over by the next brief is told too", async () => {
+    const k = await calledOff("2026-11-22");
+    k.clock(new Date(2026, 10, 23, 8, 0));
+    expect((await k.op("brief", { kind: "morning" })).changed).toEqual([k.line]);
+  });
+
+  it("one told as cancelled and on again is told once as on again; cancelled again, it is told again", async () => {
+    const k = await calledOff("2026-12-04");
+    const told = async () => (await k.op("brief", { kind: "evening" })).changed;
+    const say = (status: "booked" | "cancelled") => k.store.as("email:mail", { ref: "m1", title: "Villa stay", date: "2026-12-04", status });
+    expect(await told()).toEqual([k.line]);
+    expect(await told()).toEqual([]);
+    say("booked");
+    expect(await told()).toEqual([{ ...k.line, status: "on_again" }]);
+    expect(await told()).toEqual([]);
+    say("cancelled");
+    expect(await told()).toEqual([k.line]);
+  });
+
+  for (const [what, item] of [
+    ["a series that began before today", { date: "2026-11-03", repeat: "weekly" }],
+    ["a stay already under way", { date: "2026-11-20", endDate: "2026-11-28" }],
+  ] as const) {
+    it(`${what}, told as cancelled, is told as on again, also a brief later`, async () => {
+      const store = fakeStore(), k = await boot({ now: NOW, store });
+      const put = (status?: "booked" | "cancelled") => (store.as("email:mail", { ref: "m1", title: "Chess class", ...item, ...(status ? { status } : {}) }) as any).data.id;
+      const told = async () => (await k.op("brief", { kind: "evening" })).changed.map((c: any) => [c.id, c.status]);
+      const id = put();
+      await told();
+      put("cancelled");
+      expect(await told()).toEqual([[id, "cancelled"]]);
+      expect(await told()).toEqual([]);
+      put("booked");
+      expect(await told()).toEqual([[id, "on_again"]]);
+      expect(await told()).toEqual([]);
+    });
+  }
+
+  it("one cancelled and on again between two briefs is not told: nobody heard it was off", async () => {
+    const k = await calledOff("2026-12-04");
+    k.store.as("email:mail", { ref: "m1", title: "Villa stay", date: "2026-12-04", status: "booked" });
+    expect((await k.op("brief", { kind: "evening" })).changed).toEqual([]);
+  });
+
+  it("one no brief ever saw is not told, on its day or before", async () => {
+    const k = await calledOff("2026-11-23", { unseen: true });
+    const b = await k.op("brief", { kind: "evening" });
+    expect([b.changed, b.events]).toEqual([[], []]);
+  });
+
+  it("an event simply over is not told as cancelled", async () => {
+    const k = await calledOff("2026-12-04");
+    await k.op("brief", { kind: "evening" });
+    k.clock(new Date(2026, 10, 27, 8, 0));
+    expect((await k.op("brief", { kind: "morning" })).changed).toEqual([]);
+  });
+
+  it("one the store could not give is told in the brief after", async () => {
+    const k = await calledOff("2026-12-04");
+    const api = k.store.events as any, get = api.get;
+    api.get = async (id: string) => (id === k.id ? { ok: false, code: "unavailable", message: "down" } : get(id));
+    expect((await k.op("brief", { kind: "evening" })).changed).toEqual([]);
+    api.get = get;
+    expect((await k.op("brief", { kind: "evening" })).changed).toEqual([k.line]);
   });
 });

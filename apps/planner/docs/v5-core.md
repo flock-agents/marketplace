@@ -248,8 +248,8 @@ server/core/
   context.ts         how the household and meals are shown to the model
   cycle.ts           the operations: message (update / feedback), plan a range
   setup.ts           status: the setup questions as the Butler asks them (before the first plan: the meals question,
-                     "anything special?", the planner's own follow-ups, prep, a child's name; each asked at most twice)
-  sendTo.ts          who gets the plan message
+                     the planner's own follow-ups, prep, a child's name; each asked at most twice)
+  sendTo.ts          who is in the planner's chat (for the spouse's own ask)
   routes.ts          the HTTP routes behind the ops
   app.ts             puts it together (database, model, clock and household facts handed in)
 ```
@@ -264,17 +264,15 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
   `usable`, worded with `family.shareReason` from `flock.app.json`; the planner never asks it itself. Once a paid cook's visits
   are saved with no time of day or no time to cook, it asks for them once, recalling her days and meals (`cookTime`). A child
   known only by a description (a person node named "my toddler", "the kid") has their name asked once, merged into the next
-  round's question or the confirms (`childName`); the read renames that node on the answer, its id kept.
+  round's question or alone after it (`childName`); the read renames that node on the answer, its id kept.
 - `tell { lines: [{ id?, text, who? }], butler? }`: every food or plan message from the family, word for word, several lines
   in one call: setup answers, needs, visits, swaps, how a dish went, the reminder's questions, new dishes a week, "skip that".
   Lines already read (by id or words) change nothing; one change at a time per household (an in-process lock). Answers
-  `{ applied, saved, confirm, changed, message?, post_message?, send_to?, done, focus, act_now?, not_read_yet?, say? }`.
+  `{ applied, saved, confirm, changed, message?, post_message?, done, focus, act_now?, not_read_yet?, say? }`.
   A `message` comes with `post_message: true`: Flock posts it in the chat itself as its own message and tells the Butler it
-  went (`message_sent`), so the focus's next question is a message of its own after it (owner, 7 Dec). The planner's own
-  grocery question goes the same way when it is due (only after the first plan since 5.6.1-beta.6: with the reply to their
-  OK); nothing goes as `then_send` any more.
-  **After the first plan** (5.6.1-beta.8, owner 19 Dec: "everything is dynamic") a `message` is only that grocery question,
-  alone and exact (`instructions`: `SEND_ASK`). Everything else is `facts` { changed?, meals?, rules?, notes?, failed?,
+  went (`message_sent`), so the focus's next question is a message of its own after it (owner, 7 Dec).
+  **After the first plan** (5.6.1-beta.8, owner 19 Dec: "everything is dynamic") there is no `message`: the grocery
+  question, when due, is in the `focus` for the Butler's own words (`question_asked` once it asked it). The rest is `facts` { changed?, meals?, rules?, notes?, failed?,
   sources?, week_link? } (meals as `{ date, day, meal, dishes }`) with `facts_say`, the one instruction: the Butler answers
   in its own words, short, the Week page link when the whole plan or the rest of the week is the subject. An OK to the first
   plan answers the note "The rest of the week is planned: <day> to <day>." and the `week_link`, no day list. With a plan
@@ -284,10 +282,10 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
   with `want` / `remove`), `needs` the ids of the needs the message saved or changed (one still not met is said so), `likes` the
   likes the re-plan was forced for (a like is placed only when its dish is on a changed meal; otherwise it is `next_plan`), `kept`
   what tell kept. Before the first plan `{ ok, message, changed }`;
-  after it `{ ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, send_to, kept?, kept_say? }`, or
+  after it `{ ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, kept?, kept_say? }`, or
   `{ ok: false, facts: { failed }, facts_say }`; no reply-writer call.
 - `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week. After the first plan
-  (not a quick plan) it answers `{ ok, from, to, facts: { meals, week_link }, facts_say, send_to, confirm }` (days already
+  (not a quick plan) it answers `{ ok, from, to, facts: { meals, week_link }, facts_say, confirm }` (days already
   planned: those days' facts, `already_planned: true`).
 
 Recipes: `save_recipe`, `set_dish_video`. Shopping operations are unchanged. The app's skill (`skills/planner`) says how to use

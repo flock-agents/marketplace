@@ -123,29 +123,26 @@ describe("the messages", () => {
     await planned(k);
     const r = await k.op("get_reminder", { which: "morning" });
     expect(r.rate_today).toBeUndefined();
-    for (const said of ["How was", "did you", "Did you"]) expect(r.messages.join("\n\n")).not.toContain(said);
+    expect(r.facts.open_questions).toBeUndefined();
+    expect(JSON.stringify(r.facts)).not.toMatch(/how was|did you/i);
     for (const which of ["morning", "prep"] as const) expect(REMINDER_PROMPT(which)).not.toContain("how today's food went");
-    expect((await k.op("get_reminder", { which: "prep" })).messages.join("\n\n")).not.toContain("How was");
+    expect((await k.op("get_reminder", { which: "prep" })).facts.open_questions).toBeUndefined();
     // A day with only today's home food and nothing else to say: nothing to send.
     const k3 = await start();
     k3.plan([meal(MON, "Lunch", "Dal")]);
     expect((await k3.op("get_reminder", { which: "morning" })).empty).toBe(true);
   });
 
-  it("the cook's message carries last time's note and the dish's video for the day's dishes", async () => {
+  it("tomorrow's facts carry last time's note and the dish's video for the day's dishes", async () => {
     const k = await start();
     known(k, "Rajma chawal", "Jeera aloo");
     rate(k, [{ dish: "Rajma chawal", rating: "okay", note: "too salty" }, { dish: "Jeera aloo", rating: "good" }], "2026-11-20");
     await k.op("set_dish_video", { dish: "Rajma chawal", url: RAJMA_VIDEO });
     await planned(k);
     const r = await k.op("get_reminder", { which: "morning" });
-    const plan = r.messages[0].split("\n");
-    expect(plan[0]).toBe("Tomorrow's meal plan:");
-    expect(plan[1]).toMatch(/^[A-Z][a-z]+: Rajma chawal, Jeera aloo$/);
-    // The night-before line is the evening prep message's (owner, 18 Dec): the morning plan is followed by what the cook
-    // should know about a dish.
-    expect(plan[2]).toBe(`Rajma chawal, last time: too salty. Video: ${RAJMA_VIDEO}`);
-    expect(r.messages[0]).not.toContain("Jeera aloo, last time");
+    expect(r.facts.meals).toEqual([{ date: TUE, day: "Tuesday", meal: "Lunch", dishes: "Rajma chawal, Jeera aloo" }]);
+    // What the cook should know about a dish; nothing for one that has nothing to say.
+    expect(r.facts.dish_notes).toEqual([{ dish: "Rajma chawal", last_time: "too salty", video: RAJMA_VIDEO }]);
   });
 
 

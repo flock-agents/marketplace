@@ -27,10 +27,12 @@ import {
 import { engagedFromSearch, listEngagedDomains, resolveEngagement, seedOwnerDomains } from "../engaged-domains";
 import { isColdOutreachThread, isMemoryEligible } from "../lib/memory-eligibility";
 import { isPersonalMailbox, personalVerdict, type FamilyContext } from "../lib/personal-mail-rules";
-import { decideDraftEligibility, extractEmailAddress } from "../lib/draft-eligibility";
+import { decideDraftEligibility } from "../lib/draft-eligibility";
+import { extractEmailAddress } from "../lib/email-address";
 import { isAutomatedSender } from "../lib/automated-sender";
 import { decide as decideSignificance } from "../lib/significance-gate";
-import { isSentRow } from "../lib/sent-row";
+import { isOwnMessage, isSentRow, ownAddressSet, type OwnAddresses } from "../lib/own-message";
+import { ownAddresses } from "../own-addresses";
 import { THREAD_BODY_SEPARATOR as SEPARATOR, MAX_BODY_CHARS, PREVIEW_SEPARATOR } from "../lib/thread-format";
 import { parseGmailDateTime } from "../lib/gmail-date";
 import { messageFingerprint } from "../lib/message-fingerprint";
@@ -681,6 +683,7 @@ async function gatherUnderTurn(
   const account = await mailboxOf(ctx, accountId);
   const mailbox = account.email;
   run.mailbox = mailbox;
+  const own = ownAddressSet([mailbox, ...(await ownAddresses(ctx.platform))]);
   const ownerAddresses = mailbox ? [mailbox] : [];
   if (mailbox) seedOwnerDomains(db, accountId, ownerAddresses);
   const personal = isPersonalMailbox(mailbox);
@@ -846,7 +849,7 @@ async function gatherUnderTurn(
     }
 
     // The person may have answered it in Gmail itself: the thread's open items close (replied-in-gmail.ts). Never throws.
-    await closeIfRepliedInGmail(ctx.platform, accountId, block.key, thread);
+    await closeIfRepliedInGmail(ctx.platform, accountId, block.key, thread, { own });
 
     // Prefer the read, but a read that found headers and no text must not wipe a parked body.
     const fetched = segmentsFromThread(thread);
@@ -889,20 +892,20 @@ async function gatherUnderTurn(
       ...(lookbackThreads.has(block.key) ? { lookback: true as const } : {}),
       ...(rereading.has(block.key) ? { reread: true as const } : {}),
       // An old booking the lookback found is read for memory and the calendar, never offered for a reply.
-      draftEligible: !isSentRow(newestRow) && !(lookbackThreads.has(block.key) && newestRow.ts < openCutoff) && !rereading.has(block.key)
-        && draftEligible(thread, mailbox, Boolean(unsubscribeLink), !!ownDraft.get(accountId, block.key)),
+      draftEligible: !isOwnMessage({ from: actorEmail(newestRow), raw: newestRow.raw }, own) && !(lookbackThreads.has(block.key) && newestRow.ts < openCutoff) && !rereading.has(block.key)
+        && draftEligible(thread, mailbox, own, Boolean(unsubscribeLink), !!ownDraft.get(accountId, block.key)),
     });
   }
   return out;
 }
 
 /** Today's draft gate on the thread as read (decideDraftEligibility), plus the sender check: no reply to a no-reply. */
-function draftEligible(thread: any, mailbox: string | null, bulk: boolean, ownDraftOnThread: boolean): boolean {
+function draftEligible(thread: any, mailbox: string | null, own: OwnAddresses, bulk: boolean, ownDraftOnThread: boolean): boolean {
   if (!mailbox || !thread || typeof thread !== "object") return false;
   const messages = Array.isArray(thread.messages) ? [...thread.messages] : [];
   const last = messages[messages.length - 1];
   if (last && bulk) messages[messages.length - 1] = { ...last, unsubscribeLink: true };
-  const verdict = decideDraftEligibility(mailbox, { ...thread, messages }, { ownDraftOnThread });
+  const verdict = decideDraftEligibility(mailbox, { ...thread, messages }, { ownDraftOnThread, ownAddresses: own });
   if (!verdict.ok) return false;
   const sender = extractEmailAddress(typeof last?.from === "string" ? last.from : "");
   return !isAutomatedSender(sender);

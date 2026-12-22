@@ -94,9 +94,10 @@ describe("ordering", () => {
     await k.op("set_cart_line", { item: "eggs", qty: 1 });
     const picks = [{ line_id: await lineId(k, "zepto", "curd"), qty: 1 }, { line_id: await lineId(k, "zepto", "bread"), qty: 1 }];
     const r = (await k.owner("POST", "/api/carts/zepto/order", { picks })).body;
-    expect(r.message).toBe("Ordering this now: Mother Dairy curd, Harvest Gold bread, ~₹95 on Zepto");
-    expect(r).toMatchObject({ order_id: id, app: "zepto" });
-    expect(r.lines.map((l: any) => l.item)).toEqual(["curd", "bread"]);
+    // What is being ordered: each line's name and quantity, exact, and about what it costs. No sentence to send.
+    expect(r).toMatchObject({ order_id: id, app: "zepto", app_name: "Zepto", total_estimate: 95 });
+    expect(r.lines.map((l: any) => [l.item, l.name_on_app, l.qty, l.price_estimate])).toEqual([["curd", "Mother Dairy curd", 1, 50], ["bread", "Harvest Gold bread", 1, 45]]);
+    expect("message" in r).toBe(false);
     // Eggs, not picked, are taken off.
     expect(k.rows("order_lines").map((l) => [l.item, l.qty])).toEqual([["curd", 1], ["bread", 1]]);
     expect(order(k, id)).toMatchObject({ status: "ordering" });

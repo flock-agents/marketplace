@@ -15,6 +15,8 @@ import type { JoinerState } from "./joinerSetup";
  *  the needs on the tree's nodes. */
 export const MODEL_VERSION = 2;
 
+/** How often each setup question was asked, by its id (SetupState.asks). */
+export type Asks = Record<string, { n: number; since?: string }>;
 /** A question the family was asked by the planner, open until a reply closes it. */
 export type OpenQuestion = { text: string; at: string; closed?: string | null };
 /** A chat line kept for the read's context. */
@@ -34,7 +36,7 @@ export type SetupState = {
   chat: ChatLine[];
   /** An open setup question answered in part, by its id: only the missing piece, worded by the read to recall what was said. */
   recall?: Record<string, string>;
-  /** Questions handed out by the status ("anything special?"): a family reply that answers them closes them (cycle.ts closeHandedOut). */
+  /** Questions handed out by the status (a child's name): a family reply that answers them closes them (cycle.ts closeHandedOut). */
   handedOut?: string[];
   /** When each handed-out question was handed out (ISO): a family line said before it (Flock's line ids start with their
    *  time) never closes it, so the reply that named the grocery apps never answers the connect offer made after it. */
@@ -43,9 +45,12 @@ export type SetupState = {
    *  line carried it (cycle.ts closeHandedOut). */
   handedAsk?: Record<string, string>;
   /** How often each setup question was asked (setup.ts MAX_ASKS), by its id: `n` the family replies after it was put to them
-   *  with no answer read for it (a failed read too), `since` when it was last put to them and not replied to yet (routes.ts
+   *  with no answer read for it (never a failed read), `since` when it was last put to them and not replied to yet (routes.ts
    *  statusNow sets it; cycle.ts countAsks counts a reply after it and clears it). */
-  asks?: Record<string, { n: number; since?: string }>;
+  asks?: Asks;
+  /** The planner's own questions given with a morning message (questions.ts), by id: the mornings each was given (setup.ts MAX_ASKS
+   *  at most). Given is not asked. */
+  given?: Record<string, { days: string[] }>;
   /** The setup's first plan: its days, `sentAt`, when it went (ISO; cycle.ts markFirst), and `sent`, the household day it
    *  went (the 9 am grocery question goes on a later morning: setup.ts groceryMorningDue); `changed`, when a change they asked for was first applied to it (cycle.ts: the
    *  grocery question goes with that reply). */

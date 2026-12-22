@@ -39,7 +39,7 @@ const SHIVA_READ = {
     { node: "agastya", text: "less spicy food", meals: [], hard: false, said: said("keep his food less spicy") },
     { node: "household", text: "rajma chawal about twice a week", meals: ["Lunch"], hard: false, said: said("rajma chawal maybe twice a week") },
   ] },
-  touches: [], answered: ["cook", "otherDays", "lunchWhere", "familyBreakfast", "familyLunch", "familyDinner", "special"], saved: ["Vegetarian home, no eggs."],
+  touches: [], answered: ["cook", "otherDays", "lunchWhere", "familyBreakfast", "familyLunch", "familyDinner"], saved: ["Vegetarian home, no eggs."],
 };
 
 /** The owner's family (owner-exp25): a read of the first feedback, with the parents' stay as the model resolved "next Friday". */
@@ -57,14 +57,14 @@ const OWNER_FEEDBACK_READ = {
 describe("the read's prompt", () => {
   it("carries today, a 21-day calendar with weekday names, the household, the new lines and the open questions", () => {
     const p = readPrompt({ household: emptyHousehold(), today: "2026-12-01", lines: [{ who: "Yogesh", text: "parents come next friday" }],
-      recent: [{ who: "Assistant", text: "Anything special?" }], planned: [], open: [{ id: "special", ask: "Anything special?" }] });
+      recent: [{ who: "Assistant", text: "What do you have for dinner?" }], planned: [], open: [{ id: "familyDinner", ask: "What do you have for dinner?" }] });
     expect(p.user).toContain("Today: 2026-12-01");
     expect(p.user).toContain("2026-12-01 Tuesday (today)");
     expect(p.user).toContain("2026-12-11 Friday");
     expect(p.user).toContain("2026-12-21 Monday");
     expect(p.user).not.toContain("2026-12-22");
     expect(p.user).toContain("Yogesh: parents come next friday");
-    expect(p.user).toContain("- special: Anything special?");
+    expect(p.user).toContain("- familyDinner: What do you have for dinner?");
     expect(p.system).toContain("work every date out yourself");
   });
 
@@ -158,22 +158,5 @@ describe("M1: the profile from a real setup chat", () => {
     expect(k.planner.week.households.load().household.tree.flatMap((n) => n.needs)).toHaveLength(8);
     const s = await k.op("status", {});
     expect(s.focus).toContain("Which days does Agastya have school?");
-  });
-});
-
-describe("the special question before the first plan", () => {
-  it("a read cannot close 'anything special?': the first plan waits until it is asked and answered", async () => {
-    const all = ["whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently"];
-    const model = fakeModel({ read: [{ touches: [], answered: all, saved: [] }] });
-    const household = async () => ({ "household.people": [{ name: "Asha" }, { name: "Ravi" }], "household.help": [{ role: "cook" }] });
-    const k = await boot({ model, now: NOW, household });
-    // The grocery apps were asked first (groceryFirst.test.ts).
-    k.planner.week.households.save({ ...k.planner.week.households.load(), setup: { ...k.planner.week.households.load().setup, answered: ["apps"] } }, "test");
-    await k.op("tell", { lines: [{ id: "a", who: "Asha", text: "lunch is rice and dal, dinner roti sabzi" }] });
-    const s = await k.op("status", {});
-    expect(s.act_now).toBeUndefined();
-    expect(s.focus).toContain("a health need, or anyone who eats differently?");
-    await k.op("tell", { lines: [{ id: "b", who: "Asha", text: "no allergies, nothing special" }] });
-    expect((await k.op("status", {})).act_now).toBe(true);
   });
 });

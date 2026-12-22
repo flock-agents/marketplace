@@ -9,6 +9,7 @@ import type { WeekDeps } from "../meals";
 import { weekLink } from "../messages";
 import type { ModelCall, WebSearch } from "../model";
 import { askWith } from "./ask";
+import { answerQuestions, isQuestionId, waitingQuestions } from "../questions";
 import { cycle, type Cycle } from "./cycle";
 import { householdStore } from "./householdStore";
 import { planStore } from "./planStore";
@@ -49,7 +50,8 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     beforeTurn: upgrade,
     households, plans, ask, today: () => todayStr(householdClock(d.now())), now: d.now, time: () => localStamp(householdClock(d.now())).slice(11), link: (w) => weekLink(d.basePath, w),
     newDishesPerWeek: () => newDishesAllowance(setting(d.db, "new_dishes_per_week")), dishNotes: () => dishNotes(d.db),
-    openQuestions: openSetupQuestions, log,
+    openQuestions: (stored) => [...openSetupQuestions(stored), ...waitingQuestions(d.db, stored)], log,
+    ownQuestions: { is: isQuestionId, answered: (stored, ids, lines, at, by) => answerQuestions(d.db, d.emit, stored, ids, lines, at, by) },
     facts: async () => householdFacts(await d.household().catch(() => null)),
     // The grocery apps are asked only after the first plan, so the status before it needs none.
     interviewOpen: async (stored) => interviewOpen(stored, setupStatus({ stored, facts: householdFacts(await d.household().catch(() => null)),

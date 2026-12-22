@@ -267,7 +267,7 @@ describe("mealFacts plates", () => {
     expect(mealFacts([m], tree, slots)[0]!.plates).toBeUndefined();
   });
   it("facts_say answers for everyone eating, and never repeats a shortfall said before", () => {
-    expect(factsSay(false)).toContain("answer for everyone eating it unless they asked about one person");
-    expect(factsSay(false)).toContain("was said before and is not in `still_short` now is never said again");
+    expect(factsSay()).toContain("answer for everyone eating it unless they asked about one person");
+    expect(factsSay()).toContain("was said before and is not in `still_short` now is never said again");
   });
 });

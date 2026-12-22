@@ -10,7 +10,7 @@ import type { Booted, FamilyFixture } from "../live-families";
 import { eq } from "drizzle-orm";
 import { _settings } from "@flock/app-kit";
 import { getHouse } from "../../server/family";
-import { GROCERY_ASK } from "../../server/core/grocery";
+import { GROCERY_DUE } from "../../server/setupFocus";
 import { checkPlan, dishCount } from "../../server/core/check";
 import { matches } from "../../server/core/shapes";
 
@@ -461,7 +461,7 @@ CASES.push({ id: "lh-snack-not-feedback", family: "family-c", now: "2026-12-08T1
   check: (k, r) => {
     const fails: string[] = [], setup = k.planner.week.households.load().setup;
     if (setup.feedbackAt) fails.push("the snack question was taken as feedback on the first plan");
-    if (setup.grocery?.askedAt || messageOf(r).includes(GROCERY_ASK)) fails.push("the grocery question went after a snack question");
+    if (setup.grocery?.askedAt || String((r as any)?.focus ?? "").includes(GROCERY_DUE)) fails.push("the grocery question came after a snack question");
     if (/which apps/i.test(String((r as any)?.focus ?? "")) && !/never ask it yourself/.test(String((r as any)?.focus ?? ""))) fails.push("the focus tells the Butler to ask about grocery apps");
     return fails;
   } });

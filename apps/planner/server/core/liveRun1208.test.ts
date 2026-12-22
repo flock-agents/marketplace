@@ -144,7 +144,7 @@ describe("'whats dinner tomorrow': only the dinner asked about is shown", () => 
     const r = await tellAndUpdate(k, { lines: [{ text: "whats dinner tomorrow", who: "Navi" }] });
     expect(model.purposes()).toEqual(["read"]);
     // Fix round 5 (live 15 t11): each person's plate, shared dishes marked, when the plates differ.
-    expect(r.facts.meals).toEqual([{ date: "2026-12-09", day: "Wednesday", meal: "Dinner", dishes: "Tomato soup, Phulka, One ghee roti for Aarav",
+    expect(r.facts.meals).toEqual([{ date: "2026-12-09", day: "Wednesday", meal: "Dinner", dishes: "Tomato soup, Phulka (not for Aarav), One ghee roti for Aarav",
       plates: ["Jaya: Tomato soup (shared), Phulka (shared)", "Navi: Tomato soup (shared), Phulka (shared)", "Aarav: Tomato soup (shared), One ghee roti"] }]);
     expect(said(r)).not.toContain("khichdi");
     expect(r.facts.changed).toBeUndefined();
@@ -210,7 +210,7 @@ describe("the pieces", () => {
 });
 
 describe("where the first plan starts (owner, 8 Dec: Jaya asked at 3 pm, lunch was already decided)", () => {
-  const ALL = ["whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
+  const ALL = ["whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "apps"];
   const asked = (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
   async function first(at: string, meals: RoutineMeal[] = [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Dinner" }]) {
     const model = fakeModel({ plan: [asked], reply: [{ message: "Your week.", question: "" }] });

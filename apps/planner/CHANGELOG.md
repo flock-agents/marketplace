@@ -389,6 +389,43 @@ Nutrition for the families who want it.
 - A dish not in the catalog is sized for each person's own stage (a woman, a teen boy), not just "adult" (live run 7: Paneer tikka got a woman 4 pieces). A portion a revise raises at one meal keeps the dish's measure and the person's stage, like their other portions.
 - A portion raised to meet a target stays near that person's usual portion: a small step up or down, never one for a bigger eater; a bigger gap gets a different dish rich in what is short, or stays short (live run 6 fixes eval: a woman's breakfast went to 4 besan chilla and her lunch to 2 bowls of rajma).
 
+## 5.6.3-beta.6
+
+- Whether a grocery app is connected is now checked with your Flock each time the planner needs it, so it is always right. An app that was signed out no longer counts as connected, and one connected by anyone in the family counts for the whole home.
+- What the planner asks about connecting grocery apps, and when, is as before. Whose account each app is also comes from your Flock, so a partner who connected their own is not asked again.
+- For agents: nothing changes in the operations. `set_shopping_apps` still saves the apps named; `connected` and `signed_in` no longer decide what is connected or whose it is. Needs Flock 0.35.1 (an app's connector list names the shops granted to it, and whose each ready account is).
+
+## 5.6.3-beta.5
+
+- The planner no longer asks "Anything special, like something someone doesn't eat, an allergy, ...", during setup or after it. Setup is one question about what you usually eat, then your first plan. A home where that question was still open simply goes on.
+- An allergy, a diet or a fast you mention yourself is saved and followed as before.
+
+## 5.6.3-beta.3
+
+Your assistant decides what to tell you (owner, 21 Dec: the app informs, the agent decides what and how to share, if at all).
+
+- The morning message, the evening prep, Sunday's week and an order being placed are no longer texts the planner writes. The planner hands your assistant every fact (each meal with every dish and whom it is for, the cart with quantities and prices, the prep) and your assistant tells you in its own words, or says nothing when there is no need. When it shares a day it shares all of it, and names and quantities stay as they are. A dish made for one person is always in its own meal, even when their box holds it too.
+- Prices before an order are given as estimates ("about ₹95"), and as unknown where only the app's checkout knows them. The amount you pay is the checkout's.
+- The planner's questions (the message's time, refill reminders, connecting a grocery app, the groceries after the first plan) come as what it would like to know and why; your assistant asks in its own words. At most one comes with a message, and it counts as asked only once your assistant really asked it; until then it comes again, on two mornings at most. When you say yes to the first plan and go quiet, the grocery question comes with a morning message. When it is not clear what your "yes" was for, nothing is ordered until you say. The planner no longer writes in the chat itself: the question whether your partner wants to connect their own account comes the same way.
+- For agents: `get_reminder` answers `facts` and `facts_say` (no `messages`, `meals`, `cart_items`, `tomorrow`, `delivery_gap`, `prep` or `ordered` beside them); the weekly wake carries `facts`; new `question_asked { id }`; tell never carries the grocery question in `message` (it is in the focus, for the agent's own words); `order_cart` answers `app_name`, `lines` with `price_estimate` and `total_estimate`, no `message`; `set_reminder_time` and `set_refill_reminders` answer no `said`. Works on Flock 0.35.0.
+- Fixed: something saved while the planner was reading a message (refill reminders turned on, a question marked as asked) could be lost.
+- When next week could not be planned, the Sunday note names that week. A meal only one person eats says who it is for.
+- The first plan and setup are as before.
+
+## 5.6.3-beta.2
+
+- "Anything special, like something someone doesn't eat, an allergy, ..." is no longer passed over. Before your first plan it now closes only when you were really asked and replied, or when you gave the answer yourself. Before, two replies to other messages, or two messages the planner could not read, closed it, and the first plan could be made without anyone asking about allergies.
+- When you told your assistant to go ahead and plan with that question still open, the plan is made and the question comes after it in the chat, twice at most, and only when nothing else is being asked. Homes that already have their plan get it too, unless a food someone can never have is already saved.
+- It is still asked twice at most: say no, or leave it twice, and your plan follows.
+- A message the planner could not read no longer counts as your answer to any setup question; it is read again, and the question is not put to you a second time in that same reply.
+- The same short answer given twice ("no" to one question, then "no" to the next) is read both times, however long ago the first was.
+
+## 5.6.3-beta.1
+
+- "This is what your home buys regularly: ... Do you want me to remind you when things might be running out?" now comes at the end of the next morning message, once, instead of the moment your orders were read, in the middle of whatever you were talking about.
+- That question, the ones about your grocery apps and the message's time are asked only by the morning message itself. Asking your assistant about tomorrow's message in a chat never uses one up, and with the morning message turned off they are not asked.
+- The weekly, morning and evening routines give your assistant only what to say. Where it goes is Flock's to decide, so `send_to` and every line about how or where to send are gone from their data, the planner's answers, its operations and its skills.
+
 ## 5.6.2
 - Release of the betas below as a plain version. Needs Flock 0.35.0 or later.
 

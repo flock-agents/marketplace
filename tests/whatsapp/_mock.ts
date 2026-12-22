@@ -12,8 +12,12 @@ export class MockSocket implements WASocketLike {
   private handlers = new Map<string, Handler[]>();
   ev = {
     on: (event: string, fn: Handler) => { this.handlers.set(event, [...(this.handlers.get(event) ?? []), fn]); },
+    /** Baileys' buffer: gives out what it holds back (`heldBack`). */
+    flush: () => { const held = this.heldBack.splice(0); for (const messages of held) this.emit("messages.upsert", { type: "append", messages }); },
     off: (event: string, fn: Handler) => { this.handlers.set(event, (this.handlers.get(event) ?? []).filter((f) => f !== fn)); },
   };
+  /** Batches Baileys took from WhatsApp and has not given out yet. */
+  heldBack: any[][] = [];
   user = null;
   ended = false;
   pairing: string[] = [];
@@ -39,7 +43,12 @@ export class MockSocket implements WASocketLike {
   resyncMode: "ok" | "hang" | "fail" = "ok";
 
   emit(event: string, arg: any): void { for (const f of this.handlers.get(event) ?? []) f(arg); }
-  open(): void { this.emit("connection.update", { connection: "open" }); this.emit("connection.update", { receivedPendingNotifications: true }); }
+  /** Connected, with nothing waiting: WhatsApp says at once that it sent everything. */
+  open(): void { this.connect(); this.sentAll(); }
+  /** Connected only: what waited is still to come. */
+  connect(): void { this.emit("connection.update", { connection: "open" }); }
+  /** WhatsApp's end marker: everything that waited was sent. */
+  sentAll(): void { this.emit("connection.update", { receivedPendingNotifications: true }); }
   close(code: number, message = "closed"): void {
     this.emit("connection.update", { connection: "close", lastDisconnect: { error: { message, output: { statusCode: code } } } });
   }
@@ -65,7 +74,7 @@ export class MockSocket implements WASocketLike {
   groupsMode: "ok" | "fail" | "hang" = "ok";
   async groupFetchAllParticipating() {
     this.groupFetches++;
-    if (this.groupsMode === "fail") throw new Error("rate-overlimit");
+    if (this.groupsMode === "fail") throw Object.assign(new Error("rate-overlimit"), { data: 429 });
     if (this.groupsMode === "hang") return new Promise<never>(() => {});
     return this.groups;
   }
@@ -80,7 +89,7 @@ export class MockSocket implements WASocketLike {
 }
 
 export const FAST: Partial<Timings> = {
-  openWaitMs: 300, pendingWaitMs: 100, settleMs: 5, linkWindowMs: 400, firstQrWaitMs: 300, historyWaitMs: 100, contactsWaitMs: 100, groupsWaitMs: 100, reconnectDelayMs: 1,
+  openWaitMs: 300, catchUpWaitMs: 200, settleMs: 5, linkWindowMs: 400, firstQrWaitMs: 300, historyWaitMs: 100, contactsWaitMs: 100, groupsWaitMs: 100, reconnectDelayMs: 1,
   idleCloseMs: 60, sendGapMs: 20, sendJitterMinMs: 1_000, sendJitterMaxMs: 3_000,
 };
 
@@ -133,6 +142,18 @@ export function world(script: (sock: MockSocket, n: number, w: World) => void, o
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Waits until `done()`, for as long as a busy machine needs; what the test then expects says whether it came. */
+export async function until(done: () => boolean | Promise<boolean>): Promise<void> {
+  for (const end = Date.now() + 20_000; !(await done()) && Date.now() < end;) await sleep(10);
+}
+
+/** A link's waits, long enough that a busy machine never ends one before the test's script does. */
+export const LINK_IN_ITS_TIME: Partial<Timings> = { openWaitMs: 20_000, linkWindowMs: 20_000, firstQrWaitMs: 20_000 };
+
+/** The link is over, and its connections are closed. */
+export const linkDone = (w: World): Promise<void> =>
+  until(async () => ((await w.wa.linkStatus()) as any).link.phase !== "waiting" && w.sockets.every((s) => s.ended));
+
 /** The refusal code `p` rejects with, or null. */
 export async function codeOf(p: Promise<unknown>): Promise<string | null> {
   try { await p; return null; } catch (e: any) { return e?.code ?? String(e); }
@@ -168,4 +189,13 @@ export function linkedWorld(onSock?: (sock: MockSocket, n: number) => void): Wor
     if (n === 0) sock.emit("messaging-history.set", history());
     onSock?.(sock, n);
   }, { linked: true });
+}
+
+/** `count` messages of a group (School Parents), a minute apart, numbered from `from`: what waited while away. */
+export function waiting(count: number, from = 0, group = "1203630001@g.us"): any[] {
+  const start = Math.floor(Date.now() / 1000) - 24 * 3600;
+  return Array.from({ length: count }, (_, i) => ({
+    key: { id: `W${from + i}`, remoteJid: group, participant: "919822222222@s.whatsapp.net", fromMe: false },
+    pushName: "Ravi", message: { conversation: `notice ${from + i}` }, messageTimestamp: start + (from + i) * 60,
+  }));
 }

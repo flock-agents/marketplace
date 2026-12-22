@@ -11,6 +11,7 @@ import type { HouseholdStore } from "./core/householdStore";
 import { slotsToRead } from "./core/slots";
 import type { Household } from "./core/types";
 import { connectionsOf, OWNER_ID, personOf, SET_UP_UNKNOWN_NEXT, type Connection } from "./core/grocery";
+import { liveShops } from "./liveShops";
 import { joinerByName } from "./core/joinerSetup";
 
 export type Db = BunSQLiteDatabase<any>;
@@ -86,11 +87,13 @@ export function cookVisits(arrival: string | null): SavedVisit[] {
 export function houseView(row: HouseRow): HouseView {
   // The page's visits are the timed ones (a visit with no time is setup's and the plan's: savedOf, houseCook).
   const all = cookVisits(row.cook_arrival), visits = all.filter((v): v is CookVisit => !!v.at);
+  const live = liveShops();
   // cook_arrival stays one time for whoever reads it as before (the first visit); cook_visits is every timed visit, and
   // cook_meal_visits the meals of each visit with no time.
   return { ...row, cook_arrival: visits[0]?.at ?? null, cook_visits: visits, cook_meal_visits: all.filter((v) => !v.at).map((v) => v.meals ?? []),
     cook_days: list(row.cook_days),
-    connected_apps: list<GroceryApp>(row.connected_apps), connections: connectionsOf(list<string>(row.connected_apps), row.connections ?? null),
+    // Connected, and whose each account is, is asked of Flock (liveShops.ts), never the row's own lists.
+    connected_apps: live.apps, connections: connectionsOf(live.apps, JSON.stringify(live.connections)),
     app_names: appNamesOf(row.app_names),
     history_synced: historySynced(row.history_synced),
     cuisines: row.cuisines == null ? null : list<string>(row.cuisines) };

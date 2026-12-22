@@ -7,7 +7,7 @@
   },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "4.4.2",
+  "version": "4.4.3-beta.3",
   "customizable": false,
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
@@ -45,7 +45,6 @@
   ],
   "nav": "auto",
   "chat": {
-    "say": true,
     "placement": "side"
   },
   "events": true,
@@ -76,13 +75,14 @@
     {
       "id": "due-reminders",
       "name": "Reminders",
-      "description": "Reminds each person of their events before they start (30 minutes before a timed one-off, monthly or yearly event unless it says otherwise; weekly and daily routines get none) and of a due date a week ahead. Once a day it gets the next day's reminders ready. Nothing due, nothing sent.",
+      "description": "Tells the agent, to remind each person, of their events before they start (30 minutes before a timed one-off, monthly or yearly event unless it says otherwise; weekly and daily routines get none) and of a due date a week ahead unless it has a reminder of its own. Once a day it gets the next day's reminders ready. Nothing due, nothing sent. Every reminder is told; the agent words it.",
       "trigger": {
         "type": "schedule",
         "cron": "5 0 * * *"
       },
       "executionMode": "app-relay",
       "startsWhen": "Starts once your first event is on the calendar",
+      "postWhen": "always",
       "handler": "due-reminders"
     },
     {
@@ -101,7 +101,7 @@
     {
       "id": "trip-offer",
       "name": "Offer a trip dashboard",
-      "description": "Right after the plans, when a flight, a train or a stay is on the calendar that no trip dashboard covers: posts the family one plain line offering a trip dashboard for it, once, in its own chat. Travel within 3 days is one offer; an offer answered or not is never asked again. When the chat is busy, the line waits an hour. Once a day it catches up on any offer left waiting.",
+      "description": "Right after the plans, when a flight, a train or a stay is on the calendar that no trip dashboard covers: tells the agent once, which offers the family a trip dashboard for it if it judges they would want one. Travel within 3 days is one offer; a trip handed over once is never handed over again. Once a day it catches up on any offer left waiting.",
       "trigger": {
         "type": "schedule",
         "cron": "35 9 * * *"
@@ -174,7 +174,7 @@
       },
       {
         "name": "brief",
-        "description": "The day for the family's morning or evening brief: { kind: morning | evening } (morning: today, evening: tomorrow). Answers { day, timezone, events: [{ id, title, date?: the first day, only for an event over several days, end_date: its last day (null for one day), start_time, end_time, who, location, notes, kind, status, sources, added_by, todos: { open, titles } }], changed: [{ id, title, date, status: cancelled | moved, was? }], new: [{ id, title, date, sources }], todos_due: [{ title, due, event }]: morning only, the to-dos showing; always empty in the evening }. new and changed are what came in since the last brief; each call moves that mark on. Empty lists: say nothing."
+        "description": "The day for the family's morning or evening brief: { kind: morning | evening } (morning: today, evening: tomorrow). Answers { day, timezone, events: [{ id, title, date?: the first day, only for an event over several days, end_date: its last day (null for one day), start_time, end_time, who, location, notes, kind, status, sources, added_by, todos: { open, titles } }], changed: [{ id, title, date, status: cancelled | moved | on_again, was? }], new: [{ id, title, date, sources }], todos_due: [{ title, due, event }]: morning only, the to-dos showing; always empty in the evening }. new and changed are what came in since the last brief; each call moves that mark on. A cancelled event is in changed once, whatever day it is on, and never in events: say it in one line. One a brief said was cancelled that is on again is there once too: say it is on after all. Empty lists: say nothing."
       },
       {
         "name": "get_events",
@@ -182,11 +182,11 @@
       },
       {
         "name": "trip_offer_answer",
-        "description": "Store the family's answer to a trip offer the app posted, once: { offer_id, answer: \"yes\" | \"no\" } (Not now, or anything that is not a yes, is no). A second answer is refused: an answer is final. Answers { offer_id, state: yes | no, next? }: on yes, `next` is the step to take now (make the trip's app in this chat); do it at once."
+        "description": "Store the family's answer to a trip offer, once: { offer_id, answer: \"yes\" | \"no\" } (Not now, or anything that is not a yes, is no). A second answer is refused: an answer is final. Answers { offer_id, state: yes | no, next? }: on yes, `next` is the step to take now (make the trip's app in this chat); do it at once."
       },
       {
         "name": "trip_offer_events",
-        "description": "Read an offer's events, to build its trip dashboard from them. Read only. { offer_id }. Answers { offer_id, state: due | asked | yes | no | void (withdrawn before it was sent), line, events: [{ id, title, type, date, end_date, start_time, end_time, location, who, notes, status, travellers: the passengers its ticket names ([] when none were said), changed_at: when its source last changed it (zoned; pass it as add_booking's changed_at) or null, sources: [{ source, label, match: the booking and flight or train numbers }] }] }, by date."
+        "description": "Read an offer's events, to build its trip dashboard from them. Read only. { offer_id }. Answers { offer_id, state: due | handed | asked | yes | no | void (withdrawn before you were told of it), events: [{ id, title, type, date, end_date, start_time, end_time, location, who, notes, status, travellers: the passengers its ticket names ([] when none were said), changed_at: when its source last changed it (zoned; pass it as add_booking's changed_at) or null, sources: [{ source, label, match: the booking and flight or train numbers }] }] }, by date."
       },
       {
         "name": "get_booking_travellers",
@@ -194,7 +194,7 @@
       },
       {
         "name": "status",
-        "description": "The calendar's setup: this turn's instruction. { person?: who you are talking to }. Answers { done, focus, waiting? }: focus says what to ask now, word for word, and how to save the reply; follow it. done: true, the setup is finished. waiting: true, everything is asked and the setup waits only for the Flock Assistant's report on the school app."
+        "description": "The calendar's setup: this turn's instruction. { person?: who you are talking to }. Answers { done, focus, waiting? }: focus says what to find out (and why) or tell them now, and how to save the reply; the words are yours. done: true, the setup is finished. waiting: true, everything is asked and the setup waits only for the Flock Assistant's report on the school app."
       },
       {
         "name": "school_updates",
@@ -210,9 +210,9 @@
       },
       {
         "name": "trip_offers",
-        "description": "List the trip offers the app posted for the family, to find the one an answer is to (the app posts each offer's line itself; never send one yourself or ask twice). Read only. {}. Answers { offers: [{ offer_id, state: asked | yes, line, first_date, last_date }] }, by date: match the family's answer to the offer whose line they answered, and pass its offer_id to trip_offer_answer and trip_offer_events."
+        "description": "List the trip offers handed to you and not turned down, to find the one an answer is to (never ask twice about the same trip). Read only. {}. Answers { offers: [{ offer_id, state: handed (given to you; whether the family was asked is in your chat, not here) | asked (the family was asked) | yes, first_date, last_date, events: [{ title, date, end_date, start_time, location }] }] }, by date: match the family's answer to the trip they mean, and pass its offer_id to trip_offer_answer and trip_offer_events."
       }
     ],
-    "instructions": "Family Calendar owns this family's members and events. Read the app before you answer and tell the family what it now shows. Anything with a day is an event: a class, a pick-up, an appointment, a birthday (repeat yearly); a day something is due by is an event of kind deadline. Add events with add_events, all of them in one call, weekly ones with weekdays. Never write events, members or to-dos one row at a time through the data route, and never make a reminder row: there is none. A \"remind us\" is a todos TODO in the chat it was asked in, never add_events. To-dos come from the plan-prep routine: when it wakes you, decide what the family must physically do before each event and report it with plan_done. The app itself wakes you when nudges come due, with the words to send: set up no reminders or routines of your own for what is on the calendar. For a brief, call brief; to read days ahead, get_events. Call guide before you first add anything. A trip asked for in chat is a new Trip Planner at once (member_choose_help { app: \"trip-planner\", new_copy: true, name }), never a plan, card or mini app in chat. Setting up: follow the calendar-setup skill and status."
+    "instructions": "Family Calendar owns this family's members and events. Read the app before you answer and tell the family what it now shows. Anything with a day is an event: a class, a pick-up, an appointment, a birthday (repeat yearly); a day something is due by is an event of kind deadline. Add events with add_events, all of them in one call, weekly ones with weekdays. Never write events, members or to-dos one row at a time through the data route, and never make a reminder row: there is none. A \"remind us\" is a todos TODO in the chat it was asked in, never add_events. To-dos come from the plan-prep routine: when it wakes you, decide what the family must physically do before each event and report it with plan_done. The app itself wakes you when nudges come due, with the facts: tell each one, in your own words. Set up no reminders or routines of your own for what is on the calendar. For a brief, call brief; to read days ahead, get_events. Call guide before you first add anything. A trip asked for in chat is a new Trip Planner at once (member_choose_help { app: \"trip-planner\", new_copy: true, name }), never a plan, card or mini app in chat. Setting up: follow the calendar-setup skill and status."
   }
 }

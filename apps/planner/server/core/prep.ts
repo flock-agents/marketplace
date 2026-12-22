@@ -83,33 +83,26 @@ export function prepItem(dish: string, prep: PrepAhead): string {
 }
 
 const mealWord = (slot: string) => (["breakfast", "lunch", "dinner"].includes(slot.trim().toLowerCase()) ? slot.trim().toLowerCase() : slot.trim());
-/** "tomorrow's lunch", or "Saturday's lunch" further ahead. */
-export const whenSaid = (date: string, today: string, slot: string) => `${date === addDays(today, 1) ? "tomorrow" : weekdayLong(date)}'s ${mealWord(slot)}`;
+/** "Saturday's lunch": always the weekday, so it stays true whenever it is read. */
+export const whenSaid = (date: string, slot: string) => `${weekdayLong(date)}'s ${mealWord(slot)}`;
 
-/** The 19:00 line for a dish made at home (owner, 11 Dec): said `nights` evenings before its meal on `date`. */
-export function prepTonightLine(dish: string, prep: PrepAhead, slot: string, date: string, today: string): string {
-  const d = dish.trim(), low = d.toLowerCase(), item = prepItem(dish, prep), when = whenSaid(date, today, slot);
-  const named = item !== low ? ` (${d})` : "";
+/** One thing done at home ahead of a meal: the work, the dish it is for, the meal and its date, and the date of the evening it is
+ *  done on. */
+export type PrepFact = { task: string; dish: string; date: string; day: string; meal: string; evening: string };
+/** The work of a dish made at home (owner, 11 Dec), done on `evening` for its meal on `date`. */
+export const prepFact = (dish: string, prep: PrepAhead, meal: string, date: string, evening: string): PrepFact =>
+  ({ task: prepTask(dish, prep), dish: dish.trim(), date, day: weekdayLong(date), meal, evening });
+/** "soak the rajma". A dough may also be made the morning after. */
+function prepTask(dish: string, prep: PrepAhead): string {
+  const item = prepItem(dish, prep);
   switch (KIND_OF_PREP[prep]) {
-    case "soak": return `Tonight: soak the ${item} for ${when}${named}.`;
-    case "sprout": return `Tonight: soak the ${item} for ${weekdayLong(date)}'s sprouts${/sprout/i.test(d) ? "" : ` (${d})`}.`;
-    case "batter": return `Tonight: set the ${low} batter to ferment for ${when}.`;
-    case "dough": return `${item.charAt(0).toUpperCase()}${item.slice(1)} dough: make it tomorrow morning, or tonight.`;
-    case "marinate": return `Tonight: marinate the ${item} for ${when}${named}.`;
-    case "set_curd": return `Tonight: set the curd for ${when}${named}.`;
+    case "soak": return `soak the ${item}`;
+    case "sprout": return `soak the ${item} for sprouts`;
+    case "batter": return `set the ${item} batter to ferment`;
+    case "dough": return `make the ${item} dough, that evening or the next morning`;
+    case "marinate": return `marinate the ${item}`;
+    case "set_curd": return "set the curd";
   }
-}
-
-/** Tonight's home prep as one statement (owner, 17 Dec): the "Tonight: …" pieces joined with commas and "and" into one
- *  sentence, each piece in its own words ("Tonight: soak the rajma for tomorrow's lunch and set the dosa batter to ferment for
- *  tomorrow's breakfast."); a line that is not a "Tonight:" piece (the dough's "make it tomorrow morning, or tonight") stays its
- *  own sentence after it. One piece: the line as it was. */
-export function tonightStatement(lines: readonly string[]): string[] {
-  const pieces = lines.filter((l) => l.startsWith("Tonight: ")).map((l) => l.slice("Tonight: ".length).replace(/\.$/, ""));
-  const rest = lines.filter((l) => !l.startsWith("Tonight: "));
-  if (pieces.length <= 1) return [...lines];
-  const joined = `${pieces.slice(0, -1).join(", ")} and ${pieces[pieces.length - 1]}`;
-  return [`Tonight: ${joined}.`, ...rest];
 }
 
 /** The kinds asked about (batter, sprouts) whose habit is only assumed: those among `preps` (the prep said tonight, or in the
@@ -122,16 +115,8 @@ export function assumedKinds(preps: readonly { dish: string; prep: PrepAhead }[]
   }
   return (["batter", "sprout"] as PrepKind[]).filter((k) => out.has(k));
 }
-/** The line under the prep while its habit is only assumed (owner, 17 Dec), naming only those kinds; said every time until they
- *  answer either way. Null with none. */
-export function prepClarifyLine(kinds: readonly PrepKind[]): string | null {
-  const words = kinds.map((k) => (k === "sprout" ? "sprouts" : k === "batter" ? "batter" : null)).filter((w): w is "sprouts" | "batter" => !!w);
-  if (!words.length) return null;
-  return words.length === 1 ? `If you buy ${words[0]} ready, tell me and I'll add ${words[0] === "sprouts" ? "them" : "it"} to the cart instead.`
-    : `If you buy ${words.join(" or ")} ready, tell me and I'll add them to the cart instead.`;
-}
-/** How the line under the prep starts: a reply after it about a habit was heard there. */
-export const PREP_CLARIFY_START = "If you buy ";
+/** A kind as it is said to the family. */
+export const PREP_KIND_SAID: Record<PrepKind, string> = { soak: "soaking", batter: "batter", sprout: "sprouts", dough: "dough", marinate: "marinated meat", set_curd: "curd" };
 
 /** A ready-made prep item in what the home buys (an order line's or a cart request's words), as the habit it shows: bought
  *  batter (idli / dosa / uttapam / appam / dhokla batter, "idli dosa batter"), sprouts ("moong sprouts", "sprouted moong"),
@@ -176,10 +161,9 @@ function eveningsText(dates: readonly string[]): string {
   return run ? `${day(d[0])}–${day(d[d.length - 1])}` : d.map(day).join(", ");
 }
 
-/** The Sunday line (owner, 11 Dec): next week's prep the family does at home, one entry per task with the evenings it is done,
- *  from `today` on (owner, 11 Dec: by evening it ran to a line per night): "Night-before prep: soak moong for sprouts Sun–Fri ·
- *  marinate chicken Mon, Wed, Sat · bhatura dough Tue, Thu, Sat · soak rajma Fri". Null with none. */
-export function weekPrepLine(meals: readonly { date: string; dishes: readonly { name: string; prep: readonly PrepAhead[] }[] }[], habits: readonly PrepHabit[], today: string): string | null {
+/** Next week's prep the family does at home (owner, 11 Dec), one entry per task with the evenings it is done, from `today` on:
+ *  "soak moong for sprouts Sun–Fri", "marinate chicken Mon, Wed, Sat". [] with none. */
+export function weekPrep(meals: readonly { date: string; dishes: readonly { name: string; prep: readonly PrepAhead[] }[] }[], habits: readonly PrepHabit[], today: string): string[] {
   const byTask = new Map<string, string[]>();
   for (const m of meals) for (const x of m.dishes.flatMap((d) => d.prep.map((prep) => ({ name: d.name, prep })))) {
     const n = nightsAhead(habits, x.prep, x.name);
@@ -199,19 +183,14 @@ export function weekPrepLine(meals: readonly { date: string; dishes: readonly { 
     })();
     byTask.set(task, [...(byTask.get(task) ?? []), evening]);
   }
-  if (!byTask.size) return null;
   const first = (xs: string[]) => [...xs].sort()[0];
-  return `${PREP_LINE_START} ${[...byTask].sort((a, b) => first(a[1]).localeCompare(first(b[1])) || a[0].localeCompare(b[0])).map(([task, evenings]) => `${task} ${eveningsText(evenings)}`).join(" · ")}`;
+  return [...byTask].sort((a, b) => first(a[1]).localeCompare(first(b[1])) || a[0].localeCompare(b[0])).map(([task, evenings]) => `${task} ${eveningsText(evenings)}`);
 }
 
-/** How the Sunday line starts: a reply after it about a habit was heard there. */
-export const PREP_LINE_START = "Night-before prep:";
-
-const KIND_WORDS: Record<PrepKind, string> = { soak: "soaking", batter: "batter", sprout: "sprouts", dough: "dough", marinate: "marinated meat", set_curd: "curd" };
 /** The saved line for a habit, in code's words: "Saved: you buy batter ready.", "Saved: you make sprouts at home.". Logged
  *  only since owner 18 Dec, never said in chat (cycle.ts SAVED_LINE). */
 export function prepHabitLine(kind: PrepKind, item: string | null, value: "home" | "buy"): string {
-  const what = kind === "marinate" ? `marinated ${item ?? "meat"}` : kind === "soak" ? `${item ?? "beans"} soaked` : item ? `${item} ${KIND_WORDS[kind]}`.replace(/^(\w+) curd$/, "$1") : KIND_WORDS[kind];
+  const what = kind === "marinate" ? `marinated ${item ?? "meat"}` : kind === "soak" ? `${item ?? "beans"} soaked` : item ? `${item} ${PREP_KIND_SAID[kind]}`.replace(/^(\w+) curd$/, "$1") : PREP_KIND_SAID[kind];
   if (value === "buy" && kind === "soak") return `Saved: you use ${item ?? "beans"} ready, no soaking.`;
   return value === "buy" ? `Saved: you buy ${what} ready.` : kind === "soak" ? `Saved: you soak ${item ?? "beans"} at home.` : `Saved: you make ${what} at home.`;
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Callout, Empty, FilterPill, KitError, Page, Row, Search, StatStrip, Table, kitFetch, label, useAccess, useToast, type ColumnSpec } from "../flock/ui";
+import { Button, Callout, Empty, FilterPill, KitError, Page, Row, Search, StatStrip, Table, kitFetch, label, useAccess, useBackClose, useToast, type ColumnSpec } from "../flock/ui";
 import { formatINR } from "../flock/ui";
 import { InvoicePage } from "./InvoicePage";
 import { SampleBusinessNotice } from "./SampleBusinessNotice";
@@ -31,6 +31,8 @@ export function InvoicesPage({ selected, onSelect }: { selected: Selected; onSel
   const { mayEdit } = useAccess();
   const toast = useToast();
   const open = selected?.table === "invoices" ? selected.id : null;
+  const closeInvoice = () => { onSelect(null); setCreating(false); };
+  useBackClose(!!(open || creating), closeInvoice);   // an open invoice is not an address: Back closes it, never the app
   /** One date saved through /api/_data, where the app's guard refuses a change to an issued invoice: its reason is shown and the
    *  cell keeps the stored date. Any other failure is the table's to show, with Try again. */
   const saveCell = async (r: ListRow, key: string, value: unknown) => {
@@ -43,7 +45,7 @@ export function InvoicesPage({ selected, onSelect }: { selected: Selected; onSel
   if (open || creating) {
     return (
       <InvoicePage
-        key={open ?? "new"} id={open} onClose={() => { onSelect(null); setCreating(false); }}
+        key={open ?? "new"} id={open} onClose={closeInvoice}
         onOpen={(id, label) => { setCreating(false); onSelect({ table: "invoices", id, label }); }}
       />
     );

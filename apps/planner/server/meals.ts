@@ -13,7 +13,7 @@ import type { PlanStore, StoredMeal } from "./core/planStore";
 import { dishesFor, namedTree, notesFor, ownerName } from "./core/render";
 import { knownDays, tracked, type Numbers, type NumbersBook, type NutritionTarget } from "./core/nutrition";
 import { inSlotOrder, slotsOnDate } from "./core/slots";
-import { ingredientsOf, prepWhat } from "./core/catalog";
+import { ingredientsOf } from "./core/catalog";
 import { keptOffPlate, ownNeedAt } from "./core/check";
 import type { TreeNode } from "./core/types";
 
@@ -25,8 +25,7 @@ export type IngredientView = { id: string; item: string; amount: number | null; 
 export type DishView = { id: string; name: string; for_people: string[] | null; portion_note: string | null; recipe_id: string | null;
   video_url: string | null; video: DishVideo | null; last_time: LastTime | null; ingredients: IngredientView[]; new: boolean;
   /** The people at the slot-day a hard rule keeps this dish from (none: everyone eats it). */ not_for?: string[];
-  /** What it needs the night before (soak_overnight, ferment_overnight, set_curd, marinate); null: nothing. `prep_what`: what is
-   *  soaked or marinated, when the catalog knows ("rajma"). */ prep?: string[]; prep_what?: string | null };
+  /** What it needs the night before (soak_overnight, ferment_overnight, set_curd, marinate); none: nothing. */ prep?: string[] };
 /** A slot-day as the pages and messages read it: `ordered_in` is true when it is not cooked at home (`skip`). */
 export type MealView = { id: string; date: string; slot: string; ordered_in: boolean; skip: Skip | null; note: string | null; people: string[];
   status: SlotDayStatus; dishes: DishView[];
@@ -52,7 +51,7 @@ function mealViews(db: Db, meals: StoredMeal[], tree: readonly TreeNode[]): Meal
       people: [...new Set(m.plates.map((p) => capital(chatName(tree, p.who))))], status: "planned" as SlotDayStatus, notes: notesFor(m, tree),
       dishes: m.dishRows.map((x) => ({ id: x.id, name: x.name, for_people: forOf.get(x.name) ?? null, portion_note: null, recipe_id: null, video_url: null, new: x.new,
         video: videoOf(book.get(dishKey(x.name))), last_time: lastTime(book.get(dishKey(x.name)), m.date),
-        ingredients: x.ingredients, prep: x.prep, prep_what: x.prep.length ? prepWhat(x.name) : null })),
+        ingredients: x.ingredients, prep: x.prep })),
     };
   });
 }
