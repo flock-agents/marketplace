@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.12
+
+- The plan prompt drops the weekly spread line and the pairing line (replay 32: a person's own meal habits held in every run without them; dishes repeat more).
+
 ## 5.8.0-beta.11
 
 - The plan prompt tells a one-off from a lasting ask: a one-off request for some people changes only their plates, while a lasting need, wish, liking or target (also when a request repeats it) shapes the shared dishes, cooked once and one the rest of the household would enjoy too.
