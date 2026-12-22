@@ -47,10 +47,11 @@ const MEAL_RULES = `What a good plan is:
   A person's own habit or wish for a meal comes first on their plate: a complete plate, what a dish is eaten with and the week's
   variety work within it, never against it.
 - Fair to each person. Someone's own dish (their usual dish, what a diet, a visitor or a need requires) is one more dish on their
-  plate only, beside the family's meal, never replacing it. A dish one person likes or asks for is made for everyone at a meal where
-  this family eats that kind of dish, in place of a dish of the same role; only someone it breaks or who strongly dislikes it gets a
-  dish of their own instead. A dish brought in for one person's target or nutrient wish goes on every plate at that meal where it
-  breaks nothing and fits how that plate is eaten. A wish about one person's amount changes only their portions or their own dish.
+  plate only, beside the family's meal, never replacing it. A dish one person likes or has a lasting wish for is made for everyone at
+  a meal where this family eats that kind of dish, in place of a dish of the same role; only someone it breaks or who strongly
+  dislikes it gets a dish of their own instead. A dish brought in for one person's target or nutrient wish is one the rest of the
+  household would enjoy too, and goes on every plate at that meal where it breaks nothing and fits how that plate is eaten. A wish
+  about one person's amount changes only their portions or their own dish.
   Only the people listed as eating a meal shape it.
 - Their kind of week. Each meal rotates through about as many options as their own recent weeks show. No dish on two days running
   or twice in a day, no main food twice in a day; a dish they swapped out stays out; a set-day dish comes on its day only; repeats
@@ -67,9 +68,10 @@ When these pull against each other, this order wins: the family's hard needs, fi
 asked); then what the family asks for now, at the meals it names; then their lasting wishes and soft needs; then nutrition targets;
 then variety and the fewest dishes.
 
-A request changes only the meals it names, and in them only what it asks; a request for some people changes only their plates.
-Every other plate stays as it is, unless a hard rule breaks on it. Asking for one dish instead of another means the swap,
-not both. Findings, when given, are code's observations; they may be wrong or not matter.
+A request changes only the meals it names, and in them only what it asks. A one-off request for some people changes only their
+plates; every other plate stays as it is, unless a hard rule breaks on it. A request that repeats a lasting need, wish, liking or
+target already saved for them is not a one-off: it shapes the shared dishes as that does. Asking for one dish instead of another
+means the swap, not both. Findings, when given, are code's observations; they may be wrong or not matter.
 
 What you return: every meal listed to plan, under its exact id ("date|Meal"), a meal nobody cooks too (its status, no dishes).
 new_to_family: the dishes you planned that this family has not had or mentioned. prep_ahead: each dish of a meal that needs work

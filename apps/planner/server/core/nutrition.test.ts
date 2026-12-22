@@ -397,7 +397,7 @@ describe("a dish one person likes is made for everyone (owner, R6-3)", () => {
   test("the plan prompt says so, in generic words", async () => {
     const { PLAN_SYSTEM } = await import("./plan");
     const flat = PLAN_SYSTEM.replace(/\s+/g, " ");
-    expect(flat).toContain("A dish one person likes or asks for is made for everyone at a meal where this family eats that kind of dish");
+    expect(flat).toContain("A dish one person likes or has a lasting wish for is made for everyone at a meal where this family eats that kind of dish");
     expect(flat).toContain("only someone it breaks or who strongly dislikes it gets a dish of their own instead");
   });
 });

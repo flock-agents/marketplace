@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.11
+
+- The plan prompt tells a one-off from a lasting ask: a one-off request for some people changes only their plates, while a lasting need, wish, liking or target (also when a request repeats it) shapes the shared dishes, cooked once and one the rest of the household would enjoy too.
+
 ## 5.8.0-beta.10
 
 - The Butler is told in planner_tell, planner_update_plan and planner_plan themselves that a wish or target for how someone eats changes their planned meals ahead (update_plan over every planned day ahead for a daily target, never a week replan), and never to say meals changed unless update_plan changed them. The plan prompt puts a person's own habit or wish for a meal before a complete plate, what a dish is eaten with and variety, and a request for some people changes only their plates.

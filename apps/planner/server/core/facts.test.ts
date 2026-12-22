@@ -50,7 +50,7 @@ describe("facts in code's words", () => {
     expect(s).toContain("A plate differs from the others only where that person's own needs, their own usual dish, or what the family said about that meal for them asks for it.");
     expect(s).toContain("The meal has the fewest dishes that serve everyone");
     // A wish about a nutrient with no number is the same (owner, 19 Dec; round 13): only a wish about their amount stays theirs.
-    expect(s).toContain("A dish brought in for one person's target or nutrient wish goes on every plate at that meal where it breaks nothing and fits how that plate is eaten.");
+    expect(s).toContain("A dish brought in for one person's target or nutrient wish is one the rest of the household would enjoy too, and goes on every plate at that meal where it breaks nothing and fits how that plate is eaten.");
     expect(s).toContain("A wish about one person's amount changes only their portions or their own dish.");
     expect(s).not.toContain("goes on their plate only");
     // And the Butler says only what the facts list (it said "Made Viru's portions a touch lighter" with no such fact).

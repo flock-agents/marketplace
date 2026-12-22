@@ -52,7 +52,8 @@ describe("fix round 6", () => {
   // Ruling 2: a dish added for one person's like goes where the family eats that kind of dish and replaces one of the same role.
   it("the plan prompt places a like by the family's own meal pattern, replacing a dish of the same role", () => {
     const p = flat(planPrompt({ household: HOME, today: "2026-12-01", targets: [], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 } as never).system);
-    expect(p).toContain("A dish one person likes or asks for is made for everyone at a meal where this family eats that kind of dish, in place of a dish of the same role");
+    expect(p).toContain("A dish one person likes or has a lasting wish for is made for everyone at a meal where this family eats that kind of dish, in place of a dish of the same role");
+    expect(p).not.toContain("likes or asks for");
   });
   // Owner, 21 Dec (beta.24): every day, always or daily has to be said; otherwise only the meals the request names.
   it("a request's dish goes only on the meals it names", () => {
@@ -65,9 +66,11 @@ describe("fix round 6", () => {
 // Fix round 31 (live 24 t12: Ekta's plate, nobody asked about it, was swapped to meet a saved wish).
 describe("a plate this request does not ask about", () => {
   // Live 30 t12 (5.8.0-beta.10): curd rice asked for Anay went on Ekta's plate too; a request for some people changes only theirs.
-  it("stays as it is in the plan unless a hard rule breaks on it; a request for some people changes only their plates", () => {
+  // Owner, 22 Dec (beta.11): that holds for a one-off; a lasting need, wish, liking or target still shapes the shared dishes.
+  it("stays as it is in the plan unless a hard rule breaks on it; a one-off request for some people changes only their plates", () => {
     const p = flat(planPrompt({ household: HOME, today: "2026-12-01", targets: [], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 } as never).system);
-    expect(p).toContain("a request for some people changes only their plates. Every other plate stays as it is, unless a hard rule breaks on it.");
+    expect(p).toContain("A one-off request for some people changes only their plates; every other plate stays as it is, unless a hard rule breaks on it.");
+    expect(p).toContain("A request that repeats a lasting need, wish, liking or target already saved for them is not a one-off: it shapes the shared dishes as that does.");
     expect(p).not.toContain("an asked dish reaches it because the meal is cooked once");
   });
 });
