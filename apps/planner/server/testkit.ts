@@ -10,7 +10,8 @@ import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
 import { OLD_TABLES, PRIVATE_TABLES, SETTINGS } from "./db/constants";
 import { agentOps } from "./agentOps";
-import { mountFamilyRoutes } from "./family";
+import { findHouse, list, mountFamilyRoutes } from "./family";
+import { _connectedShopsFromForTesting } from "./liveShops";
 import { mountMealRoutes } from "./meals";
 import { mountProductRoutes } from "./products";
 import { mountRecipeRoutes } from "./recipes";
@@ -71,6 +72,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   /** The connector calls and wakes Flock gives the shop reads (shopReads.ts): a stub; none unless given. */ shop?: import("./shopReads").ShopPlatform;
   /** The SDK's busy hold, for the shop reads and the order jobs. */ holdBusy?: () => () => void;
   /** Flock's platform.jobs for the order jobs (orderJobs.ts): a fresh fakeJobs() unless given; `k.jobs`. */ jobs?: FakeJobs;
+  /** Which grocery apps Flock says are connected now (liveShops.ts); what the agent reported unless given. */ connectedShops?: () => string[];
  } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
@@ -81,6 +83,9 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const dbFile = opts.dbFile && opts.dbFile !== ":memory:" ? relative(dataDir, opts.dbFile) : ":memory:";
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: opts.token ?? null, agent: null } },
     { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
+  // Flock's answer of which grocery apps are connected (liveShops.ts): a stand-in that says ready every app the agent reported
+  // connected (set_shopping_apps), unless a test gives its own.
+  _connectedShopsFromForTesting(opts.connectedShops ?? (() => { const h = findHouse(kit.db); return h ? list<string>(h.connected_apps) : []; }));
   const household = opts.household ?? (async () => null);
   const attached = () => (opts.agent === null ? null : `agent:${opts.agent ?? "meal-agent"}`);
   const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, ...(opts.decide ? { decide: countedDecide(opts.decide) } : {}), scorer: opts.scorer ?? "llm", basePath: opts.basePath ?? "/a/t", household, now,

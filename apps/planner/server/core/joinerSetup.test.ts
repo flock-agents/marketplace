@@ -90,7 +90,7 @@ describe("the joiner's setup through the ops", () => {
     expect(k.planner.week.households.joiners()).toEqual({ p2: { name: "Priya", apps: ["zepto", "zomato-blinkit"], connectOffered: true } });
   });
 
-  it("a joiner's sign-in is kept as theirs, beside the owner's account of the same app; main and fallback never change", async () => {
+  it("a joiner's sign-in connects the home's app (who signed in is not kept); main and fallback never change", async () => {
     const k = await kit();
     await k.call("set_shopping_apps", { main: "Zepto", fallback: "Blinkit", connected: ["Zepto"] }, { agentId: "meal-agent" });
     const before = shoppingApps(k.kit.db);
@@ -104,9 +104,7 @@ describe("the joiner's setup through the ops", () => {
     const after = shoppingApps(k.kit.db);
     expect(after.main).toBe(before.main);
     expect(after.fallback).toBe(before.fallback);
-    expect(after.connections).toContainEqual({ app: "zepto", person: "joiner:p7" });
-    expect(after.connections).toContainEqual({ app: "swiggy-instamart", person: "joiner:p7" });
-    expect(after.connections.filter((c) => c.app === "zepto").length).toBe(2);
+    expect(after.connections).toEqual([{ app: "zepto", person: "self" }, { app: "swiggy-instamart", person: "self" }]);
     expect(after.connected).toContain("swiggy-instamart");
   });
 
@@ -128,7 +126,7 @@ describe("the joiner's setup through the ops", () => {
     expect(hs.joiners()).toEqual({ p2: { apps: ["zepto"] }, p3: { name: "Ravi", apps: [] } });
   });
 
-  it("a spouse who joins: their answer is the own-account ask's too, and their sign-in is theirs as a person of the house", async () => {
+  it("a spouse who joins: their answer is the own-account ask's too, and their sign-in connects the home's app", async () => {
     const k = await kit();
     const person = (id: string, name: string): TreeNode =>
       ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] });
@@ -141,8 +139,7 @@ describe("the joiner's setup through the ops", () => {
     await k.call("joiner_apps", { connect_offered: true }, joinerCtx("p9"));
     expect(k.planner.week.households.load().setup.grocery?.declined).toContain("husband");
     await k.call("set_shopping_apps", { signed_in: { app: "Zepto", person: "Navi" } }, { agentId: "group-agent" });
-    expect(shoppingApps(k.kit.db).connections).toContainEqual({ app: "zepto", person: "husband" });
-    expect(shoppingApps(k.kit.db).connections.some((c) => c.person.startsWith("joiner:"))).toBe(false);
+    expect(shoppingApps(k.kit.db).connections).toEqual([{ app: "zepto", person: "self" }]);
   });
 
   it("refuses joiner_apps outside a joiner's setup, and a joiner with no person", async () => {

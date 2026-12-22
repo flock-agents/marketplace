@@ -231,14 +231,14 @@ describe("every planning adult connects their own (family-a)", () => {
     expect(households.load().setup.grocery?.replied?.husband).toBeUndefined();
   });
 
-  it("the spouse's Butler saves Zepto with no signed_in: it is the spouse's, and the owner is still asked", async () => {
+  it("the spouse's Butler saves Zepto: connected is the home's, read from Flock (owner 22 Dec), so the owner is not asked", async () => {
     const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
     k.planner.week.households.save(familyA(), "test");
     await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent");
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] }, "navi-agent");
-    expect(houseView(getHouse(k.kit.db)).connections).toEqual([{ app: "zepto", person: "husband" }]);
+    expect(houseView(getHouse(k.kit.db)).connections).toEqual([{ app: "zepto", person: "self" }]);
     const jaya = await k.op("tell", { lines: [said("hello", "Jaya", 20)] }, "jaya-agent");
-    expect(jaya.focus).toContain(ASKS("Jaya", "Navi's Zepto is connected. Want to connect your own Zepto too?"));
+    expect(jaya.focus).not.toContain("Want to connect your own Zepto too?");
     // A sign-in naming Navi with no relation resolves the way the chat does.
     expect(personOf(k.planner.week.households.load(), "Navi")).toBe("husband");
   });
@@ -252,12 +252,12 @@ describe("every planning adult connects their own (family-a)", () => {
     expect(houseView(getHouse(k.kit.db)).connections).toEqual([{ app: "zepto", person: "self" }]);
   });
 
-  it("a yes connects his own: the sign-in is kept as his", async () => {
+  it("a yes connects his own: who signed in is not kept, the home's Zepto is connected", async () => {
     const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
     k.planner.week.households.save(familyA({ answered: ["connectLater"] }), "test");
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"], signed_in: { app: "Zepto", person: "Navi", relation: "husband" } });
-    expect(houseView(getHouse(k.kit.db)).connections).toEqual([{ app: "zepto", person: "self" }, { app: "zepto", person: "husband" }]);
+    expect(houseView(getHouse(k.kit.db)).connections).toEqual([{ app: "zepto", person: "self" }]);
     expect((await k.op("status", { person: "Navi" })).done).toBe(true);
   });
 

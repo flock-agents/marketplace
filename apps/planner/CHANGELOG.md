@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.6.3-beta.6
+
+- Whether a grocery app is connected is now checked with your Flock each time the planner needs it, so it is always right. An app that was signed out no longer counts as connected, and one connected by anyone in the family counts for the whole home.
+- What the planner asks about connecting grocery apps, and when, is as before. It no longer keeps who connected which app, so a family member's own account is offered the same way whoever connected the home's.
+- For agents: nothing changes in the operations. `set_shopping_apps` still saves the apps named; `connected` and `signed_in` are no longer what decides connected. Needs Flock 0.35.1 (an app's connector list names the shops granted to it).
+
 ## 5.6.3-beta.5
 
 - The planner no longer asks "Anything special, like something someone doesn't eat, an allergy, ...", during setup or after it. Setup is one question about what you usually eat, then your first plan. A home where that question was still open simply goes on.

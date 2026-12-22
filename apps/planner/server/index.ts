@@ -27,6 +27,7 @@ import { afterRead, mountRefillRoutes } from "./refill";
 import { mountQuestionRoutes } from "./questions";
 import { mountOrderJobs, orderJobHandlers, ORDER_CLOCK } from "./orderJobs";
 import { mountPlanner } from "./core/app";
+import { connectorList, readConnectedShops } from "./liveShops";
 
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
 // initialize (each boot when paired, and when the owner switches a routine): whether the order clock is on, and every
@@ -45,6 +46,11 @@ const jobs = { ...shopReadJobs(() => reads), ...orderJobHandlers(() => orderJobs
 // the other options. The variable can go once the dev kit is 0.29.
 const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts: kitStarts, jobs };
 const kit = await mountKit(flock, kitOpts);
+// Which grocery apps are connected is asked of Flock before each request, and once now (liveShops.ts): the routes, the start
+// rules and the upgrades read that answer.
+const shopsList = connectorList(flock.platform);
+await readConnectedShops(kit.db, shopsList);
+flock.hono.use("*", async (_c, next) => { await readConnectedShops(kit.db, shopsList); await next(); });
 // The data upgrades after the kit (upgrades.ts): each once, silent.
 try { runUpgrades(kit.db, kit.emitChange); } catch (e) { console.warn("[planner] a data upgrade did not run", e); }
 const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => appJobs(flock.platform), now: () => new Date(), holdBusy: () => flock.holdBusy(),

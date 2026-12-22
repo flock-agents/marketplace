@@ -11,6 +11,7 @@ import type { HouseholdStore } from "./core/householdStore";
 import { slotsToRead } from "./core/slots";
 import type { Household } from "./core/types";
 import { connectionsOf, OWNER_ID, personOf, SET_UP_UNKNOWN_NEXT, type Connection } from "./core/grocery";
+import { connectedShops } from "./liveShops";
 import { joinerByName } from "./core/joinerSetup";
 
 export type Db = BunSQLiteDatabase<any>;
@@ -90,7 +91,8 @@ export function houseView(row: HouseRow): HouseView {
   // cook_meal_visits the meals of each visit with no time.
   return { ...row, cook_arrival: visits[0]?.at ?? null, cook_visits: visits, cook_meal_visits: all.filter((v) => !v.at).map((v) => v.meals ?? []),
     cook_days: list(row.cook_days),
-    connected_apps: list<GroceryApp>(row.connected_apps), connections: connectionsOf(list<string>(row.connected_apps), row.connections ?? null),
+    // Connected is asked of Flock (liveShops.ts), never the row's own lists: the home's, whoever connected it.
+    connected_apps: connectedShops(), connections: connectionsOf(connectedShops(), null),
     app_names: appNamesOf(row.app_names),
     history_synced: historySynced(row.history_synced),
     cuisines: row.cuisines == null ? null : list<string>(row.cuisines) };
