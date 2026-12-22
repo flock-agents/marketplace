@@ -8,21 +8,21 @@ import { describe, it, expect } from "bun:test";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "./testkit";
-import { hasChild } from "./setup";
+import {
+  ACTIVITIES_NEED, ACTIVITIES_UPDATES_NEED, ADDRESS_NEED, CHECK_TIME_NEED, EMAIL_NEED, EMAIL_ONLY_PROMISE, EMAIL_PROMISE, GMAIL_NEED, hasChild, HOW_NEED,
+  JOINER_WHATSAPP_NEED, JOINER_WHATSAPP_PROMISE, schoolResultFacts, waitingFacts, whatsappNeed,
+} from "./setup";
 
 const ROOT = join(import.meta.dir, "..");
 const manifest = JSON.parse(readFileSync(join(ROOT, "flock.app.json"), "utf8"));
 const opNames: string[] = manifest.agentInterface.operations.map((o: { name: string }) => o.name);
 const desc = (name: string) => manifest.agentInterface.operations.find((o: { name: string }) => o.name === name).description as string;
 
-const HOW = "How does the school send updates: a WhatsApp group or a school app?";
-const EMAIL_ONLY = "Connect your email and I'll pull reminders and important updates from it into the family calendar. Nothing else from your mail is shared. Shall I connect it?";
-const EMAIL = "Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared. Shall I connect it?";
-const ADDRESS = "What's the web address you sign in to for the school app? The page you sign in on.";
-const CHECK_TIME = "What time should I check the school app every day? I'd suggest 4 pm.";
-const ACTIVITIES = "Any classes or activities outside school, like swimming or music? Tell me whose, the day and the time.";
-const ACTIVITIES_UPDATES = "How do the classes send you updates: a WhatsApp group, an app or email?";
-const GMAIL = "\"Shall I connect your Gmail now?\"";
+// What the setup hands the Butler: needs and facts, never a ready message (owner 2026-12-21).
+const HOW = HOW_NEED, EMAIL = EMAIL_PROMISE, EMAIL_ONLY = EMAIL_ONLY_PROMISE, ADDRESS = ADDRESS_NEED, CHECK_TIME = CHECK_TIME_NEED;
+const ACTIVITIES = ACTIVITIES_NEED, ACTIVITIES_UPDATES = ACTIVITIES_UPDATES_NEED, GMAIL = GMAIL_NEED;
+const CONNECT_WHATSAPP = "whether to connect their WhatsApp now";
+const promised = (text: string) => `Say this promise with it, word for word: "${text}" The rest of the question is yours to word.`;
 /** The Flock Assistant's own report, as Flock relays it (x-flock-agent-id: flock-helper); owner 2026-12-18. */
 const FA = { agentId: "flock-helper" };
 const CONNECTED = { result: "connected", proof: "Sports day, Fri 12 Jan", routine_id: "r-school" };
@@ -57,14 +57,14 @@ describe("the setup in the manifest", () => {
     expect(existsSync(join(ROOT, "skills", "calendar-setup", "instructions.md"))).toBe(true);
   });
 
-  it("the skill holds the questions word for word, no SMS, hands a school app to flock-helper, never asks the kids' names or ages", () => {
+  it("the skill says what to find out, with no ready message, no SMS, leaves the questions to status, never asks the kids' names or ages", () => {
     const skill = readFileSync(join(ROOT, "skills", "calendar-setup", "instructions.md"), "utf8");
-    expect(skill).toContain(HOW);
-    expect(skill).toContain(EMAIL);
-    expect(skill).toContain(ACTIVITIES);
+    const text = skill.replace(/\s+/g, " ");
+    for (const t of ["The words are yours", "When the focus gives a promise, say that one exactly as it stands; when it gives none, promise nothing.",
+      "`status` gives each question in its turn", "Flock Assistant's job once handed on"]) expect(text, t).toContain(t);
+    // The questions are written once, in status: the skill repeats none.
+    expect(text).not.toMatch(/Shall I|web address|you suggest|outside school:|word for word/);
     expect(skill).toContain("Never ask the kids' names or ages");
-    expect(skill).toContain("flock-helper");
-    expect(skill).toContain(CHECK_TIME);
     // A later change of time is the routine's schedule, changed the existing way.
     expect(skill).toContain("PUT /api/internal/crons/<id>");
     // Owner round 9: a dry run is Butler running the reader itself; never "being updated" without an open plan step.
@@ -85,7 +85,7 @@ describe("the setup in the manifest", () => {
 
 // 4.4.1-beta.4 (owner 2026-12-19): the school and classes questions only in a home with a child; else the email only.
 describe("only a home with a child is asked the school and classes (owner 2026-12-19)", () => {
-  const schoolQs = [HOW, ADDRESS, CHECK_TIME, ACTIVITIES, ACTIVITIES_UPDATES, "Shall I connect your WhatsApp now", GMAIL, EMAIL];
+  const schoolQs = [HOW, ADDRESS, CHECK_TIME, ACTIVITIES, ACTIVITIES_UPDATES, CONNECT_WHATSAPP, GMAIL, EMAIL];
   const noSchool = (focus: string) => { for (const q of schoolQs) expect(focus, q).not.toContain(q); };
   const ADULTS = { "household.people": [{ name: "Ravi", relation: "spouse", group: "adult" }] };
 
@@ -100,12 +100,12 @@ describe("only a home with a child is asked the school and classes (owner 2026-1
   });
 
   for (const [what, household] of [["adults only", ADULTS], ["lives alone", { "household.people": [] }], ["nothing known", null]] as const) {
-    it(`${what}: the email only, word for word, then done after a yes`, async () => {
+    it(`${what}: the email only, with what a yes means, then done after a yes`, async () => {
       const k = await boot();
       k.tasks.setHousehold(household as Record<string, unknown> | null);
       let s = await k.op("status", {});
       expect(s.done).toBe(false);
-      expect(s.focus).toContain(`word for word: "${EMAIL_ONLY}"`);
+      expect(s.focus).toContain(`${EMAIL_NEED}\n${promised(EMAIL_ONLY)}`);
       expect(s.focus).toContain("connect_email {}");
       noSchool(s.focus);
       expect((await k.op("setup_answered", { item: "email" })).ok).toBe(true);
@@ -146,11 +146,11 @@ describe("only a home with a child is asked the school and classes (owner 2026-1
     expect((await k.op("school_updates", { channels: ["whatsapp"], whatsapp_for: "school", words: "the school has a WhatsApp group" })).ok).toBe(true);
     const s = await k.op("status", {});
     expect(s.done).toBe(false);
-    expect(s.focus).toContain("Shall I connect your WhatsApp now, so I can read the school groups?");
+    expect(s.focus).toContain(whatsappNeed("school"));
   });
 
   it("a joiner in a home with no child: their email only, then done; never the school and class groups", async () => {
-    const J_WA = "What about the kids' school and class WhatsApp groups?";
+    const J_WA = JOINER_WHATSAPP_NEED;
     const k = await boot();
     k.tasks.setHousehold(ADULTS);
     const as = { personId: "p-priya", setupRole: "joiner", privateSetup: null };
@@ -165,16 +165,16 @@ describe("only a home with a child is asked the school and classes (owner 2026-1
 });
 
 describe("email first (owner 2026-12-06)", () => {
-  it("the first question offers their email, word for word, with its promise: only family updates go to the group", async () => {
+  it("the first question offers their email, with its promise word for word: only family updates go to the group", async () => {
     const k = await bootKids();
     k.tasks.setHousehold(KIDS);
     const s = await k.op("status", { person: "Shiva" });
     expect(s.done).toBe(false);
-    expect(s.focus).toContain(`"${EMAIL}"`);
+    expect(s.focus).toContain(`${EMAIL_NEED}\n${promised(EMAIL)}`);
     expect(s.focus).toContain("Agastya (8)");
     for (const t of ["setup_answered { item: \"email\" }, then connect_email {}", "their Personal Assistant sends them the sign-in privately",
-      "Flock's line that they connected their email", "connected already: say so in one short line, then call status",
-      "setup_answered { item: \"email\", skipped: true }", "\"connect my email\""]) expect(s.focus, t).toContain(t);
+      "Flock's line that they connected their email", "connected already: tell them so if they would want to know, then call status",
+      "setup_answered { item: \"email\", skipped: true }", "they can ask you to connect their email whenever they like"]) expect(s.focus, t).toContain(t);
     expect(s.focus).not.toContain(HOW);
     expect(s.focus).not.toContain(GMAIL);
     expect(s.focus).not.toContain(ACTIVITIES);
@@ -185,7 +185,7 @@ describe("email first (owner 2026-12-06)", () => {
       const k = await bootKids();
       expect((await k.op("setup_answered", { item: "email", ...(skipped ? { skipped } : {}) })).ok).toBe(true);
       const s = await k.op("status", {});
-      expect(s.focus).toContain(`"${HOW}"`);
+      expect(s.focus).toContain(HOW);
       expect(s.focus).not.toContain(EMAIL);
       expect(s.focus).toContain("nothing more is asked about it");
     }
@@ -214,7 +214,7 @@ describe("email first (owner 2026-12-06)", () => {
 });
 
 describe("status: one question at a time", () => {
-  it("after the email step asks how the school sends updates, word for word (no SMS), with the kids from the sign-up page", async () => {
+  it("after the email step asks how the school sends updates (no SMS), with the kids from the sign-up page", async () => {
     const k = await bootKids();
     k.tasks.setHousehold(KIDS);
     await k.op("setup_answered", { item: "email", skipped: true });
@@ -265,9 +265,9 @@ describe("status: one question at a time", () => {
       "ref", "homework", "kind \"deadline\"", "todos", "circular", "notes", "re-read", "keeps that earlier item's ref",
       // One routine a day at the time they chose, and its one summary in the family group (else the person's chat).
       "ONE routine", "every day at 4 pm", "\"0 16 * * *\"", "family's time zone", "family group", "my chat with them",
-      "what's new from school", "homework with the day each is due", "NOTHING_NEW",
+      "what is new from school", "the agent decides what in it is worth telling them and how", "Names, dates, times and amounts are never changed", "homework with the day each is due", "NOTHING_NEW",
       // Owner round 5: what is due or happens tomorrow goes first.
-      "first, anything due or happening tomorrow",
+      "what is due or happening tomorrow",
       // Owner round 8: attachments are always read, never left as file names.
       "Attachments are read every time", "take the attachment link's href", "fetch it with the saved sign-in", "never a click-download",
       "opens files in its viewer", "missing (404) is skipped and noted", "pdftotext",
@@ -295,7 +295,7 @@ describe("status: one question at a time", () => {
     expect((await k.op("status", {})).focus).not.toContain("which one");
     expect((await k.op("school_updates", { channels: ["app"], words: "the school has an app" })).ok).toBe(true);
     const a = await k.op("status", {});
-    expect(a.focus).toContain(`"${ADDRESS}"`);
+    expect(a.focus).toContain(ADDRESS);
     expect(a.focus).not.toContain("Which school app");
     expect(a.focus).toContain("school_updates { app_url");
     expect(a.focus).not.toContain(CHECK_TIME);
@@ -364,14 +364,14 @@ describe("status: one question at a time", () => {
     const w = await k.op("status", {});
     expect(w.done).toBe(false);
     expect(w.focus).toContain(ACTIVITIES);
-    expect(w.focus).not.toContain("Shall I connect");
+    expect(w.focus).not.toContain("whether to connect");
     expect(w.focus).not.toContain("school_sign_in");
     const signedIn = await k.op("setup_answered", { item: "school_sign_in" });
     expect(signedIn.code).toBe("APP_REFUSED");
     expect(signedIn.error).toContain("part of the Flock Assistant's job");
     await k.op("setup_answered", { item: "activities", skipped: true });
     // The school's own groups come once the activities are asked.
-    expect((await k.op("status", {})).focus).toContain("Shall I connect your WhatsApp now");
+    expect((await k.op("status", {})).focus).toContain(CONNECT_WHATSAPP);
   });
 
   it("no wait when the school app was skipped", async () => {
@@ -404,10 +404,10 @@ describe("status: one question at a time", () => {
     const act = await k.op("status", {});
     expect(act.focus).toContain(ACTIVITIES);
     expect(act.focus).toContain("Then call status and ask its next question in the same message");
-    expect(act.focus).not.toContain("Shall I connect");
+    expect(act.focus).not.toContain("whether to connect");
     await k.op("setup_answered", { item: "activities" });
     const w = await k.op("status", {});
-    expect(w.focus).toContain("\"Shall I connect your WhatsApp now, so I can read the activity groups?\"");
+    expect(w.focus).toContain(whatsappNeed("activities"));
     expect(w.focus).toContain("setup_answered { item: \"whatsapp\" }, then whatsapp_groups { action: \"connect\" }");
     expect(w.focus).not.toContain(ACTIVITIES_UPDATES);
     await k.op("setup_answered", { item: "whatsapp" });
@@ -424,7 +424,7 @@ describe("status: one question at a time", () => {
     // has no report yet: never "all set" (owner 2026-12-18).
     const closing = await k.op("status", {});
     expect(closing.done).toBe(false);
-    expect(closing.focus).toContain("\"Your family calendar is ready. MyClassBoard isn't connected yet: I'll tell you here as soon as it is.\"");
+    expect(closing.focus).toContain(waitingFacts("MyClassBoard"));
     await k.op("setup_answered", { item: "school_wait" });
     await reportedAndTold(k);
     expect((await k.op("status", {})).done).toBe(true);
@@ -434,7 +434,7 @@ describe("status: one question at a time", () => {
     const k = await bootKids();
     await k.op("school_updates", { channels: ["whatsapp"], whatsapp_for: "school", words: "class whatsapp group" });
     const w = await k.op("status", {});
-    expect(w.focus).toContain("so I can read the school groups?");
+    expect(w.focus).toContain("so you can read the school groups.");
     expect(w.focus).not.toContain(ACTIVITIES);
     await k.op("setup_answered", { item: "whatsapp" });
     const wait = await k.op("status", {});
@@ -463,7 +463,7 @@ describe("status: one question at a time", () => {
     await k.op("school_updates", { channels: ["app", "whatsapp", "email"], whatsapp_for: "both", app_url: "https://tcis.myclassboard.com", check_time: "16:00" });
     await k.op("setup_answered", { item: "school_app" });
     await reportedAndTold(k);
-    expect((await k.op("status", {})).focus).toContain("so I can read the school and activity groups?");
+    expect((await k.op("status", {})).focus).toContain("so you can read the school and activity groups.");
     await k.op("setup_answered", { item: "whatsapp" });
     expect((await k.op("status", {})).focus).not.toContain(GMAIL);
     await k.op("setup_answered", { item: "whatsapp_shared" });
@@ -475,16 +475,16 @@ describe("status: one question at a time", () => {
     expect((await k.op("status", {})).done).toBe(true);
   });
 
-  it("activities on WhatsApp when WhatsApp was connected for the school: no second connect, one line to share those groups too", async () => {
+  it("activities on WhatsApp when WhatsApp was connected for the school: no second connect, told how to share those groups too", async () => {
     const k = await bootKids();
     await k.op("school_updates", { channels: ["whatsapp"], whatsapp_for: "school" });
     await k.op("setup_answered", { item: "whatsapp" });
     await k.op("setup_answered", { item: "whatsapp_shared" });
     await k.op("setup_answered", { item: "activities" });
     const q = await k.op("status", {});
-    expect(q.focus).toContain(`"${ACTIVITIES_UPDATES}"`);
+    expect(q.focus).toContain(ACTIVITIES_UPDATES);
     expect(q.focus).toContain("setup_answered { item: \"activities_updates\", via: [whatsapp | app | email], words: their reply }");
-    expect(q.focus).toContain("connect nothing; say in one line that to share the activity groups too, they tell their Personal Assistant which ones");
+    expect(q.focus).toContain("connect nothing. To share the activity groups too, they tell their Personal Assistant which ones");
     expect(q.focus).not.toContain("whatsapp_groups { action: \"connect\" }");
     expect((await k.op("setup_answered", { item: "activities_updates", via: ["whatsapp"], words: "the swim class has a group" })).ok).toBe(true);
     expect((await k.op("status", {})).done).toBe(true);
@@ -499,7 +499,7 @@ describe("status: one question at a time", () => {
     expect(q.focus).toContain(ACTIVITIES_UPDATES);
     expect(q.focus).toContain("An app: their words are kept");
     await k.op("setup_answered", { item: "activities_updates", via: ["whatsapp", "email", "app"], words: "group for swimming, music emails, chess has an app" });
-    expect((await k.op("status", {})).focus).toContain("so I can read the activity groups?");
+    expect((await k.op("status", {})).focus).toContain("so you can read the activity groups.");
     await k.op("setup_answered", { item: "whatsapp" });
     expect((await k.op("status", {})).focus).toContain("Waiting for their WhatsApp");
     await k.op("setup_answered", { item: "whatsapp_shared" });
@@ -530,7 +530,7 @@ describe("status: one question at a time", () => {
     // Gmail (the school's) first, then WhatsApp for the activity groups, never asked how the classes send updates.
     expect((await k.op("status", {})).focus).toContain(GMAIL);
     await k.op("setup_answered", { item: "email", skipped: true });
-    expect((await k.op("status", {})).focus).toContain("so I can read the activity groups?");
+    expect((await k.op("status", {})).focus).toContain("so you can read the activity groups.");
     await k.op("setup_answered", { item: "whatsapp", skipped: true });
     expect((await k.op("status", {})).done).toBe(true);
   });
@@ -542,12 +542,12 @@ describe("status: one question at a time", () => {
       await k.op("setup_answered", { item: "activities" });
       return k;
     };
-    expect((await (await ask("school")).op("status", {})).focus).toContain("so I can read the school groups?");
-    expect((await (await ask("both")).op("status", {})).focus).toContain("so I can read the school and activity groups?");
+    expect((await (await ask("school")).op("status", {})).focus).toContain("so you can read the school groups.");
+    expect((await (await ask("both")).op("status", {})).focus).toContain("so you can read the school and activity groups.");
     const k = await ask();
     const w = await k.op("status", {});
-    expect(w.focus).toContain("so I can read the groups you share with the family?");
-    expect(w.focus).toContain("\"connect WhatsApp\"");
+    expect(w.focus).toContain("so you can read the groups they share with the family.");
+    expect(w.focus).toContain("they can ask you to connect WhatsApp whenever they like");
     await k.op("setup_answered", { item: "whatsapp", skipped: true });
     // Activities named (the old order answered them first): how the classes send updates comes next; left, it is done.
     const after = await k.op("status", {});
@@ -609,7 +609,7 @@ describe("status: one question at a time", () => {
 // to use the portal"; "Flock assistant should do this right and not Flock." The Butler hands the school app over and marks
 // nothing; the Flock Assistant's own report (school_portal_result, the setup's hand-back) is what ends it.
 describe("the school app job, ended by the Flock Assistant's report", () => {
-  const CLOSING = "Your family calendar is ready. MyClassBoard isn't connected yet: I'll tell you here as soon as it is.";
+  const CLOSING = waitingFacts("MyClassBoard");
   /** A school app handed over, and every other question asked. */
   async function allAskedWhileRunning() {
     const k = await bootKids();
@@ -637,7 +637,7 @@ describe("the school app job, ended by the Flock Assistant's report", () => {
     const c = await k.op("status", {});
     expect(c.done).toBe(false);
     expect(c.waiting).toBeUndefined();
-    expect(c.focus).toContain(`word for word: "${CLOSING}"`);
+    expect(c.focus).toContain(`in your own words, with where it stands: ${CLOSING}`);
     expect(c.focus).toContain("setup_answered { item: \"school_wait\" }");
     expect(c.focus).not.toContain("Everything is asked. Nothing to ask.");
     expect((await k.op("setup_answered", { item: "school_wait" })).ok).toBe(true);
@@ -658,7 +658,7 @@ describe("the school app job, ended by the Flock Assistant's report", () => {
     const t = await k.op("status", {});
     expect(t.done).toBe(false);
     expect(t.waiting).toBeUndefined();
-    expect(t.focus).toContain("word for word: \"MyClassBoard is connected: I'll check it every day at 4 pm and put anything new on the calendar.\"");
+    expect(t.focus).toContain("in your own words: MyClassBoard is connected; it is read every day at 4 pm and anything new goes on the calendar.");
     expect(t.focus).toContain("POST /api/routines/r-school/run, once");
     expect((await k.op("setup_answered", { item: "school_result" })).ok).toBe(true);
     const done = await k.op("status", {});
@@ -668,14 +668,14 @@ describe("the school app job, ended by the Flock Assistant's report", () => {
 
   it("could not be connected, or left out by the family: told plainly once, and the setup closes", async () => {
     for (const [report, line] of [
-      [{ result: "failed", why: "The portal blocks automated sign-in" }, "I couldn't connect MyClassBoard, so its updates won't come to the calendar."],
-      [{ result: "dropped" }, "MyClassBoard is left out, as you said: its updates won't come to the calendar."],
+      [{ result: "failed", why: "The portal blocks automated sign-in" }, "MyClassBoard could not be connected, so its updates will not come to the calendar. The reason reported to you (put it plainly, or leave it out when it is only technical): The portal blocks automated sign-in"],
+      [{ result: "dropped" }, "MyClassBoard is left out, as they asked, so its updates will not come to the calendar."],
     ] as const) {
       const k = await allAskedWhileRunning();
       await k.op("setup_answered", { item: "school_wait" });
       expect((await k.op("school_portal_result", report, FA)).ok).toBe(true);
       const t = await k.op("status", {});
-      expect(t.focus).toContain(`word for word: "${line}"`);
+      expect(t.focus).toContain(`in your own words: ${line}`);
       expect(t.focus).not.toContain("/run");
       await k.op("setup_answered", { item: "school_result" });
       expect((await k.op("status", {})).done).toBe(true);
@@ -690,7 +690,7 @@ describe("the school app job, ended by the Flock Assistant's report", () => {
     await k.op("setup_answered", { item: "school_app" });
     await k.op("school_portal_result", CONNECTED, FA);
     const t = await k.op("status", {});
-    expect(t.focus).toContain("MyClassBoard is connected: I'll check it every day at 5:30 pm");
+    expect(t.focus).toContain("MyClassBoard is connected; it is read every day at 5:30 pm");
     expect(t.focus).toContain("call status and ask its next question in the same message");
     expect(t.focus).not.toContain(ACTIVITIES);
     await k.op("setup_answered", { item: "school_result" });
@@ -701,7 +701,7 @@ describe("the school app job, ended by the Flock Assistant's report", () => {
     await k.op("school_portal_result", CONNECTED, FA);
     expect((await k.op("status", {})).focus).toContain(ACTIVITIES);
     await k.op("school_portal_result", { result: "failed", why: "The school changed its sign-in" }, FA);
-    expect((await k.op("status", {})).focus).toContain("I couldn't connect MyClassBoard");
+    expect((await k.op("status", {})).focus).toContain("MyClassBoard could not be connected");
   });
 
   it("a Home handed over before 4.4.1-beta.4 (school_app answered, no job kept) waits for the report the same way", async () => {
@@ -715,9 +715,36 @@ describe("the school app job, ended by the Flock Assistant's report", () => {
     expect((await k.op("school_portal_result", { result: "dropped" }, FA)).ok).toBe(true);
   });
 
-  it("what the person hears is plain: no reader, verification, plan, build, step or card", () => {
-    for (const line of [CLOSING, "MyClassBoard is connected: I'll check it every day at 4 pm and put anything new on the calendar.",
-      "I couldn't connect MyClassBoard, so its updates won't come to the calendar.", "MyClassBoard is left out, as you said: its updates won't come to the calendar."]) {
+  it("only the email's promise is said word for word (owner 2026-12-21): no other step hands over a message or implies a promise, the household's WhatsApp included", async () => {
+    const k = await bootKids();
+    const seen: string[] = [];
+    const step = async (op: string, p: object, call?: object) => { seen.push((await k.op("status", {})).focus); expect((await k.op(op, p, call)).ok).toBe(true); };
+    await step("setup_answered", { item: "email", skipped: true });
+    await step("school_updates", { channels: ["app", "whatsapp"], whatsapp_for: "school", app_url: "https://tcis.myclassboard.com" });
+    await step("school_updates", { check_time: "16:00" });
+    const handOff = (await k.op("status", {})).focus as string;
+    expect(handOff.match(/word for word/g)).toHaveLength(1);
+    await k.op("setup_answered", { item: "school_app" });
+    await step("setup_answered", { item: "activities" });
+    await step("setup_answered", { item: "activities_updates", via: ["app"] });
+    await step("setup_answered", { item: "whatsapp", skipped: true });
+    await step("setup_answered", { item: "school_wait" });
+    await k.op("school_portal_result", CONNECTED, FA);
+    await step("setup_answered", { item: "school_result" });
+    const [email, ...rest] = seen;
+    expect(email.replace(promised(EMAIL), "")).not.toMatch(/word for word|as it is|in one line/);
+    expect(rest.some((focus) => focus.includes("whether to connect their WhatsApp now"))).toBe(true);
+    for (const focus of rest) expect(focus).not.toMatch(/word for word|promise with it|must know|as it is|in one line/);
+  });
+
+  it("the promises are the sentences the family has always been given, unchanged", () => {
+    expect(EMAIL).toBe("I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared.");
+    expect(EMAIL_ONLY).toBe("I'll pull reminders and important updates from it into the family calendar. Nothing else from your mail is shared.");
+    expect(JOINER_WHATSAPP_PROMISE).toBe("Only family updates from them come to the group, never the rest of your chats. Your Personal Assistant connects them with you privately.");
+  });
+
+  it("the facts for the person are plain: no reader, verification, plan, build, step or card", () => {
+    for (const line of [CLOSING, ...(["connected", "failed", "dropped"] as const).map((state) => schoolResultFacts("MyClassBoard", { state }))]) {
       expect(line).not.toMatch(PLAIN);
     }
   });
@@ -770,10 +797,12 @@ describe("usable and share_with in the status", () => {
 // (the SDK's ctx: personId, setupRole "joiner", privateSetup): email → wait while it is connected privately → the school
 // WhatsApp groups → wait → done. Each optional, the second asked even after a no; by name; never the household's questions.
 describe("a joiner's setup (owner 2026-12-10)", () => {
-  const J_EMAIL = "Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared. Your Personal Assistant connects it with you privately. Shall I?";
-  const J_WA = "What about the kids' school and class WhatsApp groups? Only family updates from them come to the group, never the rest of your chats. Your Personal Assistant connects them with you privately. Shall I?";
+  const J_EMAIL = `${EMAIL_NEED}
+${promised(`${EMAIL} Your Personal Assistant connects it with you privately.`)}`;
+  const J_WA = `${JOINER_WHATSAPP_NEED}
+${promised(JOINER_WHATSAPP_PROMISE)}`;
   const as = (personId: string, privateSetup: "email" | "whatsapp" | null = null) => ({ personId, setupRole: "joiner", privateSetup });
-  const householdQs = [HOW, ADDRESS, CHECK_TIME, ACTIVITIES, ACTIVITIES_UPDATES, "Shall I connect your WhatsApp now", GMAIL];
+  const householdQs = [HOW, ADDRESS, CHECK_TIME, ACTIVITIES, ACTIVITIES_UPDATES, CONNECT_WHATSAPP, GMAIL];
   const noHousehold = (focus: string) => { for (const q of householdQs) expect(focus, q).not.toContain(q); };
 
   it("the full sequence: email, wait, the school groups, wait, done, by name, never a household question", async () => {
@@ -781,9 +810,9 @@ describe("a joiner's setup (owner 2026-12-10)", () => {
     k.tasks.setHousehold(KIDS);
     let s = await k.op("status", { person: "Priya" }, as("p-priya"));
     expect(s.done).toBe(false);
-    expect(s.focus).toContain(`word for word: "${J_EMAIL}"`);
-    expect(s.focus).toContain("Ask Priya now, by name");
-    for (const t of ["setup_answered { item: \"email\" }, then connect_email {}", "connected already: say so in one short line, then call status and ask its next question in the same message", "setup_answered { item: \"email\", skipped: true }"]) expect(s.focus, t).toContain(t);
+    expect(s.focus).toContain(J_EMAIL);
+    expect(s.focus).toContain("Ask Priya, by name, now");
+    for (const t of ["setup_answered { item: \"email\" }, then connect_email {}", "connected already: tell them so if they would want to know, then call status and ask its next question in the same message", "setup_answered { item: \"email\", skipped: true }"]) expect(s.focus, t).toContain(t);
     noHousehold(s.focus);
     expect(s.focus).not.toContain("Agastya");
 
@@ -794,7 +823,7 @@ describe("a joiner's setup (owner 2026-12-10)", () => {
     expect(s.focus).not.toContain(J_WA);
 
     s = await k.op("status", { person: "Priya" }, as("p-priya"));
-    expect(s.focus).toContain(`word for word: "${J_WA}"`);
+    expect(s.focus).toContain(J_WA);
     expect(s.focus).toContain("whatsapp_groups { action: \"connect\" }");
     noHousehold(s.focus);
 
@@ -828,9 +857,9 @@ describe("a joiner's setup (owner 2026-12-10)", () => {
     expect((await k.op("status", { person: "A" }, as("p-a"))).done).toBe(true);
     const b = await k.op("status", { person: "B" }, as("p-b"));
     expect(b.focus).toContain(J_EMAIL);
-    expect(b.focus).toContain("Ask B now");
+    expect(b.focus).toContain("Ask B, by name, now");
     const owner = await k.op("status", { person: "Shiva" });
-    expect(owner.focus).toContain(`"${EMAIL}"`);
+    expect(owner.focus).toContain(promised(EMAIL));
     expect(owner.focus).not.toContain(J_EMAIL);
     const meta = k.kit.sqlite.query("SELECT key FROM fc_meta WHERE key LIKE 'setup%' ORDER BY key").all().map((r: any) => r.key);
     expect(meta).toEqual(["setup:joiner:p-a"]);
@@ -850,7 +879,7 @@ describe("a joiner's setup (owner 2026-12-10)", () => {
     const withId = await k.op("status", { person: "Shiva" }, { personId: "p-shiva", privateSetup: "email" });
     expect(withId).toEqual(plain);
     expect((await k.op("setup_answered", { item: "email" }, { personId: "p-shiva" })).ok).toBe(true);
-    expect((await k.op("status", {})).focus).toContain(`"${HOW}"`);
+    expect((await k.op("status", {})).focus).toContain(HOW);
     expect(k.kit.sqlite.query("SELECT key FROM fc_meta WHERE key LIKE 'setup:joiner:%'").all()).toEqual([]);
   });
 });

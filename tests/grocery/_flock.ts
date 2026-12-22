@@ -35,6 +35,25 @@ if (hasShared) {
   });
 }
 
+/**
+ * Flock's `flock-mark` selector engine (flock-app/server/src/browser/page-marks.ts), as Flock registers it before any
+ * browser starts: from Flock 0.35.1 a script's marks are kept on Flock's own `window.__flockMarks`, out of the page's
+ * sight, and a click step names one as `flock-mark=<name>`. A checkout before that marks with attributes and needs none.
+ */
+export async function registerFlockMarks(selectors: { register(name: string, script: () => unknown, options?: { contentScript?: boolean }): Promise<void> }): Promise<void> {
+  if (!readFileSync(join(sharedDir, "_realInput.ts"), "utf8").includes("flock-mark=")) return;
+  await selectors.register("flock-mark", () => {
+    const markOf = (name: string): Element | null => {
+      const e = (window as any).__flockMarks?.[name];
+      return e && e.isConnected ? e : null;
+    };
+    return {
+      query: (_root: Element, name: string) => markOf(name),
+      queryAll: (_root: Element, name: string) => { const e = markOf(name); return e ? [e] : []; },
+    };
+  }, { contentScript: true });
+}
+
 let told = false;
 /** Says once why the script tests are skipped. */
 export function sayWhySkipped(): void {

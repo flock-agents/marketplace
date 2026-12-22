@@ -10,7 +10,7 @@
 // another fingerprint and so reads as NEW. That is the intended failure direction: at worst a
 // fact deduplicated a second time, never a message's facts lost. Keep it that way.
 import { createHash } from "node:crypto";
-import { extractEmailAddress } from "./draft-eligibility";
+import { extractEmailAddress } from "./email-address";
 import { parseGmailDateTime } from "./gmail-date";
 
 /** How much of the message's own text the fingerprint covers. */

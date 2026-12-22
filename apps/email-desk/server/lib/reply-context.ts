@@ -1,6 +1,7 @@
 // Pure helpers for reply_context and the follow-up kind, ported from Flock's email-desk/reply-context.ts (topicTerms,
 // assembleReplyContext's caps) and follow-up-rules.ts (followUpKindForTo). No store, no Gmail.
-import { extractEmailAddress } from "./draft-eligibility";
+import { extractEmailAddress, isAddress } from "./email-address";
+import { isOwnMessage, type OwnAddresses } from "./own-message";
 
 // Words that say nothing about WHAT a thread is about. Matched lowercased.
 const FILLER = new Set([
@@ -52,14 +53,20 @@ export function threadFromRead(raw: any): ContextThread | null {
   };
 }
 
-/** The person being answered: the newest message's sender, unless that is the mailbox's own, then whoever wrote before. */
-export function senderOf(messages: readonly { from: string }[], mailbox: string): string {
-  const own = (mailbox || "").toLowerCase();
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const addr = extractEmailAddress(messages[i]!.from);
-    if (addr && addr !== own) return addr;
-  }
-  return "";
+/** The person being answered: the newest message's sender, unless that is the person's own, then whoever wrote before. */
+export function senderOf(messages: readonly { from: string }[], own: OwnAddresses): string {
+  const theirs = [...messages].reverse().find((m) => !!extractEmailAddress(m.from) && !isOwnMessage(m, own));
+  return theirs ? extractEmailAddress(theirs.from) : "";
+}
+
+/** Who wrote the thread's newest message, and when as Gmail shows it. */
+export interface WroteLast { who: "the person" | "someone else"; when: string }
+
+/** Null when it cannot be said: no message, a sender with no address, or none of the person's addresses known. */
+export function wroteLastOf(messages: readonly { from: string; date: string }[], own: OwnAddresses): WroteLast | null {
+  const newest = messages[messages.length - 1];
+  if (!newest || !isAddress(extractEmailAddress(newest.from)) || own.size === 0) return null;
+  return { who: isOwnMessage(newest, own) ? "the person" : "someone else", when: newest.date };
 }
 
 /** A follow-up's kind: the first ADDRESS on a To line (a header string or a list), bare and lower-cased, so a quoted display

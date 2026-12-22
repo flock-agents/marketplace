@@ -76,6 +76,19 @@ describe("routines: the manifest and the server agree", () => {
   });
 });
 
+describe("a run with nothing to tell says nothing", () => {
+  test("no routine prompt or skill asks for a line per mail", () => {
+    for (const t of [routine("memory-extraction").prompt, routine("follow-up").prompt, skillText("judge-mail")]) {
+      expect(t).not.toMatch(/one short line per/);
+      expect(t).toContain("With nothing else to tell them, there is nothing new for them.");
+    }
+  });
+
+  test("both skills write nothing when the person wrote last", () => {
+    for (const id of ["judge-mail", "write-reply"]) expect(skillText(id)).toContain("`wroteLast` is the person");
+  });
+});
+
 describe("published skills", () => {
   test("every published skill has its instructions file, and every skills/ folder is published", () => {
     const ids: string[] = manifest.publishedSkills.map((s: { id: string }) => s.id);

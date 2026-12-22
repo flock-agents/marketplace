@@ -16,7 +16,9 @@
 // cannot be dated closes no item of the app's own. Never throws: a read that looked is never failed by the look.
 import { createTransport, readAppEnv, type PlatformContext, type Result } from "@flock/app-sdk";
 import { getStore } from "./store";
-import { extractEmailAddress } from "./lib/draft-eligibility";
+import { extractEmailAddress } from "./lib/email-address";
+import { isOwnMessage, ownAddressSet } from "./lib/own-message";
+import { ownAddresses } from "./own-addresses";
 import { parseGmailDateTime } from "./lib/gmail-date";
 import { markDraftRepliedInGmail, openDraftForThread } from "./drafts/records";
 import { withdrawDraftCard } from "./drafts/card";
@@ -56,15 +58,6 @@ export async function postThreadReplied(accountId: string, threadId: string): Pr
     "POST", `/api/apps/${encodeURIComponent(env.appId)}/tasks/thread-replied`, { accountId, threadId });
 }
 
-/** The copy's own addresses (every Gmail account it holds), lower-cased. None when Flock cannot say. */
-async function ownAddresses(platform: RepliedPlatform): Promise<Set<string>> {
-  try {
-    const r = await platform.connectors.accounts?.("gmail");
-    if (r?.ok) return new Set((r.data?.accounts ?? []).map((a) => extractEmailAddress(str(a.email))).filter(Boolean));
-  } catch { /* none known: nothing is the person's */ }
-  return new Set();
-}
-
 /**
  * Looks at one read of a thread: when its newest message is the person's own, the thread's open items close (above). `read`
  * is Gmail's answer as it came (`{ messages: [{ from, date, ... }] }`, oldest first). Never throws.
@@ -78,8 +71,8 @@ export async function closeIfRepliedInGmail(
     if (!accountId || !threadId || !newest || typeof newest !== "object") return NOTHING;
     const from = extractEmailAddress(str(newest.from));
     if (!from) return NOTHING;
-    const own = opts.own ? new Set([...opts.own].map((a) => extractEmailAddress(a)).filter(Boolean)) : await ownAddresses(platform);
-    if (!own.has(from)) return NOTHING;
+    const own = opts.own ? ownAddressSet(opts.own) : await ownAddresses(platform);
+    if (!isOwnMessage(newest, own)) return NOTHING;
 
     const out: RepliedOutcome = { ...NOTHING, replied: true };
     const at = parseGmailDateTime(str(newest.date));

@@ -4,7 +4,7 @@
 // data, NOT saved copies of the real sites. A real-site run is still what confirms the selectors.
 //
 // The scripts press with real input only (Flock 0.24.0): a page script finds and marks what to press
-// (`data-flock-target`), and Flock's own click, press or scroll does it. The page tests run those page
+// (from Flock 0.35.1 in Flock's own world of the page, named `flock-mark=`), and Flock's own click, press or scroll does it. The page tests run those page
 // actions as Flock does, with Playwright's real input, and check the page saw no other input.
 //
 // Run: FLOCK_APP_DIR=<flock>/flock-app bun test ./tests/grocery. The scripts import Flock's shared
@@ -13,7 +13,7 @@
 import { describe, expect, it, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
-import { canBrowse, hasShared, playwrightPath, sayWhySkipped, sharedDir } from "./_flock";
+import { canBrowse, hasShared, playwrightPath, registerFlockMarks, sayWhySkipped, sharedDir } from "./_flock";
 import type { PageStep, SavedAddress, ShopSite } from "../../skills/bigbasket/scripts/_shop";
 
 type Shop = typeof import("../../skills/bigbasket/scripts/_shop");
@@ -411,7 +411,8 @@ describe.skipIf(!canBrowse)("the in-page scripts on stand-in pages", () => {
   setDefaultTimeout(60_000);
   let browser: any;
   beforeAll(async () => {
-    const { chromium } = await import(playwrightPath);
+    const { chromium, selectors } = await import(playwrightPath);
+    await registerFlockMarks(selectors);
     browser = await chromium.launch({ channel: "chrome", headless: true }).catch(() => chromium.launch({ headless: true }));
   });
   afterAll(async () => { await browser?.close(); });

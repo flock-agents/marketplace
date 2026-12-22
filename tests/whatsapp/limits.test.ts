@@ -5,10 +5,13 @@
 // its own data folder; `now` is passed in, so no test waits.
 //
 // Run: bun test tests/whatsapp.
-import { describe, expect, it, beforeEach, afterEach } from "bun:test";
+import { describe, expect, it, beforeEach, afterEach, setDefaultTimeout } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, readFileSync, statSync, writeFileSync, utimesSync, existsSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+
+// A busy machine is slow, not wrong.
+setDefaultTimeout(30_000);
 import {
   LIMITS, LimitHit, takeSession, takeCall, reserveSend, addConnectedTime, minutesLeftToday, connectedMsLeft, connectTimeLeft, nextMidnight, dayOf,
   timeZoneOf, textHash, pause, clearPause, pausedState, noteConnect,

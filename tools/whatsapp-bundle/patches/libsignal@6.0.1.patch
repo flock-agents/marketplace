@@ -1,0 +1,13 @@
+diff --git a/src/session_cipher.js b/src/session_cipher.js
+--- a/src/session_cipher.js
++++ b/src/session_cipher.js
+@@ -156,7 +156,8 @@
+         }
+         console.error("Failed to decrypt message with any known session...");
+         for (const e of errs) {
+-            console.error("Session error:" + e, e.stack);
++            // Its kind only: an error's text can hold what was read.
++            console.error("Session error:", e?.name);
+         }
+         throw new errors.SessionError("No matching sessions found for message");
+     }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.4
+- Release of the betas below as a plain version.
+
+## 1.1.4-beta.1
+
+- **Pace check, morning plan and weekly review:** the coach decides whether, what and how to tell the person, from the facts it reads. It is no longer told to send a message each time, and may stay quiet. The day plan and the planned meals are set in the app as before.
+
 ## 1.1.3
 
 - Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.

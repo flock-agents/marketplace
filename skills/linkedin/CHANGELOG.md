@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.8
+- Release of the betas below as a plain version. Needs Flock 0.35.1 or later.
+
+## 1.2.8-beta.1
+
+Needs Flock 0.35.1-beta.2: Flock keeps the marks in its own world of the page.
+
+- The reply steps find the comment and its reply box by Flock's own marks (`flockMarked`) instead of a `data-flock-target` attribute the page could see. Same element, same real click.
+
 ## 1.2.7
 
 - The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.

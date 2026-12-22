@@ -4,7 +4,7 @@
 // here). Page scripts only FIND and MARK elements (see _shared/_realInput.ts); every click, scroll
 // and keystroke is a page action Flock performs with real input.
 
-import { MARK_JS, clickTarget, targetSelector } from "../../_shared/_realInput";
+import { MARK_JS, clickTarget } from "../../_shared/_realInput";
 
 /** Top-level and nested "load more" buttons ("show previous replies" / "more replies"). */
 const LOAD_MORE_SEL = 'button.comments-comments-list__load-more-button, button.show-prev-replies, button[aria-label*="more comment" i], button[aria-label*="more repl" i], button[aria-label*="previous repl" i], button[aria-label*="Load more" i], button.scaffold-finite-scroll__load-button';
@@ -111,7 +111,7 @@ export function replyBoxScript(matchedBy: string): string {
   return `(function(){
   ${MARK_JS}
   var matchedBy = ${JSON.stringify(matchedBy)};
-  var target = document.querySelector(${JSON.stringify(targetSelector(REPLY_TARGET))});
+  var target = flockMarked('${REPLY_TARGET}');
   var box = target ? target.querySelector('.comments-comment-box .ql-editor[contenteditable="true"], .comments-comment-texteditor .ql-editor[contenteditable="true"], form[class*="comments-comment-box"] .ql-editor[contenteditable="true"], .ql-editor[contenteditable="true"]') : null;
   var placeholderOf = function(b) { return ((b && (b.getAttribute('data-placeholder') || b.getAttribute('aria-placeholder') || b.getAttribute('aria-label'))) || '').toLowerCase(); };
   // Reject if it is (or resolves to) the top-level composer: not inside the comment, or shows the
