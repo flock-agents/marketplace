@@ -2,7 +2,7 @@
 
 ## 0.13.3-beta.3
 
-- Needs Flock 0.35.1-beta.2 or later (`minFlockVersion`), the first with `useBackClose` in its component library.
+- Needs Flock 0.35.1-beta.2 or later (`minFlockVersion`) for `useBackClose` in its component library.
 - The phone's Back closes a stay's photos, instead of closing the app.
 
 ## 0.13.3-beta.2
