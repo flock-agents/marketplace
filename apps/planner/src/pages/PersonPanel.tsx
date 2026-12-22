@@ -177,11 +177,10 @@ function MealCard({ name, meal, infant, phone, changed, busy, onStep, onAdd }: {
 }
 
 /** A person's tab panel for the picked day: the header (name, day, their stated numbers), the numbers card, the portions line,
- *  then a card per meal. `changed`: the dish just changed ("slot|dish" or "slot|#id"), tinted with its line. `past`: a meal left
- *  out of the cards (today's meals already over, on the Plates page); the numbers card still counts the whole day. */
-export function PersonView({ day, title, phone, changed, busy, onStep, onAdd, past }: {
+ *  then a card per meal. `changed`: the dish just changed ("slot|dish" or "slot|#id"), tinted with its line. */
+export function PersonView({ day, title, phone, changed, busy, onStep, onAdd }: {
   day: PersonDay; title: ReactNode; phone: boolean; changed: string | null; busy: boolean;
-  onStep: (slot: string, dish: PlateDish, dir: 1 | -1) => void; onAdd: (slot: string) => void; past?: (slot: string) => boolean;
+  onStep: (slot: string, dish: PlateDish, dir: 1 | -1) => void; onAdd: (slot: string) => void;
 }) {
   // An infant is not counted (owner, 16 Dec): their plates show what is on them, no numbers and no portions.
   const infant = notCounted(day.person);
@@ -193,7 +192,7 @@ export function PersonView({ day, title, phone, changed, busy, onStep, onAdd, pa
       {infant ? null : day.empty || day.notReady ? <span className="pl-quiet">{day.empty ? "Nothing planned for them this day." : "Numbers not ready yet."}</span> : <NumbersCard day={day} />}
       {day.empty ? null : <span className="pl-quiet">{assumedText(day.person.stage)}</span>}
       <div className="pl-meals">
-        {day.meals.filter((m) => !past?.(m.slot)).map((m) => {
+        {day.meals.map((m) => {
           const at = changed?.startsWith(`${m.slot.trim().toLowerCase()}|`) ? changed.slice(m.slot.trim().length + 1) : null;
           return <MealCard key={m.slot} name={day.person.name} meal={m} infant={infant} phone={phone} changed={at} busy={busy}
             onStep={(d, dir) => onStep(m.slot, d, dir)} onAdd={() => onAdd(m.slot)} />;

@@ -11,7 +11,6 @@ import { changeKey, changesLeft, ownLine, portionKey, stepOf, stepPortion, withC
 import type { AddedDish } from "../../server/core/nutrition";
 import { PlannerObject } from "./PlannerObject";
 import type { PlateDish } from "../../server/core/plateDishes";
-import { mealPast } from "./mealPast";
 import { send, useLive, why, type DishView, type Family, type MealView, type RecipeRow, type WeekView } from "./shared";
 
 const sameSlot = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -54,7 +53,8 @@ function useLinkedDay(today: string): string {
  *  Week page, with "‹ Week" back to it. Below its title, the per-person view as it was on the Week page (plates v2, 18 Dec): tabs
  *  "Menu" (the day's whole-house meals, each with Edit) and one per person of the house, each the numbers card, then a card per
  *  meal with the drawn plate, each dish's portion with − n + on its row, and "+ Add to Ekta's dinner" (PersonPanel.tsx,
- *  AddSheet.tsx, personDay.ts, portions.ts). Today's meals already over (mealPast.ts) are left out; the numbers stay the day's. */
+ *  AddSheet.tsx, personDay.ts, portions.ts). Every meal of the day shows, those already over too (owner, 22 Dec: to see what was
+ *  eaten against the day's numbers); only the Week page greys them. */
 export function PlatesPage() {
   const now = useNow();
   const clock = new Date(now);
@@ -88,8 +88,6 @@ export function PlatesPage() {
   // Another day's link: start that day afresh.
   useEffect(() => { setEditing(null); setPanel(null); setHit(null); setPhoneTab(null); }, [day]);
 
-  /** Today's meals already over by the clock: not shown on this page. */
-  const past = (slot: string) => mealPast(slot, day, today, clock);
   const days = week.data?.days ?? [];
   const allMeals = days.flatMap((d) => d.meals);
   // The house's slots in planning order (Breakfast, Lunch and Dinner until any is saved); any other slot a meal was planned in after them.
@@ -187,9 +185,9 @@ export function PlatesPage() {
       toast.show({ message: `Couldn't change it: ${why(e)}`, tone: "danger" });
     });
   };
-  /** The add sheet for a person's meal: their meals that day cooked at home, and not over yet, are the ones it may switch to. */
+  /** The add sheet for a person's meal: their meals that day cooked at home are the ones it may switch to. */
   const openAdd = (p: PersonDay, slot: string) =>
-    setAdding({ day: p, date: day, slot, slots: p.meals.filter((m) => (m.numbers !== null || m.dishes.length > 0) && !past(m.slot)).map((m) => m.slot) });
+    setAdding({ day: p, date: day, slot, slots: p.meals.filter((m) => (m.numbers !== null || m.dishes.length > 0)).map((m) => m.slot) });
   /** Added (the sheet closes): "Sprouts salad added to Ekta's dinner", with Undo taking it off again. */
   const added = (a: AddedDish) => {
     const p = adding?.day.person;
@@ -311,10 +309,10 @@ export function PlatesPage() {
       <Row><Button size="sm" variant="ghost" onClick={() => void nutrition.refetch()}>Try again</Button></Row></div>
   ) : !nutrition.data ? <div className="pl-nutrition-note"><Skeleton variant="card" lines={4} /></div> : null;
   const personView = (d: PersonDay, title: ReactNode) => (
-    <PersonView key={`${day}-${d.person.who}`} day={d} title={title} phone={phone} busy={false} past={past}
+    <PersonView key={`${day}-${d.person.who}`} day={d} title={title} phone={phone} busy={false}
       changed={hit?.who === d.person.who ? hit.row : null} onStep={(slot, dish, dir) => step(d, slot, dish, dir)} onAdd={(slot) => openAdd(d, slot)} />
   );
-  const menuSlots = slotsOn(day).filter((s) => !past(s));
+  const menuSlots = slotsOn(day);
   const tabs = (
     <div className="pl-week-phone">
       {tracked.length ? (
