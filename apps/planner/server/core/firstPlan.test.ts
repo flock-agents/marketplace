@@ -421,7 +421,7 @@ describe("the nutrition offer and the read-back", () => {
     const target = (m: ReturnType<typeof fakeModel>) => m.calls.find((c) => c.purpose === "plan")!.user;
     expect(target(soft)).toContain("Their nutrition targets (firm):\n- Appa: at most 150 g carbs\n");
     // Code's numbers for his days reach the plan as findings, before this change and now.
-    expect(target(soft)).toContain("- 2026-12-02 Dinner: Appa, Wed 2 Dec: 163 g carbs, over their 150 g a day (Breakfast 14, Lunch 108, Dinner 40); 163 before this change.");
+    expect(target(soft)).toContain("- 2026-12-02 Dinner: Appa, Wed 2 Dec: 166 g carbs, over their 150 g a day (Breakfast 15, Lunch 110, Dinner 40); 166 before this change.");
     const hard = fakeModel({ read: [aim("firm")], plan: [{ meals: FIRST.meals }], numbers: [numbersFor] });
     const k2 = await tracked(hard);
     await tellAndUpdate(k2, { lines: [{ id: "f", text: "Doctor says Appa must keep carbs under 150 g", who: "Manish" }] });

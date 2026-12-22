@@ -1,7 +1,7 @@
 // The recipe answer key's integrity and its scorer. Run outside bunfig's evals/** ignore:
 //   bun --config=<an empty bunfig.toml> test ./evals/nutrition/recipe-key.test.ts
 import { describe, expect, test } from "bun:test";
-import { indbFoods, usdaFoods } from "../../server/core/ingredients";
+import { cofidFoods, usdaFoods } from "../../server/core/ingredients";
 import { DISHES } from "./dishes";
 import { FOODS, medianGrams, RECIPE_KEY } from "./recipes";
 import { KEY_BAR, keyNumbers, keySummary, kindBias, kindOf, meanKeyLine, meanKeyShares, meetsKeyBar, meetsKeyBarMean, scoreAgainstKey } from "./score-key";
@@ -22,13 +22,13 @@ describe("recipe key", () => {
       }
     }
   });
-  test("the median is medianGrams of the recipes, and every name has a USDA or INDB food that exists", () => {
-    const ids = new Set(usdaFoods().map((f) => f.id)), codes = new Set(indbFoods().map((f) => f.id));
+  test("the median is medianGrams of the recipes, and every name has a USDA or CoFID food that exists", () => {
+    const ids = new Set(usdaFoods().map((f) => f.id)), codes = new Set(cofidFoods().map((f) => f.id));
     for (const k of RECIPE_KEY) {
       expect(k.median).toEqual(medianGrams(k.recipes));
       for (const x of [k.median, ...k.recipes.map((r) => r.grams)]) for (const name of Object.keys(x)) expect(FOODS[name]).toBeDefined();
     }
-    for (const f of Object.values(FOODS)) expect(f.indb ? codes.has(f.indb) : ids.has(f.fdc!)).toBe(true);
+    for (const f of Object.values(FOODS)) expect(f.cofid ? codes.has(f.cofid) : ids.has(f.fdc!)).toBe(true);
   });
   test("medianGrams sums stand-ins before the median and names the role by its most used member", () => {
     const r = (grams: Record<string, number>) => ({ site: "s", url: "https://x", yield: "y", grams });

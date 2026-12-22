@@ -3,7 +3,7 @@ import kindsJson from "../kinds.json";
 import numbersJson from "../catalog-numbers.json";
 import recipesJson from "../catalog-recipes.json";
 import { catalogNumbers } from "./catalog";
-import { indbFoods, usdaFoods } from "./ingredients";
+import { cofidFoods, usdaFoods } from "./ingredients";
 import { FOODS, KEY_FOODS, recipeFoodValues } from "./recipe-foods";
 import { medianGrams, recipeNumbers, type Recipe } from "./recipes";
 
@@ -23,8 +23,8 @@ describe("recipe medians (owner, 16 Dec: shared by the eval key, the catalog bui
     expect(recipeNumbers({ "no such food": 10 }, recipeFoodValues())).toBeNull();
   });
   it("every recipe food exists in the bundled tables, and the key's foods are all kept", () => {
-    const ids = new Set(usdaFoods().map((f) => f.id)), codes = new Set(indbFoods().map((f) => f.id));
-    for (const f of Object.values(FOODS)) expect(f.indb ? codes.has(f.indb) : ids.has(f.fdc!)).toBe(true);
+    const ids = new Set(usdaFoods().map((f) => f.id)), codes = new Set(cofidFoods().map((f) => f.id));
+    for (const f of Object.values(FOODS)) expect(f.cofid ? codes.has(f.cofid) : ids.has(f.fdc!)).toBe(true);
     for (const [name, f] of Object.entries(KEY_FOODS)) expect(FOODS[name]).toEqual(f);
   });
 });

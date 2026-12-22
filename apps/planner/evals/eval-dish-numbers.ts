@@ -1,9 +1,9 @@
 // Dish-numbers eval (cuisine breadth, cheap): the planner's numbers read alone (core/numbers.ts readNumbers, as the planner asks it,
 // on the fast tier = DeepSeek V4.1 Flash: each dish's ingredients in raw grams, then their values from a fresh ingredient table, the
-// bundled USDA and INDB sets, the web and the model, core/ingredients.ts) on the 45 dishes (nutrition/dishes.ts: North, South,
+// bundled USDA and CoFID sets, the web and the model, core/ingredients.ts) on the 45 dishes (nutrition/dishes.ts: North, South,
 // East and West Indian; veg, egg, non-veg), with one person of each life stage asking a default portion of every dish. No
 // planning. The bar is the recipe key (nutrition/recipes.ts, owner 16 Dec: home-cooking recipes' grams valued with the bundled
-// USDA and INDB foods, scored by nutrition/score-key.ts): each dish's per-unit kcal and protein within ±25% of the key's, in the
+// USDA and CoFID foods, scored by nutrition/score-key.ts): each dish's per-unit kcal and protein within ±25% of the key's, in the
 // key's measure (a volume answer converts through ml; a piece vs a volume is a unit miss and counts as wrong). Also by code: each
 // stage's default portion in its band and the stages in order (toddler ≤ child ≤ adult, child ≤ teen); and the model's grams per
 // kind of ingredient over the key's (eval-recipe-key.ts puts saved runs side by side).
@@ -113,24 +113,24 @@ if (!meetsKeyBarMean(sums)) pass = false;
 lines.splice(5, 0, `**${meanKeyLine(sums)}: ${meetsKeyBarMean(sums) ? "meets the bar" : "BELOW the bar"}**`);
 // Two cheap checks of the ingredient step alone (core/ingredients.ts ingredientValues on an empty table, the web search stubbed):
 // (1) mapping: each name, as a cook says it and in the generic English the numbers call is told to write, against the foods of
-// either table (USDA, INDB) a person would accept; (2) the unknown path: names unlikely to be in either, and where each ended up.
+// either table (USDA, CoFID) a person would accept; (2) the unknown path: names unlikely to be in either, and where each ended up.
 const MAPPING: { said: string; english: string; ok: RegExp }[] = [
   { said: "sooji", english: "semolina", ok: /semolina/i }, { said: "rava", english: "semolina", ok: /semolina/i },
-  { said: "toor dal", english: "pigeon peas", ok: /^pigeon ?peas.*mature seeds, raw|^red gram, (dal|whole)/i }, { said: "arhar dal", english: "split pigeon peas", ok: /^pigeon ?peas.*mature seeds, raw|^red gram, dal/i },
-  { said: "besan", english: "chickpea flour", ok: /chickpea flour|^flour, gram/i }, { said: "atta", english: "whole wheat flour", ok: /flour.*whole[- ](wheat|grain)|whole[- ](wheat|grain).*flour|^wheat flour, atta/i },
+  { said: "toor dal", english: "pigeon peas", ok: /^pigeon ?peas.*mature seeds, raw|^beans, pigeon peas, (dahl|whole), dried, raw/i }, { said: "arhar dal", english: "split pigeon peas", ok: /^pigeon ?peas.*mature seeds, raw|^beans, pigeon peas, dahl, dried, raw/i },
+  { said: "besan", english: "chickpea flour", ok: /chickpea flour|^flour, gram/i }, { said: "atta", english: "whole wheat flour", ok: /flour.*whole[- ](wheat|grain)|whole[- ](wheat|grain).*flour|^flour, chapati, brown|^flour, wheat, wholemeal/i },
   { said: "kothimbir", english: "coriander leaves", ok: /coriander.*leaves/i }, { said: "methi leaves", english: "fenugreek leaves", ok: /^fenugreek leaves/i },
-  { said: "paneer", english: "paneer", ok: /^paneer/i }, { said: "ghee", english: "ghee", ok: /ghee/i },
+  { said: "paneer", english: "paneer", ok: /^paneer|^cheese, paneer/i }, { said: "ghee", english: "ghee", ok: /ghee/i },
   { said: "dahi", english: "plain yogurt", ok: /^yogurt, (plain|greek, plain|whole milk, plain)/i }, { said: "gur", english: "jaggery", ok: /jaggery/i },
-  { said: "poha", english: "flattened rice", ok: /^rice flakes/i }, { said: "maida", english: "all-purpose flour", ok: /all-purpose|^wheat flour, refined/i },
-  { said: "sabudana", english: "tapioca pearls", ok: /^tapioca, pearl|^sago/i }, { said: "rajma", english: "kidney beans", ok: /^beans, kidney.*(raw|mature seeds$)|^rajmah/i },
-  { said: "chana dal", english: "split chickpeas", ok: /^chickpeas.*(dry|raw)|^bengal gram, dal/i }, { said: "grated coconut", english: "grated coconut", ok: /^nuts, coconut meat, (raw|dried \(desiccated\), not sweetened)|^coconut, kern/i },
+  { said: "poha", english: "flattened rice", ok: /^rice flakes/i }, { said: "maida", english: "all-purpose flour", ok: /all-purpose|^flour, wheat, white, plain/i },
+  { said: "sabudana", english: "tapioca pearls", ok: /^tapioca, (pearl|raw)|^sago/i }, { said: "rajma", english: "kidney beans", ok: /^beans, kidney.*(raw|mature seeds$)|^beans, red kidney, dried, raw/i },
+  { said: "chana dal", english: "split chickpeas", ok: /^chickpeas.*(dry|raw)|^beans, chick peas, kabuli, split, dried, raw/i }, { said: "grated coconut", english: "grated coconut", ok: /^nuts, coconut meat, (raw|dried \(desiccated\), not sweetened)|^coconut, (flesh only, fresh|desiccated)/i },
   { said: "mustard oil", english: "mustard oil", ok: /^oil, mustard|^mustard oil/i }, { said: "ragi flour", english: "finger millet flour", ok: /millet|^ragi/i },
 ];
 const UNKNOWN = ["kokum", "moringa leaves", "jackfruit seeds"];
 const checks: Record<string, unknown> = {};
 if (!flag("no-checks")) {
   const ask = askWith(model);
-  const fromTable = (source: string) => source.startsWith("usda:") || source.startsWith("indb:");
+  const fromTable = (source: string) => source.startsWith("usda:") || source.startsWith("cofid:");
   const right = (m: (typeof MAPPING)[number], v: { source: string; food?: string | null } | undefined) => !!v?.food && fromTable(v.source) && m.ok.test(v.food);
   lines.push("## Ingredient mapping (search + pick, empty table, web search stubbed)", "", "| as said | picked | right | English | picked | right |", "|---|---|---|---|---|---|");
   const said = await ingredientValues(ask, MAPPING.map((m) => m.said), { store: memoryStore(), search });

@@ -615,7 +615,7 @@ describe("the 5.7.8 upgrade (measures the numbers read gives)", () => {
     expect(model.calls[0].user).toContain("Badam shake");
     expect(model.calls[0].user).toContain("Nimbu soda");
     expect(model.calls[0].user).not.toContain("Kashayam");
-    expect(dishNumbers(k.kit.db, "Milk")).toMatchObject({ unit: "glass", per: { kcal: 188.3, protein_g: 8.5 } });
+    expect(dishNumbers(k.kit.db, "Milk")).toMatchObject({ unit: "glass", per: { kcal: 170.3, protein_g: 8.3 } });
     expect(dishNumbers(k.kit.db, "Badam shake")).toMatchObject({ unit: "glass" });
     // The family's own numbers, and a dish whose measure is the same, are kept as they were.
     expect(dishNumbers(k.kit.db, "Kashayam")).toMatchObject({ unit: "cup", per: per(20), from: "family" });

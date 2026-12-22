@@ -1,7 +1,7 @@
 // Builds server/catalog-numbers.json (owner, 16 Dec): the numbers of every catalog dish (kinds.json), shipped with the app, so a
 // planned dish the catalog knows gets its numbers and default portions with no model call (core/numbers.ts readNumbers). Each dish
 // goes through the planner's own numbers read once, as the planner asks it (core/numbers.ts, the fast tier, the current prompt):
-// its unit, its main ingredients in raw grams per unit, the ingredients' values (core/ingredients.ts: the USDA and INDB tables, the
+// its unit, its main ingredients in raw grams per unit, the ingredients' values (core/ingredients.ts: the USDA and CoFID tables, the
 // pick call, else the model's estimate: no web search here), the numbers summed per unit, and `man`: a man's usual portion (owner,
 // 16 Dec: the one portion a dish holds; everyone else's is their life stage's share of it, server/core/stages.ts). A dish already in
 // the file keeps its man portion (converted when its unit changed): the model's count is taken only for a dish new to the file, so a

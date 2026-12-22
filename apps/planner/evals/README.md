@@ -137,8 +137,7 @@ bun evals/eval-nutrition.ts [--runs 3] [--only a,b] [--concurrency 4]   # every 
   where a family has both. `--labels`: median % error ≤ 20% for kcal and protein over all 15 rows, a row not answered or in a
   measure that will not convert counting as an infinite error ("n of 15 scored" is printed); a nutrient whose reference is 0
   has no % error and is left out of that nutrient's median (listed in the report).
-- **Labels** (`lib/nutrition-labels.ts`, unit test `lib/nutrition-labels.test.ts`): per-serving references from INDB (the
-  IFCT 2017-based recipe databank) and IFCT 2017, each row citing its code, the serving it was scaled to and the density
+- **Labels** (`lib/nutrition-labels.ts`, unit test `lib/nutrition-labels.test.ts`): per-serving references, each row citing its source, the serving it was scaled to and the density
   assumed for a volume; `verified: false` rows (toor dal, a proxy; paneer bhurji; curd) are reported apart. The test runs outside bunfig's
   `evals/**` ignore: `bun --config=<an empty bunfig.toml> test ./evals/lib/nutrition-labels.test.ts`.
 - Out: `results/nutrition-<timestamp>/` (`nutrition-labels-<timestamp>/` for `--labels`), `report.md` + `results.json`.

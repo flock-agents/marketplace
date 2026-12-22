@@ -3,7 +3,7 @@
 // recipes, model.ts sdkSearch) for dishes that fit the need and the family's cuisine; one model call (purpose `find`) names candidates
 // that are not the family's dishes, each with its main ingredients in raw grams for one unit. Code leaves out any a saved hard rule
 // keeps off the people it is for (check.ts checkPlan, by name and by what it contains), works out one unit's numbers from the
-// ingredients (ingredients.ts ingredientValues: the app's table, USDA, IFCT/INDB, the web, an estimate) and each person's portion by
+// ingredients (ingredients.ts ingredientValues: the app's table, USDA, UK CoFID, the web, an estimate) and each person's portion by
 // life stage (stages.ts), and answers up to 6 for the need, at most 2 per meal. It saves nothing and changes no meal: on a yes the Butler keeps the
 // chosen ones (dishBook.ts keepFoundDishes) and calls update_plan. Restored from beta.5/6 (find.ts, offeredFound) as a tool.
 import type { Ask } from "./ask";

@@ -1,5 +1,5 @@
 // Scoring the numbers read against the recipe key (recipes.ts): each dish's key numbers from its median grams, valued with the
-// bundled USDA and INDB foods through the app's own sum (core/ingredients.ts usdaFoods + dishPer); a dish total is right within ±25% of the
+// bundled USDA and CoFID foods through the app's own sum (core/ingredients.ts usdaFoods + dishPer); a dish total is right within ±25% of the
 // key's kcal and protein; and, per kind of ingredient (fat, grain, pulse, dairy, meat/fish/egg, vegetables), the model's grams over
 // the key's, so a prompt line can say where the model writes lean or heavy. Code only, no model.
 import { dishPer, type IngredientValue } from "../../server/core/ingredients";
@@ -19,7 +19,7 @@ export const KEY_TOLERANCE = 0.25;
  *  owner to set. */
 export const KEY_BAR = { kcal: 0.65, protein: 0.55 } as const;
 
-/** The key names' values per 100 g, from their USDA or INDB foods (the bundled tables the app reads; server/core/recipe-foods.ts,
+/** The key names' values per 100 g, from their USDA or CoFID foods (the bundled tables the app reads; server/core/recipe-foods.ts,
  *  which holds the catalog's recipe names too). */
 export const keyValues = (): Map<string, IngredientValue> => recipeFoodValues();
 

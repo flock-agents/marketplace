@@ -1,14 +1,16 @@
 // The food each recipe ingredient name is valued with (owner, 16 Dec), shared by the dish-numbers eval's answer key
 // (evals/nutrition/recipes.ts) and the catalog's recipe-built numbers (catalog-recipes.json, scripts/build-catalog-numbers.ts): a
-// USDA FoodData Central food (bundled usda-foods.tsv) or, for the Indian ingredients IFCT 2017 has (paneer, poha, jaggery, the
-// dals, atta, millets, Indian vegetables, goat), the INDB one (indb-foods.tsv), with its kind for the eval's per-kind gram
-// comparison; a note says where the closest food stands in. KEY_FOODS are the eval key's names; CATALOG_FOODS the names the
-// catalog's recipes added (gathered 16 Dec 2026). A name is valued only by the food named here, never by a pick call.
-import { indbFoods, ingredientKey, usdaFoods, type IngredientValue } from "./ingredients";
+// USDA FoodData Central food (bundled usda-foods.tsv) or a UK CoFID 2021 one (cofid-foods.tsv: paneer, the dals, atta, Indian
+// vegetables), with its kind for the eval's per-kind gram comparison; a note says where the closest food stands in. A CoFID food
+// with no fibre value takes its fibre from the USDA food `fibreFdc` names (never a silent 0). KEY_FOODS are the eval key's names;
+// CATALOG_FOODS the names the catalog's recipes added (gathered 16 Dec 2026). A name is valued only by the food named here, never
+// by a pick call.
+import { cofidFoods, ingredientKey, usdaFoods, type IngredientValue } from "./ingredients";
 
 export type Kind = "fat" | "grain" | "pulse" | "dairy" | "meat" | "veg" | "other";
-/** A recipe name's food: a USDA one (`fdc`) or an INDB one (`indb`, its food code in indb-foods.tsv). */
-export type RecipeFood = ({ fdc: number; indb?: never } | { indb: string; fdc?: never }) & { kind: Kind; note?: string };
+/** A recipe name's food: a USDA one (`fdc`) or a CoFID one (`cofid`, its food code in cofid-foods.tsv; `fibreFdc`: the USDA food
+ *  its fibre is taken from when CoFID gives none). */
+export type RecipeFood = ({ fdc: number; cofid?: never; fibreFdc?: never } | { cofid: string; fibreFdc?: number; fdc?: never }) & { kind: Kind; note?: string };
 
 export const KEY_FOODS: Record<string, RecipeFood> = {
   "all-purpose flour": { fdc: 168894, kind: "grain" },
@@ -19,160 +21,167 @@ export const KEY_FOODS: Record<string, RecipeFood> = {
   "carrot": { fdc: 170393, kind: "veg" },
   "cashews": { fdc: 170162, kind: "other" },
   "cauliflower": { fdc: 169986, kind: "veg" },
-  "chana dal": { indb: "B001", kind: "pulse", note: "Bengal gram dal (IFCT 2017)" },
+  "chana dal": { cofid: "13-076", fibreFdc: 173756, kind: "pulse", note: "split chickpeas, dried (CoFID); fibre: USDA dry chickpeas" },
   "chicken": { fdc: 171052, kind: "meat", note: "skinless meat, as Indian curry cut is; bone left out of the grams" },
   "chicken thigh": { fdc: 173627, kind: "meat" },
   "chickpea flour": { fdc: 174288, kind: "pulse" },
   "chickpeas": { fdc: 173756, kind: "pulse" },
-  "coconut": { indb: "H007", kind: "other", note: "fresh kernel (IFCT 2017)" },
+  "coconut": { cofid: "14-816", fibreFdc: 170169, kind: "other", note: "fresh flesh (CoFID); fibre: USDA raw coconut meat" },
   "coconut milk": { fdc: 170172, kind: "other" },
   "coconut oil": { fdc: 171412, kind: "fat" },
   "corn": { fdc: 169998, kind: "veg" },
   "cornstarch": { fdc: 169698, kind: "grain" },
   "cucumber": { fdc: 168409, kind: "veg" },
-  "dried coconut": { indb: "H006", kind: "other", note: "dry kernel (IFCT 2017)" },
-  "dried yellow peas": { indb: "B017", kind: "pulse", note: "dry peas (IFCT 2017)" },
-  "drumstick": { indb: "D046", kind: "veg" },
+  "dried coconut": { cofid: "14-873", fibreFdc: 170170, kind: "other", note: "desiccated (CoFID); fibre: USDA desiccated coconut" },
+  "dried yellow peas": { cofid: "13-130", fibreFdc: 172428, kind: "pulse", note: "dried peas (CoFID); fibre: USDA split peas" },
+  "drumstick": { cofid: "13-238", fibreFdc: 170483, kind: "veg", note: "drumstick pods (CoFID); fibre: USDA drumstick pods" },
   "dry milk": { fdc: 173454, kind: "dairy" },
   "egg": { fdc: 171287, kind: "meat" },
-  "eggplant": { indb: "D031", kind: "veg", note: "brinjal, all varieties (IFCT 2017)" },
-  "fenugreek leaves": { indb: "C020", kind: "veg", note: "IFCT 2017 (was USDA spinach)" },
+  "eggplant": { cofid: "13-161", fibreFdc: 169228, kind: "veg", note: "aubergine (CoFID); fibre: USDA eggplant" },
+  "fenugreek leaves": { cofid: "13-243", fibreFdc: 168462, kind: "veg", note: "CoFID; fibre: USDA spinach (no fenugreek leaves in USDA)" },
   "fish steak": { fdc: 175122, kind: "meat", note: "seer or Indian salmon steaks: king mackerel" },
   "garlic": { fdc: 169230, kind: "veg" },
   "ghee": { fdc: 173412, kind: "fat" },
-  "goat": { indb: "O001", kind: "meat", note: "goat shoulder meat (IFCT 2017), as Indian curry-cut mutton is; was USDA game goat (2% fat)" },
+  "goat": { cofid: "18-478", kind: "meat", note: "lamb, average, lean and fat (CoFID: no goat meat), as Indian curry-cut mutton is; USDA game goat is 2% fat" },
   "greek yogurt": { fdc: 171304, kind: "dairy" },
   "green beans": { fdc: 169961, kind: "veg" },
-  "green peas": { indb: "D061", kind: "veg", note: "fresh peas (IFCT 2017)" },
+  "green peas": { cofid: "13-438", kind: "veg", note: "fresh peas (CoFID)" },
   "heavy cream": { fdc: 170859, kind: "dairy" },
   "honey": { fdc: 169640, kind: "other" },
-  "jaggery": { indb: "I001", kind: "other", note: "cane jaggery (IFCT 2017; was USDA brown sugar)" },
+  "jaggery": { fdc: 168833, kind: "other", note: "neither table has jaggery: USDA brown sugar" },
   "ketchup": { fdc: 168556, kind: "other" },
-  "kidney beans": { indb: "B020", kind: "pulse", note: "red rajmah (IFCT 2017)" },
+  "kidney beans": { cofid: "13-109", fibreFdc: 173744, kind: "pulse", note: "red kidney beans, dried (CoFID); fibre: USDA red kidney beans" },
   "lamb": { fdc: 172500, kind: "meat", note: "lamb shoulder, lean and fat" },
   "mango": { fdc: 169910, kind: "veg" },
   "milk": { fdc: 746782, kind: "dairy" },
   "mixed vegetables": { fdc: 170065, kind: "veg", note: "Kerala and Bengali vegetable mixes: canned mixed vegetables, drained" },
-  "moong dal": { indb: "B010", kind: "pulse", note: "green gram dal (IFCT 2017)" },
-  "moth beans": { indb: "B016", kind: "pulse" },
+  "moong dal": { cofid: "13-098", fibreFdc: 174256, kind: "pulse", note: "mung dahl, dried (CoFID); fibre: USDA whole mung beans" },
+  "moth beans": { fdc: 172425, kind: "pulse", note: "USDA (gives no fibre)" },
   "mustard oil": { fdc: 172337, kind: "fat" },
-  "okra": { indb: "D056", kind: "veg", note: "ladies finger (IFCT 2017)" },
+  "okra": { cofid: "13-300", fibreFdc: 169260, kind: "veg", note: "CoFID; fibre: USDA okra" },
   "onion": { fdc: 170000, kind: "veg" },
-  "paneer": { indb: "L003", kind: "dairy", note: "paneer (IFCT 2017; was USDA queso fresco)" },
-  "parboiled rice": { indb: "A014", kind: "grain" },
-  "peanuts": { indb: "H012", kind: "other", note: "groundnut (IFCT 2017)" },
-  "poha": { indb: "A011", kind: "grain", note: "rice flakes (IFCT 2017; was USDA raw white rice)" },
-  "pointed gourd": { indb: "D060", kind: "veg", note: "parwar (IFCT 2017; was USDA towel gourd)" },
+  "paneer": { cofid: "12-495", kind: "dairy", note: "paneer (CoFID)" },
+  "parboiled rice": { cofid: "11-863", kind: "grain", note: "easy cook (parboiled) long grain, raw (CoFID)" },
+  "peanuts": { cofid: "14-877", fibreFdc: 2515376, kind: "other", note: "kernel, plain (CoFID); fibre: USDA raw peanuts" },
+  "poha": { fdc: 168877, kind: "grain", note: "neither table has rice flakes: USDA raw white rice, as the rice" },
+  "pointed gourd": { cofid: "13-277", fibreFdc: 168414, kind: "veg", note: "parwal (CoFID); fibre: USDA towel gourd" },
   "pomegranate": { fdc: 169134, kind: "veg" },
   "poppy seeds": { fdc: 171330, kind: "other" },
   "potato": { fdc: 170026, kind: "veg" },
   "raisins": { fdc: 168165, kind: "other" },
-  "rice": { indb: "A015", kind: "grain", note: "raw milled rice (IFCT 2017)" },
+  "rice": { fdc: 168877, kind: "grain", note: "raw white rice (USDA)" },
   "rice flour": { fdc: 169714, kind: "grain" },
-  "ridge gourd": { indb: "D068", kind: "veg" },
-  "roasted chana": { indb: "B001", kind: "pulse", note: "roasted gram: Bengal gram dal (IFCT 2017)" },
-  "sardine": { indb: "P071", kind: "meat", note: "IFCT 2017 (was USDA Spanish mackerel)" },
-  "semolina": { indb: "A022", kind: "grain", note: "IFCT 2017 semolina (sooji)" },
+  "ridge gourd": { cofid: "13-254", fibreFdc: 168414, kind: "veg", note: "CoFID; fibre: USDA towel gourd (luffa)" },
+  "roasted chana": { cofid: "13-076", fibreFdc: 173756, kind: "pulse", note: "roasted gram: split chickpeas, dried (CoFID); fibre: USDA dry chickpeas" },
+  "sardine": { cofid: "16-401", kind: "meat", note: "sardines, raw (CoFID)" },
+  "semolina": { cofid: "11-903", kind: "grain", note: "semolina, raw (CoFID), sooji" },
   "sesame oil": { fdc: 171016, kind: "fat" },
   "sesame seeds": { fdc: 170150, kind: "other" },
   "shallots": { fdc: 170499, kind: "veg" },
-  "sorghum flour": { indb: "A005", kind: "grain", note: "jowar (IFCT 2017)" },
+  "sorghum flour": { fdc: 168943, kind: "grain", note: "jowar: whole-grain sorghum flour (USDA)" },
   "spinach": { fdc: 168462, kind: "veg" },
   "sugar": { fdc: 169655, kind: "other" },
   "tamarind": { fdc: 167763, kind: "other" },
   "tapioca pearls": { fdc: 169717, kind: "grain" },
   "tomato": { fdc: 170457, kind: "veg" },
   "tomato puree": { fdc: 170460, kind: "veg" },
-  "toor dal": { indb: "B021", kind: "pulse", note: "red gram dal (IFCT 2017)" },
-  "urad dal": { indb: "B003", kind: "pulse", note: "black gram dal, split and husked (IFCT 2017)" },
+  "toor dal": { cofid: "13-104", fibreFdc: 172436, kind: "pulse", note: "pigeon pea dahl, dried (CoFID); fibre: USDA pigeon peas" },
+  "urad dal": { cofid: "13-060", fibreFdc: 174259, kind: "pulse", note: "black gram, duhli (husked) urad dahl, dried (CoFID); fibre: USDA mungo beans" },
   "vegetable oil": { fdc: 171025, kind: "fat" },
-  "whole urad": { indb: "B004", kind: "pulse", note: "whole black gram (IFCT 2017)" },
-  "whole wheat flour": { indb: "A019", kind: "grain", note: "atta (IFCT 2017)" },
+  "whole urad": { cofid: "13-056", fibreFdc: 174259, kind: "pulse", note: "whole black gram, dried (CoFID); fibre: USDA mungo beans" },
+  "whole wheat flour": { cofid: "11-895", kind: "grain", note: "atta: brown chapati flour (CoFID)" },
   "yogurt": { fdc: 2259793, kind: "dairy" },
 };
 
 /** The names the catalog's recipes added (catalog-recipes.json). Where two gatherings named one name differently, one was kept:
- *  broccoli, lemon juice and oats the USDA food (the INDB rows a CoFID broccoli, a lemon juice with no carbs, porridge oats beside
- *  "rolled oats"), almonds IFCT 2017's. */
+ *  broccoli, lemon juice and oats the USDA food. */
 export const CATALOG_FOODS: Record<string, RecipeFood> = {
-  "almonds": { indb: "H001", kind: "other", note: "almond (IFCT 2017)" },
-  "apple": { indb: "E001", kind: "veg", note: "apple (IFCT 2017)" },
-  "ash gourd": { indb: "D001", kind: "veg", note: "IFCT 2017" },
-  "bajra": { indb: "A003", kind: "grain", note: "pearl millet (IFCT 2017)" },
-  "bajra flour": { indb: "A003", kind: "grain", note: "pearl millet (IFCT 2017)" },
-  "banana": { indb: "E009", kind: "veg", note: "ripe banana, montham (IFCT 2017)" },
-  "beetroot": { indb: "F001", kind: "veg", note: "beet root (IFCT 2017)" },
-  "bitter gourd": { indb: "D004", kind: "veg", note: "karela (IFCT 2017)" },
-  "black chickpeas": { indb: "B002", kind: "pulse", note: "Bengal gram whole, kala chana (IFCT 2017), dry" },
-  "bottle gourd": { indb: "D007", kind: "veg", note: "elongate pale green (IFCT 2017)" },
-  "bread": { indb: "U511", kind: "grain", note: "white bread average; pav and bread slices counted as bread (pav 40 g, slice 28 g)" },
+  "almonds": { cofid: "14-896", kind: "other", note: "whole kernels (CoFID)" },
+  "apple": { cofid: "14-319", kind: "veg", note: "eating apple, flesh and skin (CoFID)" },
+  "ash gourd": { cofid: "13-248", fibreFdc: 170069, kind: "veg", note: "CoFID; fibre: USDA waxgourd" },
+  "bajra": { fdc: 169702, kind: "grain", note: "neither table has pearl millet: USDA millet, raw" },
+  "bajra flour": { fdc: 169702, kind: "grain", note: "neither table has pearl millet: USDA millet, raw" },
+  "banana": { cofid: "14-318", kind: "veg", note: "flesh only (CoFID)" },
+  "beetroot": { cofid: "13-164", fibreFdc: 169145, kind: "veg", note: "raw (CoFID); fibre: USDA beets" },
+  "bitter gourd": { cofid: "13-252", fibreFdc: 168393, kind: "veg", note: "karela (CoFID); fibre: USDA bitter gourd pods" },
+  "black chickpeas": { cofid: "13-074", fibreFdc: 173756, kind: "pulse", note: "whole chickpeas, dried (CoFID), for kala chana; fibre: USDA dry chickpeas" },
+  "bottle gourd": { cofid: "13-249", fibreFdc: 169232, kind: "veg", note: "CoFID; fibre: USDA calabash" },
+  "bread": { cofid: "11-1145", kind: "grain", note: "white bread average (CoFID); pav and bread slices counted as bread (pav 40 g, slice 28 g)" },
   "broccoli": { fdc: 747447, kind: "veg", note: "raw (USDA)" },
-  "broken wheat": { indb: "A021", kind: "grain", note: "dalia: bulgur, the closest IFCT 2017 broken wheat" },
-  "brown bread": { indb: "U501", kind: "grain", note: "brown bread, average (CoFID in INDB)" },
-  "cabbage": { indb: "C015", kind: "veg", note: "green cabbage (IFCT 2017)" },
+  "broken wheat": { cofid: "11-904", kind: "grain", note: "dalia: bulgur wheat, raw (CoFID)" },
+  "brown bread": { cofid: "11-971", kind: "grain", note: "brown bread, average (CoFID)" },
+  "cabbage": { cofid: "13-510", kind: "veg", note: "green cabbage (CoFID)" },
   "cheese": { fdc: 328637, kind: "dairy", note: "cheddar" },
-  "collard greens": { indb: "C014", kind: "veg", note: "haak = Kashmiri collard greens (IFCT 2017)" },
-  "colocasia": { indb: "F004", kind: "veg", note: "arbi (IFCT 2017)" },
-  "coriander leaves": { indb: "G009", kind: "veg", note: "IFCT 2017" },
-  "cornmeal": { indb: "A006", kind: "grain", note: "maize, dry (IFCT 2017), makki ka atta" },
-  "cowpeas": { indb: "B006", kind: "pulse", note: "black-eyed peas, dry (IFCT 2017); raw weight" },
-  "drumstick leaves": { indb: "C019", kind: "veg", note: "IFCT 2017" },
-  "elephant foot yam": { indb: "F017", kind: "veg", note: "suran (IFCT 2017)" },
-  "elephant yam": { indb: "F017", kind: "veg", note: "IFCT 2017" },
-  "foxtail millet": { indb: "A016", kind: "grain", note: "samai (little millet, IFCT 2017) stands in for foxtail millet" },
-  "horse gram": { indb: "B012", kind: "pulse", note: "whole horse gram (IFCT 2017), dried" },
-  "ivy gourd": { indb: "D054", kind: "veg", note: "kundru/tindora, kovai big (IFCT 2017)" },
-  "kala chana": { indb: "B002", kind: "pulse", note: "whole bengal gram, dry (IFCT 2017)" },
-  "lemon": { indb: "E520", kind: "veg", note: "lemons, flesh only, raw, weighed with peel and pips; limes taken as lemons" },
+  "collard greens": { fdc: 170406, kind: "veg", note: "haak = Kashmiri collard greens (USDA collards)" },
+  "colocasia": { cofid: "13-376", fibreFdc: 169308, kind: "veg", note: "arbi: taro (CoFID); fibre: USDA taro" },
+  "coriander leaves": { cofid: "13-888", kind: "veg", note: "CoFID" },
+  "cornmeal": { fdc: 169697, kind: "grain", note: "whole-grain cornmeal (USDA), makki ka atta" },
+  "cowpeas": { fdc: 173758, kind: "pulse", note: "black-eyed peas, dry (USDA); raw weight" },
+  "drumstick leaves": { cofid: "13-236", fibreFdc: 168416, kind: "veg", note: "CoFID; fibre: USDA drumstick leaves" },
+  "elephant foot yam": { cofid: "13-397", fibreFdc: 170071, kind: "veg", note: "suran: yam stands in (CoFID); fibre: USDA yam" },
+  "elephant yam": { cofid: "13-397", fibreFdc: 170071, kind: "veg", note: "yam stands in (CoFID); fibre: USDA yam" },
+  "foxtail millet": { cofid: "11-016", fibreFdc: 169702, kind: "grain", note: "foxtail millet flour (CoFID); fibre: USDA millet" },
+  "horse gram": { fdc: 172420, kind: "pulse", note: "neither table has horse gram: USDA lentils stand in, dried" },
+  "ivy gourd": { cofid: "13-256", fibreFdc: 168414, kind: "veg", note: "kundru/tindora: neither table has it, tinda stands in (CoFID); fibre: USDA towel gourd" },
+  "kala chana": { cofid: "13-074", fibreFdc: 173756, kind: "pulse", note: "whole chickpeas, dried (CoFID); fibre: USDA dry chickpeas" },
+  "lemon": { cofid: "14-130", fibreFdc: 167747, kind: "veg", note: "lemons, flesh only, raw, weighed with peel and pips (CoFID); limes taken as lemons; fibre: USDA lemon juice" },
   "lemon juice": { fdc: 167747, kind: "other", note: "raw (USDA)" },
-  "lobia": { indb: "B005", kind: "pulse", note: "brown cowpea, dry (IFCT 2017)" },
-  "lotus stem": { indb: "F005", kind: "veg", note: "lotus root (IFCT 2017), nadru/kamal kakdi" },
-  "maize": { indb: "A006", kind: "grain", note: "dry maize (IFCT 2017) for corn meal / broken corn" },
-  "maize flour": { indb: "A006", kind: "grain", note: "dry maize, makki atta (IFCT 2017)" },
+  "lobia": { fdc: 173758, kind: "pulse", note: "cowpeas, dry (USDA)" },
+  "lotus stem": { cofid: "13-271", fibreFdc: 169250, kind: "veg", note: "lotus tubers (CoFID), nadru/kamal kakdi; fibre: USDA lotus root" },
+  "maize": { fdc: 169697, kind: "grain", note: "whole-grain cornmeal (USDA) for corn meal / broken corn" },
+  "maize flour": { fdc: 169697, kind: "grain", note: "whole-grain cornmeal (USDA), makki atta" },
   "makhana": { fdc: 170149, kind: "other", note: "lotus seeds, dried (USDA); closest to phool makhana" },
-  "masoor dal": { indb: "B013", kind: "pulse", note: "lentil dal (IFCT 2017)" },
-  "mint leaves": { indb: "G016", kind: "veg", note: "IFCT 2017" },
+  "masoor dal": { cofid: "13-657", kind: "pulse", note: "red lentils, split, dried (CoFID)" },
+  "mint leaves": { cofid: "13-836", fibreFdc: 173475, kind: "veg", note: "CoFID; fibre: USDA spearmint" },
   "moong sprouts": { fdc: 169957, kind: "veg", note: "mung beans, mature seeds, sprouted, raw" },
-  "mullet": { indb: "P039", kind: "meat", note: "parshe, flathead grey mullet (IFCT 2017)" },
+  "mullet": { cofid: "16-095", fibreFdc: 175123, kind: "meat", note: "grey mullet (CoFID), parshe" },
   "mushrooms": { fdc: 1999629, kind: "veg", note: "white button" },
-  "mustard greens": { indb: "C026", kind: "veg", note: "mustard leaves (IFCT 2017)" },
+  "mustard greens": { cofid: "13-298", fibreFdc: 169256, kind: "veg", note: "mustard leaves (CoFID); fibre: USDA mustard greens" },
   "mustard seeds": { fdc: 170929, kind: "other", note: "only ground mustard seed is bundled" },
   "noodles": { fdc: 169736, kind: "grain", note: "dry wheat noodles valued as dry pasta" },
   "oats": { fdc: 2346396, kind: "grain", note: "rolled oats (USDA), as \"rolled oats\"" },
   "olive oil": { fdc: 171413, kind: "fat" },
   "papad": { fdc: 168106, kind: "other", note: "USDA papad (urad)" },
   "pasta": { fdc: 169736, kind: "grain", note: "dry enriched pasta" },
-  "pineapple": { indb: "E053", kind: "veg", note: "IFCT 2017" },
+  "pineapple": { cofid: "14-376", kind: "veg", note: "CoFID" },
   "pistachios": { fdc: 2515379, kind: "other" },
-  "prawns": { indb: "S008", kind: "meat", note: "big prawns (IFCT 2017); recipes' cleaned weight kept" },
-  "puffed rice": { indb: "A012", kind: "grain", note: "muramure (IFCT 2017)" },
-  "pumpkin": { indb: "D066", kind: "veg", note: "orange round pumpkin (IFCT 2017); yellow pumpkin and ash gourd mor/puli kuzhambu" },
-  "radish": { indb: "F010", kind: "veg", note: "white elongate mooli (IFCT 2017)" },
-  "ragi": { indb: "A010", kind: "grain", note: "finger millet flour (IFCT 2017)" },
-  "ragi flour": { indb: "A010", kind: "grain", note: "finger millet (IFCT 2017)" },
-  "raw banana": { indb: "D063", kind: "veg", note: "green plantain (IFCT 2017)" },
-  "raw mango": { indb: "D057", kind: "veg", note: "green raw mango (IFCT 2017)" },
-  "raw papaya": { indb: "D059", kind: "veg", note: "IFCT 2017" },
+  "prawns": { cofid: "16-387", kind: "meat", note: "king prawns, raw (CoFID); recipes' cleaned weight kept" },
+  "puffed rice": { fdc: 173912, kind: "grain", note: "puffed rice (USDA), muramure" },
+  "pumpkin": { cofid: "13-326", fibreFdc: 168448, kind: "veg", note: "CoFID; yellow pumpkin and ash gourd mor/puli kuzhambu; fibre: USDA pumpkin" },
+  "radish": { cofid: "13-331", fibreFdc: 168451, kind: "veg", note: "white mooli (CoFID); fibre: USDA oriental radish" },
+  "ragi": { cofid: "11-016", fibreFdc: 169702, kind: "grain", note: "neither table has finger millet: foxtail millet flour stands in (CoFID; nearer ragi's protein and fat than USDA millet); fibre: USDA millet" },
+  "ragi flour": { cofid: "11-016", fibreFdc: 169702, kind: "grain", note: "neither table has finger millet: foxtail millet flour stands in (CoFID; nearer ragi's protein and fat than USDA millet); fibre: USDA millet" },
+  "raw banana": { cofid: "13-323", fibreFdc: 2710818, kind: "veg", note: "green plantain (CoFID); fibre: USDA underripe plantain" },
+  "raw mango": { cofid: "13-273", fibreFdc: 169910, kind: "veg", note: "unripe green mango (CoFID); fibre: USDA mango" },
+  "raw papaya": { cofid: "13-311", fibreFdc: 169926, kind: "veg", note: "unripe green papaya (CoFID); fibre: USDA papaya" },
   "rolled oats": { fdc: 2346396, kind: "grain", note: "whole grain rolled, old fashioned (USDA)" },
-  "sangri": { indb: "B016", kind: "pulse", note: "dried khejri pods and ker berries have no IFCT entry; moth bean stands in, dry weight" },
-  "snake gourd": { indb: "D070", kind: "veg", note: "long pale green (IFCT 2017)" },
-  "tinda": { indb: "D073", kind: "veg", note: "tinda, tender (IFCT 2017)" },
-  "whole moong": { indb: "B011", kind: "pulse", note: "whole green gram (IFCT 2017); sprouts counted as the dry bean" },
-  "yellow cucumber": { indb: "D045", kind: "veg", note: "orange round cucumber, dosakaya/Madras cucumber (IFCT 2017)" },
+  "sangri": { fdc: 172425, kind: "pulse", note: "dried khejri pods and ker berries are in neither table; USDA moth bean stands in, dry weight" },
+  "snake gourd": { cofid: "13-255", fibreFdc: 168414, kind: "veg", note: "CoFID; fibre: USDA towel gourd" },
+  "tinda": { cofid: "13-256", fibreFdc: 168414, kind: "veg", note: "CoFID; fibre: USDA towel gourd" },
+  "whole moong": { cofid: "13-096", fibreFdc: 174256, kind: "pulse", note: "whole mung beans, dried (CoFID); sprouts counted as the dry bean; fibre: USDA mung beans" },
+  "yellow cucumber": { cofid: "13-523", kind: "veg", note: "dosakaya/Madras cucumber: cucumber (CoFID)" },
 };
 
 /** Every recipe name's food: the key's and the catalog's. */
 export const FOODS: Record<string, RecipeFood> = { ...KEY_FOODS, ...CATALOG_FOODS };
 
 let values: Map<string, IngredientValue> | null = null;
-/** Every recipe name's values per 100 g, from its USDA or INDB food (the bundled tables the app reads), by ingredientKey. */
+/** Every recipe name's values per 100 g, from its USDA or CoFID food (the bundled tables the app reads), by ingredientKey. */
 export function recipeFoodValues(): Map<string, IngredientValue> {
   if (values) return values;
-  const usda = new Map(usdaFoods().map((f) => [f.id, f])), indb = new Map(indbFoods().map((f) => [f.id, f]));
+  const usda = new Map(usdaFoods().map((f) => [f.id, f])), cofid = new Map(cofidFoods().map((f) => [f.id, f]));
   values = new Map(Object.entries(FOODS).map(([name, f]) => {
-    const u = f.indb ? indb.get(f.indb) : usda.get(f.fdc!);
-    if (!u) throw new Error(`recipe foods: no ${f.indb ? `INDB food ${f.indb}` : `USDA food ${f.fdc}`} for ${name}`);
-    return [ingredientKey(name), { name, per: u.per, source: f.indb ? `indb:${u.id}` : `usda:${u.id}`, food: u.desc, at: "" }];
+    if (f.cofid) {
+      const c = cofid.get(f.cofid), fb = f.fibreFdc ? usda.get(f.fibreFdc) : undefined;
+      if (!c) throw new Error(`recipe foods: no CoFID food ${f.cofid} for ${name}`);
+      if (f.fibreFdc && !fb) throw new Error(`recipe foods: no USDA food ${f.fibreFdc} for ${name}'s fibre`);
+      if (c.noFibre && !fb) throw new Error(`recipe foods: CoFID ${c.id} gives no fibre and ${name} names no fibreFdc`);
+      const per = c.noFibre && fb ? { ...c.per, fibre_g: fb.per.fibre_g } : c.per;
+      return [ingredientKey(name), { name, per, source: `cofid:${c.id}`, food: c.noFibre && fb ? `${c.desc} (fibre: ${fb.desc})` : c.desc, at: "" }];
+    }
+    const u = usda.get(f.fdc!);
+    if (!u) throw new Error(`recipe foods: no USDA food ${f.fdc} for ${name}`);
+    return [ingredientKey(name), { name, per: u.per, source: `usda:${u.id}`, food: u.desc, at: "" }];
   }));
   return values;
 }

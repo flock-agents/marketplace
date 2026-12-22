@@ -1,7 +1,7 @@
 // Dish numbers from ingredients (owner, 16 Dec): the bundled USDA set, the ingredient table, the pick / web / model order, the sum.
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
-import { candidatesFor, dishPer, indbFoods, indbSearch, ingredientValues, memoryStore, usdaFoods, usdaSearch, type IngredientValue } from "./ingredients";
+import { candidatesFor, cofidFoods, cofidSearch, dishPer, ingredientValues, memoryStore, usdaFoods, usdaSearch, type IngredientValue } from "./ingredients";
 import { readNumbers } from "./numbers";
 import { readUnknownNumbers } from "./loop";
 import type { WebSearch } from "../model";
@@ -41,7 +41,7 @@ describe("the bundled USDA set (scripts/build-usda.ts)", () => {
     // A spelling a letter apart finds the food (live run 5: "yoghurt" went to the web though USDA has "yogurt"); a word some
     // food has is read only as itself.
     expect(descs("yoghurt", 1)[0]).toMatch(/^Yogurt, /);
-    expect(indbSearch("yoghurt", 1)[0].desc).toMatch(/^Yogurt, /);
+    expect(cofidSearch("yoghurt", 1)[0].desc).toMatch(/^Yogurt, /);
     expect(descs("pasta").every((d) => /^Pasta/.test(d))).toBe(true);
     // A raw food over a cooked one, a plain food over a restaurant's.
     expect(descs("chickpea flour")[0]).toBe("Chickpea flour (besan)");
@@ -49,28 +49,33 @@ describe("the bundled USDA set (scripts/build-usda.ts)", () => {
   });
 });
 
-describe("the bundled INDB ingredients (scripts/build-indb.ts: IFCT 2017, then the CoFID foods INDB adds)", () => {
-  it("holds both, five values per 100 g each, with where each is from", () => {
-    const all = indbFoods();
-    expect(all.filter((f) => f.origin === "ifct2017").length).toBeGreaterThan(500);
-    expect(all.filter((f) => f.origin === "cofid").length).toBeGreaterThan(100);
-    expect(all.find((f) => f.id === "L003")).toMatchObject({ desc: "Paneer", per: per(258, 18.9, 12.4, 14.8, 0) });
-    expect(all.find((f) => f.id === "I001")!.desc).toBe("Jaggery, cane");
+describe("the bundled CoFID foods (scripts/build-cofid.ts: UK CoFID 2021, Open Government Licence)", () => {
+  it("holds every CoFID food, five values per 100 g each, and no IFCT or INDB row", () => {
+    const all = cofidFoods();
+    expect(all.length).toBeGreaterThan(2800);
+    expect(all.every((f) => /^\d+-\d+$/.test(f.id))).toBe(true);
+    expect(all.find((f) => f.id === "12-495")).toMatchObject({ desc: "Cheese, Paneer", per: per(328, 26, 0.9, 24.5, 0) });
+    expect(all.find((f) => f.id === "11-895")).toMatchObject({ desc: "Flour, chapati, brown", per: per(332, 10.3, 73, 1.9, 7.9) });
   });
-  it("finds the Indian foods USDA has no match for, also by the names recipes call them", () => {
-    const first = (n: string) => indbSearch(n)[0]?.desc;
-    expect(first("paneer")).toBe("Paneer");
-    expect(first("jaggery")).toBe("Jaggery, cane");
-    expect(first("flattened rice")).toBe("Rice flakes");
-    expect(first("fenugreek leaves")).toBe("Fenugreek leaves");
-    expect(first("toor dal")).toBe("Red gram, dal");
-    expect(first("okra")).toBe("Ladies finger");
+  it("finds the Indian foods USDA has no match for, also by this app's own other names for them", () => {
+    const first = (n: string) => cofidSearch(n)[0]?.desc;
+    expect(first("paneer")).toBe("Cheese, Paneer");
+    expect(first("toor dal")).toBe("Beans, pigeon peas, dahl, dried, raw");
+    expect(first("moong dal")).toBe("Beans, mung, dahl, dried, raw");
+    expect(first("masoor dal")).toBe("Lentils, red, split, dried, raw");
+    expect(first("besan")).toBe("Flour, gram");
+    expect(first("atta")).toBe("Flour, chapati, brown");
+    expect(first("sooji")).toBe("Semolina, raw");
+    expect(first("rajma")).toBe("Beans, red kidney, dried, raw");
+    expect(first("bhindi")).toBe("Okra, raw");
+    expect(first("fenugreek leaves")).toBe("Fenugreek leaves, raw");
+    expect(cofidSearch("urad dal").map((f) => f.desc)).toContain("Black gram, duhli urad dahl, split, dried, raw");
   });
   it("an ingredient's candidates come from both tables, each id and table naming its source", () => {
-    const c = candidatesFor("pigeon peas, split");
-    expect(c.some((x) => x.id.startsWith("usda:") && x.table === "USDA")).toBe(true);
-    expect(c.find((x) => x.food === "Red gram, dal")).toMatchObject({ id: "indb:B021", table: "India (IFCT 2017)" });
-    expect(candidatesFor("paneer").map((x) => x.id)).toContain("indb:L003");
+    const c = candidatesFor("toor dal");
+    expect(candidatesFor("pigeon peas").some((x) => x.id.startsWith("usda:") && x.table === "USDA")).toBe(true);
+    expect(c.find((x) => x.food === "Beans, pigeon peas, dahl, dried, raw")).toMatchObject({ id: "cofid:13-104", table: "UK CoFID" });
+    expect(candidatesFor("paneer").map((x) => x.id)).toContain("cofid:12-495");
   });
 });
 
@@ -84,7 +89,7 @@ describe("dishPer: one unit's numbers are each ingredient's grams / 100 × its v
   });
 });
 
-describe("ingredientValues: the table, then USDA and INDB, the web, the model", () => {
+describe("ingredientValues: the table, then USDA and CoFID, the web, the model", () => {
   it("a table hit costs no model call", async () => {
     const r = rig({});
     const store = memoryStore([known("semolina")]);
@@ -108,35 +113,35 @@ describe("ingredientValues: the table, then USDA and INDB, the web, the model", 
     await ingredientValues(r.ask, ["Pigeon peas", "Ghee"], { store });
     expect(r.calls).toHaveLength(1);
   });
-  it("a pick of an INDB food is saved as indb:<code> with its values (paneer: no USDA food is it)", async () => {
+  it("a pick of a CoFID food is saved as cofid:<code> with its values (paneer: no USDA food is it)", async () => {
     const r = rig({ ingredients: (user: string) => ({ ingredients: askedIngredients(user).map((x) => ({ name: x.name,
-      pick: x.candidates.find((c) => c.food === "Paneer")?.id ?? "none" })) }) });
+      pick: x.candidates.find((c) => c.food === "Cheese, Paneer")?.id ?? "none" })) }) });
     const store = memoryStore();
     const got = await ingredientValues(r.ask, ["Paneer"], { store });
-    expect(askedIngredients(r.calls[0].user)[0].candidates.find((c) => c.food === "Paneer")).toEqual({ id: "indb:L003", food: "Paneer", table: "India (IFCT 2017)", also: "cottage cheese; chhena" });
-    expect(got.get("paneer")).toMatchObject({ source: "indb:L003", food: "Paneer", per: per(258, 18.9, 12.4, 14.8, 0) });
-    expect(store.rows.get("paneer")!.source).toBe("indb:L003");
+    expect(askedIngredients(r.calls[0].user)[0].candidates.find((c) => c.food === "Cheese, Paneer")).toEqual({ id: "cofid:12-495", food: "Cheese, Paneer", table: "UK CoFID", also: "chhena" });
+    expect(got.get("paneer")).toMatchObject({ source: "cofid:12-495", food: "Cheese, Paneer", per: per(328, 26, 0.9, 24.5, 0) });
+    expect(store.rows.get("paneer")!.source).toBe("cofid:12-495");
   });
-  it("an India-table candidate shows the names it goes by: plain \"wheat flour\" is atta's name, not refined flour's (owner, 16 Dec)", () => {
-    const c = candidatesFor("wheat flour");
-    expect(c.find((x) => x.id === "indb:A019")!.also).toContain("wheat flour");
-    expect(c.find((x) => x.id === "indb:A018")!.also).not.toContain("wheat flour");
+  it("a CoFID candidate shows the names it goes by: \"atta\" is brown chapati flour, \"maida\" the plain white one (owner, 16 Dec)", () => {
+    expect(candidatesFor("atta").find((x) => x.id === "cofid:11-895")!.also).toContain("atta");
+    expect(candidatesFor("maida").find((x) => x.id === "cofid:11-886")!.also).toContain("maida");
+    expect(candidatesFor("atta").some((x) => x.id === "cofid:11-886")).toBe(false);
   });
   it("a food the table has no fibre value for is marked, and picked anyway takes its closest USDA food's fibre, never 0 (owner, 16 Dec)", async () => {
-    expect(indbFoods().find((f) => f.id === "A505")).toMatchObject({ desc: "Flour, rice", noFibre: true });
-    expect(indbFoods().find((f) => f.id === "L003")!.noFibre).toBeUndefined();
-    const r = rig({ ingredients: { ingredients: [{ name: "Rice flour", pick: "indb:A505" }] } });
+    expect(cofidFoods().find((f) => f.id === "11-021")).toMatchObject({ desc: "Flour, rice", noFibre: true });
+    expect(cofidFoods().find((f) => f.id === "12-495")!.noFibre).toBeUndefined();
+    const r = rig({ ingredients: { ingredients: [{ name: "Rice flour", pick: "cofid:11-021" }] } });
     const got = await ingredientValues(r.ask, ["Rice flour"], { store: memoryStore() });
     const asked = askedIngredients(r.calls[0].user)[0].candidates;
-    expect(asked.find((c) => c.id === "indb:A505")).toMatchObject({ note: "no fibre value" });
-    expect(asked.find((c) => c.id === "indb:A015")).not.toHaveProperty("note");
+    expect(asked.find((c) => c.id === "cofid:11-021")).toMatchObject({ note: "no fibre value" });
+    expect(asked.find((c) => c.id === "cofid:11-876")).not.toHaveProperty("note");
     const usda = candidatesFor("Rice flour").find((c) => c.table === "USDA")!;
-    expect(got.get("rice flour")).toMatchObject({ source: "indb:A505", food: `Flour, rice (fibre: ${usda.food})`, per: { ...indbFoods().find((f) => f.id === "A505")!.per, fibre_g: usda.per.fibre_g } });
+    expect(got.get("rice flour")).toMatchObject({ source: "cofid:11-021", food: `Flour, rice (fibre: ${usda.food})`, per: { ...cofidFoods().find((f) => f.id === "11-021")!.per, fibre_g: usda.per.fibre_g } });
   });
   it("a pick of a candidate's id without its table is that candidate", async () => {
-    const r = rig({ ingredients: { ingredients: [{ name: "Paneer", pick: "L003" }] } });
+    const r = rig({ ingredients: { ingredients: [{ name: "Paneer", pick: "12-495" }] } });
     const got = await ingredientValues(r.ask, ["Paneer"], { store: memoryStore() });
-    expect(got.get("paneer")!.source).toBe("indb:L003");
+    expect(got.get("paneer")!.source).toBe("cofid:12-495");
   });
   it("a pick that is not one of its candidates is none", async () => {
     const r = rig({ ingredients: { ingredients: [{ name: "Ghee", pick: "999999999", ...per(880, 0, 0, 99, 0) }] } });

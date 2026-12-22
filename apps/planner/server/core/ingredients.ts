@@ -1,17 +1,18 @@
 // What an ingredient holds per 100 g (owner, 16 Dec): the numbers read (numbers.ts) names each dish's main ingredients in raw
 // grams, and code turns them into the dish's numbers. An ingredient's values come, in order, from the app's ingredient table (a
-// known one costs nothing), the two bundled food tables, USDA FoodData Central and the Indian Nutrient Databank's ingredients
-// (IFCT 2017 first: indb-foods.tsv; code finds the closest few of each by their words, one small model call picks the same food
-// from either or none), a web search the model reads the values from, and last the model's own estimate. Each is saved once with
+// known one costs nothing), the two bundled food tables, USDA FoodData Central (usda-foods.tsv) and the UK's CoFID 2021
+// (cofid-foods.tsv, which holds the Indian foods a UK kitchen buys: paneer, the dals, chapati flour; code finds the closest few of
+// each by their words, one small model call picks the same food from either or none), a web search the model reads the values
+// from, and last the model's own estimate. Each is saved once with
 // where it came from. Code finds, sums and stores; the model judges which food is the same and reads the values.
 import usdaText from "./usda-foods.tsv" with { type: "text" };
-import indbText from "./indb-foods.tsv" with { type: "text" };
+import cofidText from "./cofid-foods.tsv" with { type: "text" };
 import type { Ask } from "./ask";
 import { norm, type CatalogNumbers } from "./catalog";
 import { NUTRIENTS, type Numbers } from "./nutrition";
 import type { WebSearch } from "../model";
 
-/** One ingredient's values per 100 g, and where they came from: `usda:<fdcId>`, `indb:<food code>`, `web:<url>` or `model`.
+/** One ingredient's values per 100 g, and where they came from: `usda:<fdcId>`, `cofid:<food code>`, `web:<url>` or `model`.
  *  `food`: the table's description or the page's title it was read from, when there is one. `at`: when it was saved. */
 export type IngredientValue = { name: string; per: Numbers; source: string; food?: string | null; at: string };
 /** The app's ingredient table (dishBook.ts ingredientStore), by normalised name. */
@@ -27,10 +28,10 @@ export type IngredientGrams = { name: string; grams: number; source?: string };
 export const ingredientKey = (name: string): string => norm(name);
 
 export type UsdaFood = { id: number; desc: string; per: Numbers; words: string[]; head: string[] };
-/** An INDB ingredient (indb-foods.tsv): its food code (IFCT 2017's, or INDB's own for a CoFID row), where its values are from
- *  (`ifct2017` or `cofid`), and the other names it goes by (`also`, and in `words`, so "toor dal" finds "Red gram, dal").
- *  `noFibre`: the table gives no fibre value (a CoFID row; its fibre_g is 0 here, unknown, never taken as 0: ingredientValues). */
-export type IndbFood = { id: string; desc: string; per: Numbers; words: string[]; head: string[]; origin: string; also: string[]; noFibre?: true };
+/** A CoFID food (cofid-foods.tsv): its CoFID food code, and the other names it goes by in an Indian kitchen (`also`, the app's
+ *  own, and in `words`, so "toor dal" finds "Beans, pigeon peas, dahl, dried, raw"). `noFibre`: CoFID gives no fibre value (its
+ *  fibre_g is 0 here, unknown, never taken as 0: ingredientValues). */
+export type CofidFood = { id: string; desc: string; per: Numbers; words: string[]; head: string[]; also: string[]; noFibre?: true };
 type SearchFood = { id: number | string; desc: string; words: string[]; head: string[] };
 
 const STOP = new Set(["and", "or", "with", "without", "of", "in", "the", "a", "to", "for", "from", "ns", "nfs"]);
@@ -54,21 +55,21 @@ export function usdaFoods(): UsdaFood[] {
   return foods;
 }
 
-let indb: IndbFood[] | null = null;
-/** The bundled INDB ingredients (indb-foods.tsv, built by scripts/build-indb.ts), read once. */
-export function indbFoods(): IndbFood[] {
-  if (indb) return indb;
-  indb = [];
-  for (const line of indbText.split("\n")) {
+let cofid: CofidFood[] | null = null;
+/** The bundled CoFID foods (cofid-foods.tsv, built by scripts/build-cofid.ts), read once. */
+export function cofidFoods(): CofidFood[] {
+  if (cofid) return cofid;
+  cofid = [];
+  for (const line of cofidText.split("\n")) {
     if (!line || line.startsWith("#")) continue;
-    const [id, desc, k, p, c, f, fb, origin, also] = line.split("\t");
+    const [id, desc, k, p, c, f, fb, also] = line.split("\t");
     const n = [k, p, c, f, fb || "0"].map(Number);
     if (n.some((x) => !Number.isFinite(x))) continue;
     const names = (also ?? "").split(";").map((a) => a.trim()).filter(Boolean);
-    indb.push({ id, desc, origin, also: names, per: Object.fromEntries(NUTRIENTS.map((key, i) => [key, n[i]])) as Numbers, words: wordsOf(`${desc} ${names.join(" ")}`),
+    cofid.push({ id, desc, also: names, per: Object.fromEntries(NUTRIENTS.map((key, i) => [key, n[i]])) as Numbers, words: wordsOf(`${desc} ${names.join(" ")}`),
       head: wordsOf(desc.split(",")[0]), ...(fb ? {} : { noFibre: true as const }) });
   }
-  return indb;
+  return cofid;
 }
 
 const RAW = new Set(["raw"]);
@@ -83,8 +84,8 @@ const FOUNDATION_FROM = 300_000;
 export function usdaSearch(name: string, n = 10, all: readonly UsdaFood[] = usdaFoods()): UsdaFood[] {
   return foodSearch(name, n, all);
 }
-/** The closest few INDB ingredients to a name, best first, the same way (their other names count as their words). */
-export const indbSearch = (name: string, n = 6, all: readonly IndbFood[] = indbFoods()): IndbFood[] => foodSearch(name, n, all);
+/** The closest few CoFID foods to a name, best first, the same way (their other names count as their words). */
+export const cofidSearch = (name: string, n = 6, all: readonly CofidFood[] = cofidFoods()): CofidFood[] => foodSearch(name, n, all);
 
 // Every word of a table's foods, once a table (the spelling step below).
 const VOCAB = new WeakMap<readonly SearchFood[], Set<string>>();
@@ -155,12 +156,12 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 const VALUE_PROPS = Object.fromEntries(NUTRIENTS.map((k) => [k, { type: "number" }]));
 
 export const PICK_SYSTEM = `You match recipe ingredients to foods in two food tables, for a meal planner: USDA FoodData Central, and
-India's (IFCT 2017 and the foods the Indian Nutrient Databank adds). Each candidate shows its table.
+the UK's CoFID (which holds the Indian foods a UK kitchen buys). Each candidate shows its table.
 Each ingredient's grams are weighed raw: dry grains, flours and pulses, raw vegetables, fruit, meat and fish, dairy and fats as bought.
 For each ingredient, pick the candidate from either table that is the same food in that state, by its id: the closest in kind and
 state (a split, husked dal is not the whole seed; a dried pulse is the dried seed, never the fresh vegetable of the same name;
 goat or mutton is domestic goat or lamb meat, never game meat or offal; soya chunks are defatted soy flour, not whole soybeans;
-black chickpeas (kala chana) are whole Bengal gram, not black gram; maize flour is the whole grain milled, not corn starch). An India-table candidate's "also" are the names it goes by in Indian kitchens. A
+black chickpeas (kala chana) are whole Bengal gram, not black gram; maize flour is the whole grain milled, not corn starch). A CoFID candidate's "also" are the names it goes by in Indian kitchens. A
 plain name is the food as a home kitchen of the cuisine buys it: in an Indian kitchen plain "wheat flour" or "atta" is whole wheat
 flour (atta); only "maida", "refined flour" or "all-purpose flour" is the refined one. A candidate marked "no fibre value" has no
 fibre value: pick another candidate that is the same food in that state when there is one; when you pick it, also give fibre_g,
@@ -180,7 +181,7 @@ export const WEB_SCHEMA = { type: "object", properties: { foods: { type: "array"
 const SEARCH_BATCH = 5;
 
 /** Each ingredient's values per 100 g, by normalised name: the table's first; the rest in one pick call over their closest foods
- *  of both bundled tables (USDA, INDB), then a web search for the ones no USDA food is (one read call a search), then the pick call's own estimate. One the pick
+ *  of both bundled tables (USDA, CoFID), then a web search for the ones no USDA food is (one read call a search), then the pick call's own estimate. One the pick
  *  answer leaves out goes on like a none; a none with no estimate gets one more call for it. All found are saved once. An
  *  ingredient none of these gives (a failed call) is left out, so its dish has no numbers yet. */
 export async function ingredientValues(ask: Ask, names: readonly string[], src: IngredientSource): Promise<Map<string, IngredientValue>> {
@@ -255,13 +256,12 @@ export async function ingredientValues(ask: Ask, names: readonly string[], src: 
   return out;
 }
 
-/** An ingredient's candidates: its closest USDA foods, then its closest INDB ones, each id carrying its table (`usda:<fdcId>`,
- *  `indb:<code>`, the source it is saved with); an INDB one with the names it goes by and whether it has no fibre value. */
+/** An ingredient's candidates: its closest USDA foods, then its closest CoFID ones, each id carrying its table (`usda:<fdcId>`,
+ *  `cofid:<code>`, the source it is saved with); a CoFID one with the names it goes by and whether it has no fibre value. */
 type Candidate = { id: string; food: string; table: string; per: Numbers; also?: string[]; noFibre?: true };
-const TABLE: Record<string, string> = { ifct2017: "India (IFCT 2017)", cofid: "India (INDB, from UK CoFID)" };
 export const candidatesFor = (name: string): Candidate[] => [
   ...usdaSearch(name).map((f) => ({ id: `usda:${f.id}`, food: f.desc, table: "USDA", per: f.per })),
-  ...indbSearch(name).map((f) => ({ id: `indb:${f.id}`, food: f.desc, table: TABLE[f.origin] ?? "India", per: f.per, ...(f.also.length ? { also: f.also } : {}), ...(f.noFibre ? { noFibre: f.noFibre } : {}) })),
+  ...cofidSearch(name).map((f) => ({ id: `cofid:${f.id}`, food: f.desc, table: "UK CoFID", per: f.per, ...(f.also.length ? { also: f.also } : {}), ...(f.noFibre ? { noFibre: f.noFibre } : {}) })),
 ];
 
 const r1 = (x: number) => Math.round(x * 10) / 10;

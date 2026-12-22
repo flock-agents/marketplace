@@ -37,7 +37,7 @@ import type { RecipeFood } from "../../server/core/recipe-foods";
 export type { Kind } from "../../server/core/recipe-foods";
 export { FOODS } from "../../server/core/recipe-foods";
 export { medianGrams, ROLES } from "../../server/core/recipes";
-/** A key name's food: a USDA one (`fdc`) or an INDB one (`indb`, its food code in core/indb-foods.tsv). */
+/** A key name's food: a USDA one (`fdc`) or a CoFID one (`cofid`, its food code in core/cofid-foods.tsv). */
 export type KeyFood = RecipeFood;
 export type KeyRecipe = Recipe;
 export type DishKey = { dish: string; measure: Measure; median: Record<string, number>; recipes: KeyRecipe[] };

@@ -136,7 +136,7 @@ describe("an added dish", () => {
     expect(r.body.added).toMatchObject({ dish: "Sprouts salad", date: DAY, meal: "Dinner", count: 1, unit: "katori", by: "Ekta" });
     expect(r.body.added.estimated).toBeUndefined();
     const after = await plate(k);
-    expect(after.numbers.protein_g).toBeCloseTo(before.numbers.protein_g + 7.5, 5);
+    expect(after.numbers.protein_g).toBeCloseTo(before.numbers.protein_g + 7.6, 5);
     expect(after.dishes.at(-1)).toEqual({ dish: "Sprouts salad", count: 1, unit: "katori", numbers: r.body.added.per, added: { id: r.body.added.id, by: "Ekta", estimated: false } });
     // Viru's plate and Ekta's other days are untouched.
     expect((await plate(k, "viru")).dishes.map((x: any) => x.dish)).toEqual(["Phulka"]);
