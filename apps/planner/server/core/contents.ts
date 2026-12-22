@@ -26,6 +26,9 @@ export const dishHas = (dish: string, food: readonly string[]): boolean => {
 /** The food groups code owns, each with the words that put a dish in it (an ingredient word or the group's own). Small on
  *  purpose: no synonyms engine. A "no X" whose X is a group word or a member word matches. */
 const FISH = ["fish", "pomfret", "rohu", "hilsa", "bombil", "salmon", "tuna", "mackerel", "sardine", "surmai", "bangda", "seer", "katla", "tilapia", "anchovy"];
+/** Shellfish. A hard "no fish" keeps these off too (protein tune T4: prawn dishes passed "no meat, fish or eggs"), erring toward
+ *  keeping food off the plate as "no nuts" does with peanuts; "seafood" is the same group with its own word. */
+const SHELLFISH = ["prawn", "shrimp", "crab", "lobster", "squid", "clam", "mussel", "oyster"];
 export const FOOD_GROUPS: Readonly<Record<string, readonly string[]>> = {
   egg: ["egg", "omelette", "anda"],
   meat: ["meat", "chicken", "mutton", "lamb", "goat", "pork", "beef", "bacon", "ham", "sausage", "keema", "salami"],
@@ -33,8 +36,8 @@ export const FOOD_GROUPS: Readonly<Record<string, readonly string[]>> = {
   mutton: ["mutton", "lamb", "goat"],
   pork: ["pork", "bacon", "ham"],
   beef: ["beef"],
-  fish: FISH,
-  seafood: [...FISH, "seafood", "prawn", "shrimp", "crab", "lobster", "squid", "clam", "mussel", "oyster"],
+  fish: [...FISH, ...SHELLFISH],
+  seafood: [...FISH, "seafood", ...SHELLFISH],
   // A hard "no nuts" errs toward keeping food off the plate: peanuts count as nuts; "no peanuts" stays peanut only.
   nuts: ["nut", "cashew", "kaju", "almond", "badam", "walnut", "pistachio", "pista", "hazelnut", "pecan", "macadamia", "dry fruit", "peanut", "groundnut"],
   peanut: ["peanut", "groundnut"],
@@ -50,6 +53,18 @@ const NOT_IN: Readonly<Record<string, readonly string[]>> = {
   gluten: ["rice noodle", "rice vermicelli", "rice semiya", "gluten free"],
 };
 export const GROUP_NAMES = Object.keys(FOOD_GROUPS);
+
+/** Food words code knows: the food groups and their members, and common ingredients and foods families keep off (singular, as
+ *  `words` gives them). What a family's words name outside it never reaches a web search (suggest.ts). */
+export const KNOWN_FOODS: ReadonlySet<string> = new Set([...Object.keys(FOOD_GROUPS), ...Object.values(FOOD_GROUPS).flat(),
+  "sugar", "jaggery", "honey", "salt", "potato", "aloo", "brinjal", "baingan", "eggplant", "tomato", "rice", "soy", "soya", "tofu", "sesame", "coconut",
+  "corn", "maize", "chilli", "chili", "spice", "spicy", "oil", "fried", "sweet", "dessert", "banana", "mango", "jackfruit", "pumpkin", "cauliflower",
+  "cabbage", "pea", "rajma", "chana", "chickpea", "dal", "lentil", "bean", "carrot", "beetroot", "radish", "okra", "bhindi", "spinach", "palak", "maida",
+  "fruit", "caffeine", "coffee", "tea", "chocolate", "alcohol", "wine", "beer", "mustard", "fenugreek", "methi", "yeast", "vinegar", "sprout", "root",
+  "vegetable", "besan", "gram flour", "oat", "millet", "ragi", "jowar", "bajra", "quinoa", "flax", "chia", "seed", "raisin",
+  "date", "capsicum", "ginger", "lemon", "tamarind", "cumin", "drumstick", "moong", "toor", "urad", "masoor", "egg white", "jaggery",
+  "cashew nut", "nut", "red meat", "white rice", "refined flour", "processed food", "junk food", "fried food", "deep fried"].map((w) => words(w).join(" ")));
+
 
 /** The food groups these contents put a dish in. */
 export function groupsOf(entries: readonly string[]): string[] {
@@ -93,4 +108,18 @@ export async function readContents(ask: Ask, dishes: readonly string[]): Promise
     out.set(dish, [...new Set([...list(x.ingredients), ...list(x.groups).filter((g) => g in FOOD_GROUPS)])]);
   }
   return { ok: true, json: [...out].map(([dish, contains]) => ({ dish, contains })) };
+}
+
+export type DishSaid = { dish: string } | { none: true } | { several: string[] };
+/** The family's dish a correction names: the read writes a planned or kept dish by its exact name, or their words with the names
+ *  they fit (read prompt "Dish names"). Names match exactly (case and plural aside): one, it; several fits, the which-dish
+ *  question; none, nothing is kept (the caller says so). */
+export function dishSaid(said: string, fits: readonly string[], names: readonly string[]): DishSaid {
+  const key = (d: string) => words(d).join(" ");
+  const byKey = new Map<string, string>();
+  for (const x of names) if (x.trim() && !byKey.has(key(x))) byKey.set(key(x), x.trim());
+  const exact = byKey.get(key(said));
+  if (exact) return { dish: exact };
+  const found = [...new Set(fits.map((f) => byKey.get(key(f))).filter((x): x is string => !!x))];
+  return found.length === 1 ? { dish: found[0] } : found.length > 1 ? { several: found } : { none: true };
 }

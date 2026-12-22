@@ -21,6 +21,7 @@ import { setupOfTruth } from "./lib/truth-setup";
 import { CONTAINS_LABELS, scoreContains } from "./lib/contains-labels";
 import { misses, table } from "./lib/report";
 import type { Household } from "./lib/truth";
+import { answerText } from "./lib/answer";
 
 const HELD2 = flag("heldout2");
 const HELD = flag("heldout") || HELD2;
@@ -96,9 +97,9 @@ async function runOne(h: Household, rep: number) {
     const t0 = Date.now();
     const { res, setup } = await runSetup(k, h, tr.lines);
     const ms = Date.now() - t0;
-    const score = res?.ok === false ? { rates: {} as Rates, info: {} as Rates, notes: [`apply_setup failed: ${res.reason ?? ""} ${res.say ?? ""}`] } : scoreSetup(h, setup, { transcript: tr.lines });
+    const score = res?.ok === false ? { rates: {} as Rates, info: {} as Rates, notes: [`apply_setup failed: ${res.reason ?? ""} ${answerText(res)}`] } : scoreSetup(h, setup, { transcript: tr.lines });
     return { household: h.id, title: h.title, rep, ok: res?.ok !== false, setup_ms: ms, calls, rates: score.rates, info: score.info, notes: score.notes,
-      said: res?.said ?? res?.say, setup, transcript: tr.lines };
+      said: res?.said ?? answerText(res), setup, transcript: tr.lines };
   } finally { rmSync(dataDir, { recursive: true, force: true }); }
 }
 

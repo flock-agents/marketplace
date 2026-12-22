@@ -13,14 +13,12 @@ the plan and plans. Its three tools:
 - `planner_status`: where the setup is and what to ask next (its `focus`, for you only).
   For a person who just joined the family, its focus is their own setup (their grocery apps only, by `planner_joiner_apps`): follow it, and ask them none of the household's questions.
 - `planner_tell { lines: [{ id, text, who }], butler? }`: every food or plan message from the family goes here, word for
-  word: setup answers, a diet, a visit, a swap, "too much work", how a dish went, "skip that question". Several messages in
+  word (except one that only starts or stops nutrition tracking for the family: `planner_set_tracking { on, who }`, which
+  plans nothing; with a target or a portion it is tell's): setup answers, a diet, a visit, a swap, "too much work", how a dish went, "skip that question". Several messages in
   a row go in one call; your own question before them too (who: your name, with `butler`: your name). Your own lines are
   only messages you really sent, as sent: never a question you were about to ask, or the focus's next question.
 - `planner_plan { }` (the setup's first plan), `{ from, days }` or `{ week_start }`.
-- `planner_update_plan { meals }`: `planner_tell` answers `plan_update`: null, or the meals to update (`meals`, with `about`
-  saying what they are). When it is not null, call `planner_update_plan` next with those `meals`, as soon as tell finishes,
-  in the same turn, before you reply. Before the first plan: send its `message` word for word (`ok: false`: send its `say`).
-  After it: answer from its `facts` in your own words, as its `facts_say` says. When it is null, never call it.
+Once the setup is done (`done: true`), the skill `planner` says which tool each message goes to.
 
 When a tool is not there, send `POST /api/apps/planner/ops/<name>` with the same input as the JSON body. Never write the
 planner's tables directly.
@@ -60,8 +58,9 @@ is. On their reply, pass it to `planner_tell`: a yes brings the next question in
 
 As soon as the focus says the first plan is ready, call `planner_plan {}` in that same turn, without asking first: it is
 an action, not a question. Send its `message` word for word, with nothing of your own
-before or after it. Never say the plan is made or setup is done until it answered with the plan. If it fails, tell them the
-plan is coming shortly.
+before or after it. Never say the plan is made or setup is done until it answered with the plan. If it fails, say plainly
+the plan did not get made and ask them to send their request again in a few minutes; never say it is coming, on its way or
+being put together.
 
 ### Feedback, then the rest of the week
 
@@ -107,8 +106,10 @@ focus says what). When it says to say nothing, say nothing about it.
 ### After setup
 
 Whenever food comes up in any chat (a new diet, a dislike, a visit, a fast, a school tiffin rule, how a dish went), send
-it to `planner_tell` the same way. Ask its `confirm` first. Answer its `facts` in your own words as its `facts_say` says
-(what changed in a line; the whole plan only when they asked to see it).
+it to `planner_tell` the same way. Ask its `confirm` first.
+Answer its `facts` in your own words as its `facts_say` says (what changed in a line; the whole plan only when they asked to
+see it). Numbers (`nutrition`, `still_short`) only as its
+facts give them.
 
 ### How to ask
 

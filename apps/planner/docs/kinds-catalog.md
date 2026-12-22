@@ -1231,6 +1231,14 @@ aka chaas, chhachh, mor, majjige, taak, lassi; north, south, west, east; drink; 
 - Neer mor (majjige) [dairy; south]: buttermilk; *without:* curry leaves
 - Sol kadhi [coconut, onion/garlic, root veg; maharashtra/goa]: coconut milk, kokum; *without:* garlic
 
+### Milk and tea
+north, south, west, east; drink (every day its plate has it); recognised only: never in the plan's ideas; breakfast, snack; all: dairy
+
+**Recognised only:**
+- Milk (doodh, glass of milk, hot milk): milk
+- Masala chai (chai, tea, adrak chai, cutting chai) [sugar, root veg]: milk, tea; *without:* sugar, ginger
+- Filter coffee (coffee, kaapi) [sugar; south]: milk, coffee; *without:* sugar
+
 ## Snacks and tiffin box
 
 ### Fruit

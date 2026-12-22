@@ -49,6 +49,15 @@ kitchen note only on a plate that differs from the meal's shared dishes (a stand
 
 One cycle for setup, feedback, rule changes and weekly plans; there is no other write path for meaning.
 
+**Since 5.7 (the slim cycle, owner 20 Dec)**: read (the needs, and whether to re-plan, with the change in the family's words)
+-> plan (sees the whole unlocked plan ahead with the change, returns only the meals it changes) -> code's numbers and findings
+on each plate -> the scorer decides -> up to 2 revise rounds on the failing meals -> for a target still short, one call for
+what is in the way, each change with the total it reaches. No reply call: code answers. Before the first plan the answer is
+the plan's own `message`, sent word for word; after it, `facts` (`changed`, `meals`, `rules`, `notes`, `failed`, `sources`,
+`week_link`, with tracking on `nutrition` day totals and `still_short` with `in_the_way`) and `facts_say`, which the Butler
+answers in its own words (`kept` + `kept_say` for what a message kept; the grocery question alone in `message`). Steps 4 and
+5 below are the 5.6 cycle, kept for history.
+
 1. **Read** (`core/read.ts`, 1 call): the family's new lines (the Butler's own lines marked as the assistant's) + the recent
    chat + the household model + today + a 21-day calendar with weekday names + the planned meals ahead + the open setup
    questions. Returns changes to the tree (nodes and their needs) / routine (slots, where, cooks) / weights, the setup question
@@ -187,30 +196,23 @@ At most 4 revise rounds: 11 calls for a plan that keeps improving, 12 for feedba
 
 ### Prompts
 
-Purposes and tiers (`core/tiers.ts`): read, plan, revise, score, reply, all balanced for now, and reasons (the decision scorer's
-text call) on fast; an unknown purpose is balanced and logged. The read's guidance (people as groups, relation words as names, renames, a visitor's diet stays theirs, a rule's
+Purposes and tiers (`core/tiers.ts`): read, plan, revise, score, reply, all balanced for now; an unknown purpose is balanced and logged. The read's guidance (people as groups, relation words as names, renames, a visitor's diet stays theirs, a rule's
 scope, fasts, boxes on school days, categories stay pattern words) and the batched scoring prompts were lifted from 4.6.
 
-### Scoring on the decision model (selectable)
+### The plan scorer (5.7.0-beta.8) and the slim loop (5.7.0-beta.10)
 
-`core/decide.ts` scores the same four criteria on Flock's decision model (`platform.model.decide`, System One: levels and
-probabilities, no text). Every question is narrowed to what it judges:
+`core/decide.ts` replaced the decision-model scorer: one text call on the score tier answers every item (each meal in scope, the
+change asked, variety, each target, the target judged day by day) with pass or fail, the reason and what to change, keyed by
+code's ids. See ARCHITECTURE.md, "The plan scorer" and "The plan loop". The household's `bars` and the separate reasons call are
+no longer used. Steps 3 and 4 above describe the older loop; today's (`core/loop.ts`):
 
-- meal questions (state: a short judging guide only): a `score` question for each present person's plate at each meal to score
-  (0 "breaks a need of theirs" to 4 "fits them well"), carrying only that plate, what the family generally eats at that meal and
-  the plate needs that hold for that person there (their own and their groups', scoped by meal and dates in `presence.ts`); a
-  `noul` question per plate need at each meal it holds at, with the plates of the people it holds for; a `score` question per
-  cooking session against the cook's time;
-- range questions (state: the window, the last 7 days of history and the planned days as weekday, date, meal and dishes, and the
-  findings as automatic observations, not rules): one `score` question for variety and a `noul` per range need.
-
-Each need carries a `scope` the read sets: `plate` (judged on one person's plate at a meal) or `range` (how often, repeats,
-variety). Plate questions never judge range needs. A plate need is met when every meal it holds at keeps it. Each group goes in
-the fewest calls of 20 (the decision model's cap), all in parallel. What passes is the household's own `bars` (types.ts: plate,
-effort and variety levels 2 of 0 to 4, a need at a yes-probability of 0.5 by default); the read moves a bar a step stricter or
-looser when the family's words show it, keeping their words in `bars.why`. Only when something is below its bar, one small text
-call (purpose reasons, fast) writes a short why and the meals to change for those items; the output is the LLM scorer's shape,
-so loop and reply are unchanged.
+- Scope per run: a fresh plan's every meal it plans; a change run's named meals and the meals it changed. Only scope meals are
+  meal items or go to revise; the rest of the plan is the scorer's context. A target or variety miss on meals a change run did
+  not change is only reported (still_short, what's in the way).
+- No plan-again (5.7.0-beta.14): an ask that fails with no meal in scope leaves the run not done; the facts say NOT_FITTED.
+- Revise learning: a meal a round left exactly as it was keeps its verdict; the next revise is told the failing items of the round
+  just dropped, with the scorer's reasons, as plain lines.
+- At most `MAX_REVISE_ROUNDS` (2) revise rounds; a round is kept when it fails fewer items, or as many with a strictly higher quality total.
 
 The read writes each need as what the family means, with common sense (`read.ts NEED_RULES`): for whom, only the meals and
 situations it is about, a dish preference only when that dish is in the meal (its words say so and `when` lists the dish words;
@@ -221,8 +223,7 @@ leaves the lines unread. Every decision state carries the family's usual food (t
 is asked whether it is the kind of food this family eats, and variety is judged against what they expect to repeat. The reply sees
 the family's earlier lines and saved needs and asks at most one question, only for a real open choice they have not settled.
 
-The scorer is `SCORER` in `core/tiers.ts`, or `PLANNER_SCORER=decide|llm` on the host. A run uses the one it is set to: with no
-decision model the scorer fails plainly (`unavailable`), never switching to the LLM scorer.
+The scorer is `SCORER` in `core/tiers.ts` ("decide", the plan scorer), or `PLANNER_SCORER=decide|llm` on the host.
 
 ## Module map
 
@@ -276,7 +277,11 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
   in its own words, short, the Week page link when the whole plan or the rest of the week is the subject. An OK to the first
   plan answers the note "The rest of the week is planned: <day> to <day>." and the `week_link`, no day list. With a plan
   update owed, `next` says to call update_plan in the same turn and answer from its facts.
-- `update_plan { meals? }`: re-plans the meals tell's `plan_update` named. Before the first plan `{ ok, message, changed }`;
+- `update_plan { change?, meals?, needs?, likes?, kept? }`: tell's `plan_update`, passed exactly as it is, every field (review 2
+  I6: the planner holds nothing between tell and update_plan). `change` is the family's words, `meals` the meals they named (each
+  with `want` / `remove`), `needs` the ids of the needs the message saved or changed (one still not met is said so), `likes` the
+  likes the re-plan was forced for (a like is placed only when its dish is on a changed meal; otherwise it is `next_plan`), `kept`
+  what tell kept. Before the first plan `{ ok, message, changed }`;
   after it `{ ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, kept?, kept_say? }`, or
   `{ ok: false, facts: { failed }, facts_say }`; no reply-writer call.
 - `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week. After the first plan

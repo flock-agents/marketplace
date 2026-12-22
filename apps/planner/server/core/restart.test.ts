@@ -78,7 +78,7 @@ describe("start the setup again", () => {
     expect(after.routine.cooks).toEqual(before.routine.cooks);
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-09", "2026-12-10").map((m) => [m.date, m.meal, m.dishes]))).toBe(planBefore);
     expect(model.purposes()).not.toContain("plan");
-    expect(model.purposes()).not.toContain("revise");
+    expect(model.purposes().filter((p) => p === "plan").length).toBeLessThanOrEqual(1);
     expect(JSON.stringify(r)).not.toMatch(/Removed|Updated the plan/);
     expect(load().setup.review).toBeTruthy();
   });

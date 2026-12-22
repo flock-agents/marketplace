@@ -16,6 +16,7 @@ import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
 import { appLabel, getHouse, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf, weekView, type WeekDeps } from "./meals";
 import { itemFor, planUse, recomputeItem, stateOf } from "./items";
+import { addedUse } from "./core/added";
 import { dueOn } from "./estimate";
 import { cartOf, cartsView, dropExpired, emitAll, lineApp, lineFor, linesOf, orderCart, setLine, touchCart, type Change, type LineRow } from "./cart";
 import { normItem, packsFor, productFor } from "./products";
@@ -117,9 +118,11 @@ function fillTomorrow(tx: Db, today: string, tomorrow: string, by: string, opts:
   // What the meals ahead need: a follows-plan item the plan uses up before a meal, and a prep item bought ready (dosa batter).
   const until = addDays(today, PREP_CART_DAYS);
   const needs: { it: typeof items.$inferSelect; date: string; slot: string }[] = [];
+  // The family's added dishes, read once for every item (review M5).
+  const familyAdded = addedUse(tx, tomorrow);
   for (const it of tx.select().from(items).where(eq(items.follows_plan, 1)).all()) {
     // The first meal ahead that what was bought does not last to.
-    const use = planUse(tx, it, tomorrow).filter((u) => u.date <= until && !(it.run_out && it.run_out > u.date)).sort((a, b) => a.date.localeCompare(b.date))[0];
+    const use = planUse(tx, it, tomorrow, familyAdded).filter((u) => u.date <= until && !(it.run_out && it.run_out > u.date)).sort((a, b) => a.date.localeCompare(b.date))[0];
     if (use) needs.push({ it, date: use.date, slot: use.slot });
   }
   const habits = prepHabits(tx);
@@ -254,12 +257,22 @@ export function buildReminder(db: Db, d: WeekDeps, which: Which, now: Date, opts
 
 /** get_reminder { which, date? } → POST /api/reminders/:which: the reminder, for real. `date` is the one the routine's wake
  *  carried; only a reminder of today's run or yesterday's (a wake held past midnight) is built, any other date is refused. */
+/** The longest the reminder waits for a plan update in flight (a whole-plan re-plan ran 190 s in live run 12). */
+const IDLE_WAIT_MS = 5 * 60_000;
+
 export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
   deps: { week: WeekDeps; now?: () => Date; schedule?: (key: string, run: (() => void) | null, ms: number) => void; ordersFirst?: boolean;
     /** The planner's shop reads (shopReads.ts): refresh starts a read of every saved shop not read in `staleMs`. */ reads?: { refresh(staleMs: number): number };
+    /** Resolves once no plan update is in flight (cycle.idle): the reminder reads the plan after it (live run 12: the 7 pm
+     *  reminder ran mid re-plan and sent the meals from before the change). Waited for at most IDLE_WAIT_MS. */
+    idle?: () => Promise<unknown>;
     /** A week's page link (messages.ts weekLink), for the morning's grocery question. */ link?: Link;
     /** Flock's household and the planner's paired agent (`agent:<id>`), for the spouse's own question. */ household?: () => Promise<unknown>; attached?: () => string | null }) {
   const write = writeRoutes(hono);
+  /** Each reminder (which and its day) being built (review R9-3): a routine whose call timed out while the reminder waited may
+   *  call again; while the first is built it gets that build's answer, never a second fill, schedule or emit. Once it is done, a
+   *  call builds afresh (a reminder asked again later says what is new). */
+  const builds = new Map<string, Promise<ReturnType<typeof buildReminder>>>();
   write("/api/reminders/:which", async (b, by, c) => {
     const asked = c.req.param("which") ?? "", which = OLD_WHICH[asked] ?? asked;
     if (!(WHICH as readonly string[]).includes(which)) refuse(`which must be one of: ${WHICH.join(", ")}`);
@@ -272,11 +285,24 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
     }
     // Order history first: the planner reads each saved shop not read lately itself (shopReads.ts), and the morning message
     // puts nothing on by its cycle while a read runs (fillTomorrow). The agent never reads orders for it.
-    if (deps.ordersFirst && which === "morning") deps.reads?.refresh(ORDERS_FRESH_MS);
-    const own = which === "morning" && date ? spouseQuestion(db, deps.week.households.load(), await deps.household?.(), deps.attached?.() ?? null) : null;
-    const body = buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date, link: deps.link, own });
-    if (date) keepGiven(deps.week.households, body.facts.open_questions, runDay(date));
-    return { body };
+    // By the day it runs, the date given or not (a retry may leave it out).
+    const key = `${which}|${date ? runDay(date) : todayStr(now)}`;
+    const had = builds.get(key);
+    if (had) return { body: await had };
+    const body = (async () => {
+      if (deps.ordersFirst && which === "morning") deps.reads?.refresh(ORDERS_FRESH_MS);
+      if (deps.idle) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([deps.idle().catch(() => undefined), new Promise((r) => { timer = setTimeout(r, IDLE_WAIT_MS); })]);
+        clearTimeout(timer);
+      }
+      const own = which === "morning" && date ? spouseQuestion(db, deps.week.households.load(), await deps.household?.(), deps.attached?.() ?? null) : null;
+      const built = buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date, link: deps.link, own });
+      if (date) keepGiven(deps.week.households, built.facts.open_questions, runDay(date));
+      return built;
+    })();
+    builds.set(key, body);
+    try { return { body: await body }; } finally { builds.delete(key); }
   });
 }
 

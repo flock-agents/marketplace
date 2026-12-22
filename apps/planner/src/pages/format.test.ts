@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { APP_NAMES, SUBSCRIPTION_UNNAMED, TAG_TEXT } from "../../server/db/constants";
 import { agentName, cartNote, cartTitle, debouncePicks, dishNote, eventRows, forText, itemCallout, itemSubtitle, orderLabel, orderRow, outsideText, pantryTabs,
   mealLines, patternFields, patternSource, pickerItems, recipeSourceLabel, statusTone, subscriptionTag, syncPicker, TAG_TONES, textList, weekTitle,
-  linkWeek, plannedText, weekToOpen } from "./format";
+  linkWeek, plannedText, platesDate, platesLink, slotLabel, weekToOpen } from "./format";
 
 describe("mealLines", () => {
   const everyone = ["Shiva", "Agastya", "Meera"];
@@ -316,6 +316,20 @@ describe("the Week page's week", () => {
     expect(linkWeek("#/week?week=2026-02-30")).toBeNull();
   });
 
+  it("titles today + 6 days by their range, across a Monday too", () => {
+    expect(weekTitle("2026-12-22")).toBe("22 – 28 Dec");
+    expect(weekTitle("2026-12-29")).toBe("29 Dec – 4 Jan");
+  });
+
+  it("links a day's Plates page and reads the day back", () => {
+    expect(platesLink("2026-12-22")).toBe("#/plates?date=2026-12-22");
+    expect(platesDate(platesLink("2026-12-22"))).toBe("2026-12-22");
+    expect(platesDate("#/plates?x=1&date=2026-12-23")).toBe("2026-12-23");
+    expect(platesDate("#/plates")).toBeNull();
+    expect(platesDate("#/plates?date=2026-02-30")).toBeNull();
+    expect(platesDate("#/week?date=2026-12-22")).toBeNull();
+  });
+
   it("opens this week, unless nothing is planned in it from today on and the planned week has meals", () => {
     const wk = (dates: Record<string, number>) => ({ days: Object.entries(dates).map(([date, n]) => ({ date, meals: Array(n).fill({}) })) });
     const base = { thisWeek: "2026-11-16", today: "2026-11-22", planned: "2026-11-23" };
@@ -328,5 +342,18 @@ describe("the Week page's week", () => {
     expect(weekToOpen({ ...base, current: null, other: null })).toBeNull();
     expect(weekToOpen({ ...base, current: wk({}), other: null })).toBeNull();
     expect(weekToOpen({ ...base, planned: "2026-11-16", current: null, other: null })).toBe("2026-11-16");
+  });
+});
+
+// Live run 8 bug 12: a snack slot for Ekta alone showed as "Snack", whose it is nowhere on the week list.
+describe("slotLabel", () => {
+  const slots = [{ name: "Breakfast" }, { name: "Evening snack", for: ["Ekta"] }, { name: "Snack box for Anay", for: ["Anay"] }, { name: "Tea", for: ["Ekta", "Viru"] }];
+  it("names the person of a one-person slot, once", () => {
+    expect(slotLabel("Evening snack", slots)).toBe("Evening snack · Ekta");
+    expect(slotLabel("evening snack", slots)).toBe("evening snack · Ekta");
+    expect(slotLabel("Snack box for Anay", slots)).toBe("Snack box for Anay");
+    expect(slotLabel("Tea", slots)).toBe("Tea");
+    expect(slotLabel("Breakfast", slots)).toBe("Breakfast");
+    expect(slotLabel("Dinner", slots)).toBe("Dinner");
   });
 });

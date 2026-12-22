@@ -136,7 +136,7 @@ export type SetupStatus = { stage: Stage; known: string[]; gaps: Gap[]; step: St
   tellsHow?: true };
 
 /** The household facts Flock holds (in the status input; since 5.6.1-beta.6 no setup question waits on them: who cooks and the children are not asked). */
-export type HouseholdFacts = { people: { name: string; child: boolean }[]; cookName: string | null; hasCook: boolean };
+export type HouseholdFacts = { people: { name: string; child: boolean; age?: number }[]; cookName: string | null; hasCook: boolean };
 /** `apps.connections`: who connected which app (grocery.ts connectionsOf); when not given, every connected app is the owner's. */
 /** `spouseReached`: the planner's own messages reach the spouse (grocery.ts spouseReached): their ask is the planner's routine
  *  message, never a focus. `read`: a status read, which never asks anything it does not keep as asked. */
@@ -174,7 +174,8 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 export function householdFacts(h: unknown): HouseholdFacts {
   const fact = (k: string) => (isObject(h) ? h[`household.${k}`] ?? h[k] : undefined);
   const people = arr(fact("people")).filter(isObject).filter((p) => str(p.name)).map((p) => ({
-    name: str(p.name), child: str(p.group).toLowerCase() === "child" || (typeof p.age === "number" && p.age < 18) }));
+    name: str(p.name), child: str(p.group).toLowerCase() === "child" || (typeof p.age === "number" && p.age < 18),
+    ...(typeof p.age === "number" && p.age >= 0 ? { age: p.age } : {}) }));
   const cooks = arr(fact("help")).filter(isObject).filter((x) => str(x.role).toLowerCase() === "cook");
   return { people, hasCook: cooks.length > 0, cookName: cooks.map((c) => str(c.name)).find(Boolean) ?? null };
 }

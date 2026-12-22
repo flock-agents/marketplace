@@ -16,8 +16,7 @@ import { routines } from "../routines";
 import { routineEnv } from "../routines/ctx";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { UPDATE_PLAN_NEXT } from "./routes";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { fakeModel, said } from "./fakeModel.fixture";
 
 const NOW = new Date("2026-12-01T10:00:00");
 const PLAN = { from: "2026-12-02", to: "2026-12-04" };
@@ -87,7 +86,7 @@ describe("the grocery question with the reply to the first plan's OK", () => {
     const at = new Date("2026-12-03T05:00:00");
     const asked = (req: any) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m: any) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
     const ok = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: true, question: null };
-    const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
+    const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
       setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner"] } }, "test");
@@ -146,7 +145,7 @@ describe("the grocery question with the reply to a change to the first plan", ()
     const at = new Date("2026-12-03T05:00:00");
     const planOf = (dish: string) => (req: any) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m: any) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: [dish], plates: [{ who: "household", dishes: [dish] }] })) });
     const change = { touches: [{ date: "2026-12-03", meal: "Dinner", want: "khichdi", keep: "this_time" }], answered: [], skipped: [], saved: ["Dinner today: khichdi"], partly: [], plan_ok: false, question: null };
-    const k = await boot({ model: fakeModel({ read: [change], plan: [planOf("Poha"), planOf("Khichdi")], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
+    const k = await boot({ model: fakeModel({ read: [change], plan: [planOf("Poha"), planOf("Khichdi")], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
       setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner"] } }, "test");
@@ -411,7 +410,7 @@ describe("setup is done the moment the first plan went (owner, 17 and 18 Dec)", 
     const at2 = new Date("2026-12-03T05:00:00");
     const asked = (req: any) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m: any) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
     const ok = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: true, question: null };
-    const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at2 });
+    const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => at2 });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
       setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner"] } }, "test");
@@ -440,40 +439,6 @@ describe("setup is done the moment the first plan went (owner, 17 and 18 Dec)", 
     expect(old.step.do).toBe("done");
     expect(old.next).toBe(SETUP_DONE_TOLD);
     expect(old.groceryDue).toBeUndefined();
-  });
-});
-
-describe("tell owes a plan update while the grocery question is due", () => {
-  // Family-b (a plan out for Saturday 12 Dec), as just past its first plan: OK'd, its week behind it, the grocery question due.
-  const NOW_B = new Date("2026-12-08T12:00:00+05:30");
-  const fixture = () => JSON.parse(readFileSync(join(import.meta.dir, "../../evals/families/family-b.json"), "utf8"));
-  const touch = { touches: [{ date: "2026-12-12", meal: "Dinner", want: "rajma", keep: "this_time" }], answered: [], skipped: [], partly: [], saved: ["rajma on Saturday dinner."], plan_ok: false, question: null };
-  async function home(grocery: Stored["setup"]["grocery"] = {}) {
-    const k = await boot({ model: fakeModel({ read: [touch] }), now: () => NOW_B });
-    const f = fixture();
-    k.planner.week.households.save({ household: { tree: f.tree, routine: f.routine, weights: f.weights, bars: f.bars },
-      setup: { ...f.setup, doneAt: null, firstPlan: { from: "2026-12-01", to: "2026-12-03", sent: "2026-12-08", sentAt: new Date("2026-12-08T11:00:00+05:30").toISOString() }, ...OKD, grocery } }, "fixture");
-    k.planner.week.plans.save(f.plans, "fixture");
-    return k;
-  }
-
-  it("next is update_plan alone; the grocery question waits in the focus, not asked", async () => {
-    const k = await home();
-    const r = await k.op("tell", { lines: [{ id: `${NOW_B.getTime() + 1000}-x`, text: "change Saturday dinner to rajma", who: "Lata" }] });
-    expect(r.plan_update?.meals).toEqual([{ date: "2026-12-12", meal: "Dinner" }]);
-    expect(r.message).toBeUndefined();
-    expect(r.next).toBe(UPDATE_PLAN_NEXT);
-    expect(r.focus).toContain(GROCERY_DUE);
-    expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeFalsy();
-  });
-
-  it("the grocery question already asked: update_plan alone, and it is not in the focus", async () => {
-    const k = await home({ askedAt: "2026-12-08T05:00:00.000Z" });
-    const r = await k.op("tell", { lines: [{ id: `${NOW_B.getTime() + 1000}-x`, text: "change Saturday dinner to rajma", who: "Lata" }] });
-    expect(r.plan_update?.meals).toEqual([{ date: "2026-12-12", meal: "Dinner" }]);
-    expect(r.message).toBeUndefined();
-    expect(r.next).toBe(UPDATE_PLAN_NEXT);
-    expect(r.focus).not.toContain(GROCERY_DUE);
   });
 });
 

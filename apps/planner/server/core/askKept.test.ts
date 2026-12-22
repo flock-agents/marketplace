@@ -2,7 +2,7 @@
 // once they edit the meal themselves. Asks add up: a later one never wipes an earlier one.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { fakeModel } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-02T10:00:00");
@@ -14,7 +14,7 @@ const DATES = ["2026-12-04", "2026-12-05", "2026-12-06"];
 describe("an ask kept on the meal", () => {
   it("is saved on the meal it touched, only that one, and the family's own edit clears it", async () => {
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-05", meal: "Dinner", want: "something with paneer" }], answered: [], saved: [], plan_ok: false }],
-      plan: [{ meals: [dinner("2026-12-05", "Paneer bhurji")] }], score: [allPass([dinner("2026-12-04"), dinner("2026-12-05", "Paneer bhurji"), dinner("2026-12-06")])],
+      plan: [{ meals: [dinner("2026-12-05", "Paneer bhurji")] }],
       reply: [{ message: "Done.", question: "" }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();

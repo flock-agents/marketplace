@@ -165,8 +165,9 @@ describe("an installed home moves over (data upgrade 5.6.1.1)", () => {
     const k = await home({ now });
     k.kit.sqlite.run(`UPDATE house SET data_version = '5.6.1', evening_time = ${evening ? `'${evening}'` : "NULL"}, afternoon_time = ${evening ? "'15:00'" : "NULL"}, time_asked_at = '2026-11-20:evening'`);
     const logged = runUpgrades(k.kit.db, () => {}, now, () => {});
-    expect(logged).toHaveLength(1);
+    // Merged into 5.7: the 5.7 steps follow it (5.7.12 waits behind the model steps), the move itself once.
     expect(logged[0]).toContain("the two daily messages");
+    expect(logged.filter((l) => l.includes("the two daily messages"))).toHaveLength(1);
     return k;
   };
   const times = (k: Awaited<ReturnType<typeof home>>) => { const h = k.house(); return [h.morning_time, h.prep_time, h.prep_time_wanted, h.moved_note]; };

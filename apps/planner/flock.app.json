@@ -4,13 +4,14 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.6.3-beta.6",
+  "version": "5.8.0-beta.17",
   "minFlockVersion": "0.35.1",
   "type": "fullstack",
   "access": "private",
   "customizable": false,
   "spa": true,
   "apiPrefix": "/api",
+  "search": true,
   "buildCommand": "bun run app:build",
   "buildDir": "dist",
   "deployDir": ".flock-out",
@@ -364,7 +365,7 @@
     {
       "id": "planner",
       "name": "Meal Planner",
-      "description": "How to work with the Meal Planner: every food or plan message goes to tell; status during setup; plan for some days or a week; the carts, orders, pantry and recipes."
+      "description": "How to work with the Meal Planner: every food or plan message goes to tell (only starting or stopping nutrition tracking for the family goes to set_tracking); status during setup; plan for some days or a week; the carts, orders, pantry and recipes."
     },
     {
       "id": "grocery-shop",
@@ -426,14 +427,13 @@
       },
       {
         "name": "tell",
-        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together and saves what they mean; lines already read change nothing. It no longer re-plans for a saved change: it answers plan_update: null when no plan update is needed, else { meals: [{ date, meal }], about: what they are in plain words } (call update_plan next with those meals). A question about the plan or days asked for are still answered from the plan. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, plan_update, facts?, facts_say?, message?, done, focus, act_now?, not_read_yet?, say?, cannot?, cannot_say?, kept?, kept_say? }: once the first plan is made it answers facts (what changed, the meals a question is about, the rest of the week, the Week page link), never plan text: answer them in your own words as facts_say says; kept is what it just kept, acknowledged in your own words as kept_say says, never text to send. A message (the first plan's answers, before then) is sent exactly as written, as its own message; then do what its focus says.",
-        "use": "Any message from the family about food, the family's meals or the plan.",
+        "description": "One of three calls { lines?: [{ id?, text, who?, from? }], butler?: your name, who?: a person's name or \"family\", meals?: the meals it is about, what?: the thing itself in their words, kind?: wish | always | never | target, target?: { nutrient, amount, bound }, remove?: a saved preference's id }. During the setup (the skill planner-setup), lines: the family's messages, word for word (several in a row in one call; your own last message before them too, whole and exactly as they saw it, any choices in it included, who: your name; your own note or concern: from: \"butler\"; a line in a person's name is only what that person actually wrote); the app's own agent reads them together, and the answer follows the setup's focus (applied, saved, confirm, facts?, facts_say?, message?, done, focus, act_now?, not_read_yet?, cannot?, cannot_say?, kept?, kept_say?). A message (the first plan's answers, before then) is sent exactly as written, as its own message; then do what its focus says. After the setup, who, meals, what and kind: only what lasts (their words say always, every day, daily, never, from now on, or a standing habit of where or when someone eats), saved exactly as sent, changing no meal; answers { ok, saved, breaks?, breaks_say? }: breaks are planned meals that go against a rule just saved, information only (change them with update_plan only if the family wants). A wish or target for how someone eats (more or less of something, a daily number; not a liking alone) changes the meals already planned for them: once it is saved, call update_plan with their words over their planned meals ahead (for a daily target, every planned day ahead). Never tell the family their meals changed unless update_plan changed them. remove drops a saved preference by the id get_plan lists; answers { ok, removed }.",
+        "use": "During the setup: every message about food or the plan, as the setup skill says, except one that only starts or stops nutrition tracking for the family (set_tracking). After it: only something that lasts, or a remove.",
         "input": {
           "type": "object",
           "properties": {
             "lines": {
               "type": "array",
-              "minItems": 1,
               "items": {
                 "type": "object",
                 "properties": {
@@ -452,6 +452,11 @@
                   "relation": {
                     "type": "string",
                     "description": "Added by Flock: the writer's relation to the family's owner (\"spouse\"). Never send it yourself."
+                  },
+                  "from": {
+                    "type": "string",
+                    "enum": ["butler"],
+                    "description": "\"butler\": your own note or concern, never anyone's words (\"the numbers look off to me\"). Read for context only, never saved as anyone's need, portion, target or correction. A line in a person's name (who) is only what that person actually wrote."
                   }
                 },
                 "required": [
@@ -465,6 +470,22 @@
               "type": "string",
               "description": "Your name as it labels your lines"
             },
+            "who": { "type": "string", "description": "Whose it is: a person's name, or \"family\" for everyone." },
+            "meals": { "type": "array", "items": { "type": "string" }, "description": "The meals it is about; none: every meal." },
+            "what": { "type": "string", "description": "The thing itself, in their words." },
+            "kind": { "type": "string", "enum": ["wish", "always", "never", "target"], "description": "never: something they never have; always: something they always have, or a firm rule; wish: a liking, a habit, a dish they did not like, a routine; target: a daily number." },
+            "target": {
+              "type": "object",
+              "properties": {
+                "nutrient": { "type": "string", "enum": ["kcal", "protein", "carbs", "fat", "fibre"] },
+                "amount": { "type": "number", "description": "The number they said, per day." },
+                "bound": { "type": "string", "enum": ["at_least", "at_most"] }
+              },
+              "required": ["nutrient", "amount", "bound"],
+              "additionalProperties": false,
+              "description": "With kind target only."
+            },
+            "remove": { "type": "string", "description": "The id of a saved preference to drop, as get_plan lists it." },
             "chat": {
               "type": "array",
               "items": {
@@ -487,7 +508,7 @@
       },
       {
         "name": "plan",
-        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan some days; week_start a whole week. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, message, instructions } for the setup's first plan and any plan before it (send message word for word) or { ok: false, say } (send say). Once the first plan is made it answers { ok, from, to, facts: { meals, week_link }, facts_say, confirm } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says, and ask its confirm.",
+        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday, replan?: true }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan the days not planned yet (all planned: already_planned, with those days as facts); week_start plans the days of that week not planned yet (\"plan next week\"); week_start with replan: true, only when the family asks to redo or re-plan days already planned (\"redo the week\"), plans the whole week again, keeping the meals that are locked (past, edited on the page, too close to cook). A wish or target for how someone eats is never a replan: update_plan changes their planned meals ahead. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, message, instructions } for the setup's first plan and any plan before it (send message word for word) or { ok: false, facts: { failed }, facts_say }. Once the first plan is made it answers { ok, from, to, facts: { meals, week_link, nutrition? }, facts_say, confirm } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says, and ask its confirm.",
         "use": "The status says to plan, or the family asks for some days or a week planned.",
         "input": {
           "type": "object",
@@ -505,6 +526,10 @@
             "week_start": {
               "type": "string",
               "description": "A week's Monday, YYYY-MM-DD"
+            },
+            "replan": {
+              "type": "boolean",
+              "description": "With week_start, only when the family asks to redo or re-plan days already planned (\"redo the week\"): plans the week again, keeping its locked meals. Never for \"plan next week\", nor for a wish or target for how someone eats (update_plan)."
             }
           },
           "additionalProperties": false
@@ -513,28 +538,74 @@
       },
       {
         "name": "update_plan",
-        "description": "Re-plans the meals the family's last messages changed (tell's plan_update). { meals?: tell's plan_update.meals, [{ date: YYYY-MM-DD, meal }] }: only those meals; none given, everything still owed. Once the first plan is made it answers { ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, kept?, kept_say? } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says (a small change can be one line); kept: what the family's message kept and whether the plan already fits it or was changed, acknowledged in the same reply as kept_say says. Before it (a quick plan during the setup questions) it answers { ok, message, changed } (send message word for word) or { ok: false, say }.",
-        "use": "tell answered a plan_update; call it next with its meals, as soon as tell finishes.",
+        "description": "Changes the meals a request names, for something that does not last: a swap, a dish for a meal, someone away or a guest for a day; and, right after tell saves a wish or target for how someone eats, their planned meals ahead. { change: the family's request in their words (who it is for, what they want), meals: [{ date: YYYY-MM-DD, meal }], every dated meal it names }. The planner changes only those meals; a meal named with no dish is planned again with a dish it picks. Answers { ok, facts: { changed?, notes?, nutrition?, still_short?, left_out? }, facts_say, confirm? } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says. left_out is what the planner could not fit and why, with code's day totals.",
+        "use": "The family asks to change the plan now, not from now on; or tell just saved a wish or target for how someone eats (their planned meals ahead, every planned day ahead for a daily target). Ask first when it is unclear who it is for, which meal, or whether it lasts; a meal with no day said is the next one ahead.",
         "input": {
           "type": "object",
           "properties": {
+            "change": { "type": "string", "description": "The family's request, in their words." },
             "meals": {
               "type": "array",
-              "description": "tell's plan_update.meals: the meals to re-plan.",
+              "minItems": 1,
+              "description": "Every dated meal the request names, one entry per date and meal: the planner changes only these.",
               "items": {
                 "type": "object",
                 "properties": {
                   "date": { "type": "string", "description": "YYYY-MM-DD" },
-                  "meal": { "type": "string", "description": "The meal, as tell named it (\"Lunch\")." }
+                  "meal": { "type": "string", "description": "The meal (\"Lunch\")." }
                 },
                 "required": ["date", "meal"],
                 "additionalProperties": false
               }
             }
           },
+          "required": ["change", "meals"],
           "additionalProperties": false
         },
         "timeoutMs": 900000
+      },
+      {
+        "name": "get_plan",
+        "description": "Read only: the plan and what is saved. { from?: YYYY-MM-DD (today by default), days?: 1 to 14 (7 by default) }. Answers { ok, facts: { meals, nutrition?, week_link }, preferences: [{ id, who, kind: rule | wish | target, what, meals? }] }: meals are the planned meals; nutrition each tracked person's day totals; preferences every saved rule, wish and target, with the id a remove names.",
+        "use": "A question about the plan, a day, the numbers or what is saved; and before a remove, to find its id.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "from": { "type": "string", "description": "The first date, YYYY-MM-DD" },
+            "days": { "type": "integer", "minimum": 1, "maximum": 14, "description": "How many days" }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "search_meal_options",
+        "description": "Finds new dishes for a need, checked against the family's saved rules and with their numbers; saves nothing and changes no meal. { who: a person's name or \"family\", need: what the dishes are for in plain words (\"more protein to reach 80 g a day\", \"more variety at breakfast\"), meals?: the meals (none: any), keep?: on a yes, the dishes the family chose, as the last answer's options name them }. Answers { ok, options: [{ dish, meal, one, portions? }], say, keep_say? }: at most 6 dishes, at most 2 per meal, one: a unit's numbers, portions: each tracked person's portion and its numbers; say: one plain line you can use. With keep, it saves those as the family's own dishes and answers { ok, kept, kept_say }.",
+        "use": "When the planner's answer says a person's target can't be reached with the family's meals, call search_meal_options once for that target, offer its dishes to the family in one message (their names and what each adds), and on a yes save them and update that person's planned meals ahead to use them. Once per target: don't search again for the same shortfall unless the family asks. The family can also ask for new dishes any time (\"find something new for breakfast\"): same tool.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "who": { "type": "string", "description": "The person's name, or \"family\"." },
+            "need": { "type": "string", "description": "What the dishes are for, in plain words." },
+            "meals": { "type": "array", "items": { "type": "string" }, "description": "The meals (\"Breakfast\"); none: any meal." },
+            "keep": { "type": "array", "items": { "type": "string" }, "description": "On a yes: the dishes the family chose, as the last answer's options name them." }
+          },
+          "additionalProperties": false
+        },
+        "timeoutMs": 900000
+      },
+      {
+        "name": "set_tracking",
+        "description": "Starts or stops nutrition tracking for the family, and nothing else: it reads no message and plans nothing. Tracking is one switch for the whole house: on, everyone's numbers are kept; targets apply only to the people who stated them. { on: true or false, who?: the name of the person you are talking to }. Once the first plan is made it answers { ok, facts: { notes, meals, nutrition, week_link }, facts_say } (on: whose portions were assumed, and a day with each person's day totals): answer in your own words as facts_say says. Before it, { ok, saved, message } (on: everyone's portions; send message word for word).",
+        "use": "The family asked only to start or stop tracking their nutrition, in any words (their food, protein, carbs, calories; for anyone: it is always the whole family). It comes here, not to tell. A tracking ask with a target or a portion (\"track my protein, at least N g\") goes to tell.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "on": { "type": "boolean", "description": "true starts tracking for the family, false stops it." },
+            "who": { "type": "string", "description": "The name of the person you are talking to (the sender), so their own portions are said to them as \"you\"." }
+          },
+          "required": ["on"],
+          "additionalProperties": false
+        }
       },
       {
         "name": "set_shopping_apps",
@@ -1651,7 +1722,7 @@
         "status",
         "tell",
         "plan",
-        "update_plan",
+        "set_tracking",
         "import_order_history",
         "set_shopping_apps",
         "set_reminder_time"
@@ -1663,6 +1734,6 @@
         ]
       }
     },
-    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); when it answers plan_update meals, call update_plan with them next, in the same turn; plan plans some days or a week; status says where setup is (follow the planner-setup skill). Once the first plan is made, tell, update_plan and plan answer facts, never plan text: you answer in your own words as their facts_say says (short is fine; send the Week page link when the whole plan or the rest of the week is the subject). A daily message and an order are facts too: whether, what and how to tell the family is yours; prices are estimates. An open question counts as asked only once you call question_asked. The first plan's own message is sent word for word. Nothing is ordered until the family clearly says so or taps Order (\"Order my <App> cart\" is that yes); when it is not clear what a yes is for, ask before ordering anything. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
+    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. During the setup, every food or plan message goes to tell as lines, as the planner-setup skill says (status says where setup is). After it: what lasts goes to tell as fields (who, meals, what, kind), a change now goes to update_plan (their words and the dated meals it names), a question about the plan to get_plan, starting or stopping tracking to set_tracking; plan plans days or a week. Once the first plan is made, tell, update_plan and plan answer facts, never plan text: answer in your own words as their facts_say says (short is fine; numbers only as the facts give them; the Week page link when the whole plan or the rest of the week is the subject). Daily messages and orders are facts: whether and how to tell is yours (prices are estimates). An open question is asked only once you call question_asked. The first plan's message goes word for word. Order only on a clear yes or an Order tap (\"Order my <App> cart\"); an unclear yes: ask first. A shared reel plus \"save this\" is a save_recipe call (for a dish, also set_dish_video). The skill planner says the rest."
   }
 }

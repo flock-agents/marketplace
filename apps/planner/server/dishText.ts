@@ -38,3 +38,7 @@ export function lastTimeText(r: LastTime | null | undefined): string | null {
 
 /** Lower case, letters and digits only, one space between words ("Leo's" is "leos"): how the family's words are compared. */
 export const plainWords = (s: string): string => s.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** A dish book row's origin when the planner made the row for a dish it put on a plan (a contents, numbers or prep read): not the
+ *  family's dish until they keep it (dishBook.ts libraryNames). */
+export const PLANNER_MADE = "planner_made";

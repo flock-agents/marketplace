@@ -15,6 +15,7 @@
 import type { ModelCall } from "../../server/model";
 import { checkMealShape, mealKinds, type MealTemplate } from "../../server/kinds";
 import type { PlanOut, SavedDish, SavedRule, SavedSlot, SetupOut } from "./result";
+import { answerText } from "./answer";
 import { WEEK, dateOf, type Household, type WeekEvent } from "./truth";
 
 type Kit = Awaited<ReturnType<typeof import("../../server/testkit").boot>>;
@@ -67,7 +68,7 @@ export function readSetup(k: Kit, res: any = {}): SetupOut {
     unplaced: [...json<any[]>(res?.unplaced ?? res?.read?.unplaced, []), ...json<any[]>(res?.noted, []).map((n) => (typeof n === "string" ? { text: n } : n))],
     lunch_unclear: json(res?.lunch_unclear ?? res?.read?.lunch_unclear ?? state.lunch_unclear, []),
     ...(res?.attendance ? { attendance: res.attendance } : {}),
-    said: res?.said ?? res?.say,
+    said: res?.said ?? (res && ("saved" in res || "view" in res) ? answerText(res) : res?.say),
     settings: { new_dishes_per_week: settingOf(k, "new_dishes_per_week") ?? 2 },
     ...("cuisines" in house ? { cuisines: json<string[] | null>(house.cuisines, null) } : {}),
   };
@@ -167,7 +168,7 @@ export async function runPlan(k: Kit, h: Household, weekStart: string, events: W
   for (const e of events) if (e.kind === "guests") {
     try {
       const r = await k.op("set_slot_day", { date: dateOf(weekStart, e.day), slot: e.slot, guests: [{ count: e.count, ...(e.rules ? { rules: e.rules } : {}) }], ...(e.occasion ? { occasion: e.occasion } : {}) });
-      if (r?.ok === false) refused.push(`set_slot_day ${e.day} ${e.slot}: ${r.reason ?? r.say ?? "refused"}`);
+      if (r?.ok === false) refused.push(`set_slot_day ${e.day} ${e.slot}: ${r.reason ?? (answerText(r) || "refused")}`);
     } catch (err) { refused.push(`set_slot_day ${e.day} ${e.slot}: ${String(err).slice(0, 120)}`); }
   }
   return { res, plan: readPlan(k, weekStart, res), refused };
@@ -187,7 +188,7 @@ export function readPlan(k: Kit, weekStart: string, res: any = {}): PlanOut {
       dishes: dishes.filter((x) => x.slot_day_id === d.id).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
         .map((x) => ({ name: x.dish, new: bool(x.new), note: x.note ?? null, not_for: json<string[]>(x.not_for, []), for_people: json<string[]>(x.for_people, []) })),
     })),
-    library, unmet: json(res?.unmet, []), message: res?.message ?? res?.say, asked: json(res?.asked, []), ...(res?.relaxed ? { relaxed: res.relaxed } : {}),
+    library, unmet: json(res?.unmet, []), message: answerText(res), asked: json(res?.asked, []), ...(res?.relaxed ? { relaxed: res.relaxed } : {}),
   };
 }
 

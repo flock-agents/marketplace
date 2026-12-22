@@ -1,8 +1,10 @@
 // How a meal reads to the family: its dishes, and what is made especially for someone. Plates are internal: never listed, never
 // "X's plate", never "(not for X and Y)"; a packed copy the same as the meal is not repeated.
 import { describe, expect, it } from "bun:test";
-import { linkLast, MAX_CHAT_DAYS, mealText, messageText, ownerName, planDaysText, REST_ON_WEEK_PAGE } from "./render";
-import type { PlannedMeal, TreeNode } from "./types";
+import { addedShown, daysText, linkLast, MAX_CHAT_DAYS, mealFacts, mealText, messageText, nutritionLines, ownerName, planDaysText, REST_ON_WEEK_PAGE } from "./render";
+import type { DishNumbers } from "./nutrition";
+import { factsSay } from "./routes";
+import type { Household, PlannedMeal, TreeNode } from "./types";
 
 const node = (id: string, name: string): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] });
 const TREE = [node("yogesh", "Yogesh"), node("kritika", "Kritika"), node("evani", "Evani"), node("appa", "Appa")];
@@ -187,5 +189,85 @@ describe("linkLast", () => {
     expect(linkLast("PLAN\n\n[Week page](/w)\n\nSaved: no egg for Asha.")).toBe("PLAN\n\nSaved: no egg for Asha.\n\n[Week page](/w)");
     expect(linkLast("PLAN\n\n[Week page](/w)")).toBe("PLAN\n\n[Week page](/w)");
     expect(linkLast("Saved: no egg.")).toBe("Saved: no egg.");
+  });
+});
+
+describe("nutrition lines in the plan message", () => {
+  const per = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibre_g: number) => ({ kcal, protein_g, carbs_g, fat_g, fibre_g });
+  const book: Record<string, DishNumbers> = {
+    phulka: { unit: "piece", per: per(70, 2.5, 15, 0.4, 2), from: "model" },
+    dal: { unit: "katori", per: per(150, 9, 22, 3, 4), from: "model" },
+  };
+  const numbersOf = (d: string) => book[d.toLowerCase()] ?? null;
+  // Tracking is the family's switch (owner, 16 Dec): `nutrition` goes on the household node. Yogesh has no portions: nothing known, no line.
+  const house = ({ nutrition, ...appa }: Partial<TreeNode> = {}): Household => ({ tree: [{ ...node("household", "Household"), kind: "household", ...(nutrition ? { nutrition } : {}) }, node("yogesh", "Yogesh"), { ...node("appa", "Appa"), ...appa }],
+    routine: { meals: [], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: { plate: 2, need: 0.5, effort: 2, variety: 2, why: [] } });
+  const dinner = (dishes: string[]): PlannedMeal => ({ date: "2026-12-03", meal: "Dinner", status: "cook", dishes, plates: [{ who: "household", dishes }] });
+  const tracked = { nutrition: { on: true }, portions: [{ dish: "Phulka", count: 2, by: "family" as const }, { dish: "Dal", count: 1, by: "model" as const }] };
+  const lines = (h: Household, plan: PlannedMeal[]) => nutritionLines(h, h.tree, numbersOf, () => plan);
+
+  it("daysText adds a line per person with anything known, after the day's meals, fat left to the page, targets beside their nutrient", () => {
+    const plan = [dinner(["Phulka", "Dal"])];
+    const h = house({ ...tracked, targets: [{ id: "t1", nutrient: "protein_g", min: 60, level: "firm", said: { by: "x", quote: "q" } as never }, { id: "t2", nutrient: "carbs_g", max: 150, level: "guidance", said: { by: "x", quote: "q" } as never },
+      { id: "t3", nutrient: "kcal", min: 1800, max: 2000, level: "guidance", said: { by: "x", quote: "q" } as never }] });
+    const text = daysText(plan, h.tree, undefined, lines(h, plan));
+    expect(text).toBe(`*Thursday*\n• Dinner: Phulka, Dal\nAppa's day: 290 kcal (aim 1800–2000 kcal) · 14 g protein (aim ≥60 g protein) · 52 g carbs (aim ≤150 g carbs) · 8 g fibre`);
+    expect(text).not.toMatch(/fat|✓|✗|over|under|missed/i);
+  });
+
+  it("a partial day says so and sums what is known; a day with nothing known shows no line", () => {
+    const h = house(tracked);
+    const some = [dinner(["Phulka", "Mystery stew"])];
+    expect(daysText(some, h.tree, undefined, lines(h, some))).toContain("Appa's day (partial): 140 kcal · 5 g protein · 30 g carbs · 4 g fibre");
+    const none = [dinner(["Mystery stew"])];
+    expect(daysText(none, h.tree, undefined, lines(h, none))).toBe("*Thursday*\n• Dinner: Mystery stew");
+  });
+
+  // Live run 10: the view left out the dishes the family added to a meal while the day's line counted them. Each is listed with its
+  // meal, for whom, marked added, exactly where the numbers count it (a tracked person at a cooked meal they have a plate at).
+  it("a dish the family added to a meal is on that meal's line, for whom, marked added, as the day's numbers count it", () => {
+    const curd = (date: string, meal: string) => ({ id: `a-${date}-${meal}`, dish: "Curd", date, meal, count: 1, unit: "katori" as const, per: per(90, 5, 7, 4, 0), by: "Appa", at: "2026-12-02T10:00:00Z" });
+    const h = house({ ...tracked, added: [curd("2026-12-03", "Dinner"), curd("2026-12-03", "Lunch"), curd("2026-12-04", "Dinner")] });
+    const plan = [dinner(["Phulka", "Dal"])];
+    const text = messageText({ title: "t", meals: plan, tree: h.tree, nutrition: lines(h, plan), added: addedShown(h) });
+    // Only Thursday's dinner (no lunch is planned; Friday is not shown); the day's line counts it (290 + 90 kcal).
+    expect(text).toContain("• Dinner: Phulka, Dal, Curd for Appa (added)\nAppa's day: 380 kcal");
+    expect(text.match(/Curd/g)).toHaveLength(1);
+    // Eaten out: no plate, not listed, not counted.
+    const out: PlannedMeal[] = [{ ...plan[0]!, status: "eat_out", dishes: [], plates: [] }];
+    expect(daysText(out, h.tree, undefined, undefined, addedShown(h))).toBe("*Thursday*\n• Dinner: eating out");
+    // Tracking off: added dishes are not counted, nor listed.
+    const off = house({ ...tracked, nutrition: undefined, added: [curd("2026-12-03", "Dinner")] });
+    expect(daysText(plan, off.tree, undefined, undefined, addedShown(off))).toBe("*Thursday*\n• Dinner: Phulka, Dal");
+  });
+
+  it("daysText unchanged when tracking is off", () => {
+    const plan = [dinner(["Phulka", "Dal"])];
+    const h = house();
+    expect(daysText(plan, h.tree, undefined, lines(h, plan))).toBe(daysText(plan, h.tree));
+    expect(messageText({ title: "t", meals: plan, tree: h.tree, nutrition: lines(h, plan) })).toBe(messageText({ title: "t", meals: plan, tree: h.tree }));
+  });
+});
+
+// Fix round 5 (live 15 t11): "what's for dinner" called a dish on two of three plates one person's and left the boy out. A meal's
+// facts list every person's plate when the plates differ, a dish on more than one plate marked shared; facts_say answers for
+// everyone eating unless they asked about one person.
+describe("mealFacts plates", () => {
+  const person = (id: string, name: string) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true } }) as unknown as TreeNode;
+  const tree = [person("viru", "Viru"), person("ekta", "Ekta"), person("anay", "Anay")];
+  const slots = [{ name: "Dinner" }] as never;
+  it("each person's plate, shared dishes marked, when the plates differ", () => {
+    const m: PlannedMeal = { date: "2026-12-20", meal: "Dinner", status: "cook", dishes: ["Tomato soup", "Paneer pulao", "Cucumber salad"],
+      plates: [{ who: "viru", dishes: ["Tomato soup"] }, { who: "ekta", dishes: ["Paneer pulao", "Cucumber salad"] }, { who: "anay", dishes: ["Paneer pulao"] }] };
+    expect(mealFacts([m], tree, slots)[0]!.plates).toEqual(["Viru: Tomato soup", "Ekta: Paneer pulao (shared), Cucumber salad", "Anay: Paneer pulao (shared)"]);
+  });
+  it("no plates when every plate is alike", () => {
+    const m: PlannedMeal = { date: "2026-12-20", meal: "Dinner", status: "cook", dishes: ["Rice", "Dal"],
+      plates: [{ who: "viru", dishes: ["Rice", "Dal"] }, { who: "ekta", dishes: ["Rice", "Dal"] }] };
+    expect(mealFacts([m], tree, slots)[0]!.plates).toBeUndefined();
+  });
+  it("facts_say answers for everyone eating, and never repeats a shortfall said before", () => {
+    expect(factsSay()).toContain("answer for everyone eating it unless they asked about one person");
+    expect(factsSay()).toContain("was said before and is not in `still_short` now is never said again");
   });
 });

@@ -11,8 +11,8 @@ export type Ask = <T>(purpose: Purpose, prompt: { system: string; user: string; 
 export const ANSWER_TOKENS = 32_768;
 
 /** The Flock budget (flock.app.json model.tasks) each purpose counts against: reading what the family said is the setup's and
- *  the update's; planning, scoring and the reply are the plan's. */
-const TASK_OF: Record<Purpose, ModelTask> = { read: "setup", verify: "setup", plan: "plan", revise: "plan", score: "plan", reasons: "plan", reply: "plan", contents: "plan" };
+ *  the update's; planning is the plan's. */
+const TASK_OF: Record<Purpose, ModelTask> = { read: "setup", verify: "setup", plan: "plan", contents: "plan", numbers: "plan", ingredients: "plan", ingredient_web: "plan", people: "setup", find: "plan" };
 
 /** The ask the cycle uses, over the app's model call. */
 export function askWith(model: ModelCall): Ask {

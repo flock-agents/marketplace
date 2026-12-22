@@ -94,6 +94,9 @@ export function inSlotOrder<T>(meals: readonly RoutineMeal[], items: readonly T[
  *  Mon to Sat dinner "ordered in on Sundays" still has its Sunday dinner, ordered in; an `except` date has none. */
 const onDate = (s: RoutineMeal, date: string): boolean => happens(s, date) || (!!offOn(s, date) && !(s.except ?? []).includes(date));
 
+/** The family's slots that have a day on `date`, in their saved order (the Week page shows only these, besides any meal saved). */
+export const slotsOnDate = (meals: readonly RoutineMeal[], date: string): string[] => meals.filter((s) => onDate(s, date)).map((s) => s.name);
+
 /** Every slot-day from `from` for `days` days, date by date in the family's slot order. */
 export function slotDays(meals: readonly RoutineMeal[], from: string, days: number): SlotDay[] {
   const slots = slotsOf(meals).filter((s) => s.planned !== false); // an unplanned slot never gets a day

@@ -240,6 +240,24 @@
               "string",
               "null"
             ]
+          },
+          "measures_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model_tries": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "added_numbers": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "additionalProperties": false,

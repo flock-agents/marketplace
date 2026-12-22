@@ -1,5 +1,398 @@
 # Changelog
 
+## 5.8.0-beta.17
+
+- Ingredient numbers come from two bundled tables only: USDA FoodData Central (public domain) and the UK's CoFID 2021 (McCance and Widdowson's Composition of Foods Integrated Dataset, Open Government Licence v3.0), which holds the Indian foods a UK kitchen buys (paneer, the dals, chapati flour, gram flour). The IFCT 2017 and Indian Nutrient Databank table is gone, with every value and name taken from it (IFCT's copyright forbids electronic reproduction for a product; the INDB repository carries no licence). Indian kitchen words ("toor dal", "besan", "atta", "jeera", "dahi") still find their food, through the app's own short list of other names. The catalog's numbers were built again from the two tables: recipe dishes from their recipes, the other dishes' ingredients picked again (a few mis-picks set by hand: bread is white bread, goat is lamb, pointed gourd is parwal); paneer dishes rise (CoFID's paneer is 328 kcal and 26 g protein per 100 g) and dal fibre rises (USDA's whole-seed fibre stands in where CoFID gives none).
+
+## 5.8.0-beta.16
+
+- The Week page is stage's week list again, always for today and the next six days (both weeks read when the range crosses a Monday; no week stepper): Today and Tomorrow big, later days compact, empty days folded, a meal opening in place to edit. Today's meals already over by the viewer's clock (Breakfast after 10 am, Lunch and the Snack box after 2 pm, Dinner after 8 pm) are greyed. With nutrition on, a Plates row under each day's meals (the people's names, a chevron) opens that day's Plates page (`#/plates?date=…`, "‹ Week" back): the per-person view as before (Menu and a tab per person, the numbers card, the drawn plate per meal, portion steppers, the add sheet), without the day strip; every meal of the day shows there, those already over too (only the Week page greys them).
+
+## 5.8.0-beta.15
+
+- search_meal_options offers up to 6 dishes, at most 2 per meal, richest in the nutrient first (lightest for an at-most limit, as found with no target); the find call names about 3 dishes for each meal asked (live 33: 3 dishes, one per meal, and the plan put the one new breakfast at 4 breakfasts).
+
+## 5.8.0-beta.14
+
+- The first time the planner's answer says a person's target is short (never said before), facts_say tells the Butler to call search_meal_options for that person and need now, offer its dishes in the same reply, and on a yes keep them and update that person's planned meals ahead (live 32 t4, t5: told "not reachable", the Butler never searched). Nothing when the shortfall was said before, or when it already searched for that person this turn.
+
+## 5.8.0-beta.13
+
+- New Butler tool search_meal_options { who, need, meals? }: a web search and one model call name new dishes for a need; code drops any a saved rule keeps off the people it is for, works out their numbers from the ingredient path and answers the top 3 (richest for an at-least target, lightest for an at-most one). It saves nothing; on a yes, `keep` makes the chosen ones the family's own dishes and the Butler calls update_plan.
+
+## 5.8.0-beta.12
+
+- The plan prompt drops the weekly spread line and the pairing line (replay 32: a person's own meal habits held in every run without them; dishes repeat more).
+
+## 5.8.0-beta.11
+
+- The plan prompt tells a one-off from a lasting ask: a one-off request for some people changes only their plates, while a lasting need, wish, liking or target (also when a request repeats it) shapes the shared dishes, cooked once and one the rest of the household would enjoy too.
+
+## 5.8.0-beta.10
+
+- The Butler is told in planner_tell, planner_update_plan and planner_plan themselves that a wish or target for how someone eats changes their planned meals ahead (update_plan over every planned day ahead for a daily target, never a week replan), and never to say meals changed unless update_plan changed them. The plan prompt puts a person's own habit or wish for a meal before a complete plate, what a dish is eaten with and variety, and a request for some people changes only their plates.
+
+## 5.8.0-beta.9
+
+- The planner plans with GPT-6.2 Sol (the best tier, medium thinking) on a prompt rewritten from first principles, with a weekly spread line (no dish more than twice in a week unless the family asks) and a pairing line (each dish with what it is eaten with). Nothing scores, revises or finds dishes for its plan any more: the plan goes out as planned, and code's findings on it go to the log only. update_plan no longer offers found dishes, and planner_tell no longer takes keep_dishes.
+
+## 5.8.0-beta.8
+
+- A lasting wish about how much someone eats is already in their portions, so planning their meal again keeps those portions; a portion moves a small step only for what the request asks or for a target they are over (no more trimming the same soup on every replan).
+
+## 5.8.0-beta.7
+
+- The Butler now tells the planner what to do in its own plain words (who, which meals, what to change), keeping the family's words for what they named. Asked to change a meal with no dish named, it asks for a different dish there, so a change is never only a portion trim.
+
+## 5.8.0-beta.6
+
+- update_plan offers at most 3 of the dishes it found and did not use: for someone's target the scorer failed, the 3 richest in that nutrient per serving (for a limit only, the 3 lightest in it); otherwise the first 3 found. Every found dish is still kept in the dish book.
+
+## 5.8.0-beta.5
+
+- When the scorer fails a plan because the options ran out, it says what dishes are missing; the planner then finds about 8 to 12 dishes that fit the family, before its one revise. Their numbers are read (the catalog first), any a hard rule keeps off are left out, and the rest are kept in the dish book as suggestions. The revise may use them. The dishes it did not use are listed in update_plan's answer with their numbers; the Butler offers them once, and a yes keeps them as the family's own (planner_tell keep_dishes).
+- A target still short is counted over every planned day ahead, not only the days a change touched (live 28: "short on all 5 days" when all 9 were short). A change that does not move it says nothing new.
+- The scorer: a meal the family asked to change gets a different dish, so a portion trim alone does not pass (live 28 t9). A side put on every plate for the request is cooked once for all, and is no fault (live 28 t3: curd on every dinner plate).
+- A dish the numbers read does not know gets one web search for its recipe, by its name only, and is read again with what was found.
+
+## 5.8.0-beta.4
+
+- The plan prompt: what the family asks for in a request is made also past the week's new dishes; that count limits only what the planner chooses itself.
+- A failing ask sends every meal the request named back to the revise, not only the meals the scorer listed (live 27: "a protein-rich dish or snack every day" could change only the dinners). Other failing items keep their meals.
+- The Butler's skill: a liking alone is only saved, with nothing offered for it; a meal named with no dish goes straight to update_plan, never "what instead"; a target still short is said once in the chat, after that only when asked.
+
+## 5.8.0-beta.3
+
+- The Butler's skill: how someone should eat (a target, eating lighter, more or less of something) is saved when it lasts and then also changes the meals already planned, through update_plan; a liking alone is only saved. An answer to the Butler's own offer to change meals is a request to change them. A target still short is said once, when new.
+
+## 5.8.0-beta.2
+
+- A change's first plan is again given each meal's portions now, as the revise is, so "eat a bit lighter" can trim a portion on the first try. `left_out` after a revise is only the revise's, never the first plan's.
+
+## 5.8.0-beta.1
+
+The chat path after the setup is simpler (design: docs/specs/2026-12-21-simple-chat-path-design.md). The Butler picks one of three tools for each message, and nothing in the app reads its chat lines after the setup.
+
+- `planner_tell` now only saves what lasts: the family's words say always, every day, daily, never or from now on. The Butler sends who it is for, the meals it is about, what it is and its kind: a wish, always, never, or a daily target. The app saves it exactly as sent and changes no meal. The answer lists any planned meals that a hard rule saved now goes against, as information only. To drop something saved, the Butler sends `remove` with its id from `get_plan`. During the setup, tell still reads the family's messages as before.
+- `planner_update_plan` takes the family's request in their words and the dated meals it names, and changes only those meals. A request no longer arrives as a plan_update from tell. The app no longer adds meals to a change: not ones a new rule breaks, and not ones it reads out of the words.
+- The new `planner_get_plan` is read only. It answers a question about the plan with the planned meals, each tracked person's day totals, and every saved rule, wish and target with its id.
+- The plan is scored once. When something fails, the failing meals it was given are revised once, and that revise goes out without a second scoring. The second revise round and the keep-the-better-round rule are gone.
+- A hard rule code finds broken on a plate is now a strong note for the scorer, not an automatic fail.
+- What the planner left out reaches the Butler as `left_out`, in the planner's own words, with code's day totals where it names a person, a nutrient and a meal. The old `in_the_way` choices and the "all together" line are gone.
+- The planner prompt no longer has the rule for where a liked dish goes when no meal is named, or the "every meal only when they say every day" rule. The planner is given only the meals to change.
+- Evals and replay scripts use the new shapes. A line that names meals goes to update_plan with them, and the revise-rounds setting is gone.
+
+## 5.7.0-beta.31
+
+- The Butler now hands update_plan every meal a change names, one per date and meal, and the Meal Planner changes only those. The app no longer reads a weekday and meal out of the change's words itself. A change that names no dish goes on as it is and the Meal Planner picks the dish; a day named with no date is the next one ahead, and the Butler no longer asks which one or what instead.
+- What stands in the way of a target still short is now a fact for the Butler to put in its own words: the app no longer tells it to offer these as choices. Each change's "about X–Y g a day" now counts only the days that change alters, and with more than one change there is one more line with the day totals when all of them are made together.
+- In a change, a plate nobody asked about stays as it is unless a hard rule breaks on it, and the check no longer fails such a plate for a saved wish.
+- When the check finds that meals the request named were left out, it can now name them even if they were not checked, and the next try fixes them.
+- A try with as many problems as the kept plan is now kept when it fixes one the kept plan had; only when it fixes none does the higher quality decide.
+- Evals: update_plan is called with the change and the meals it names, as the Butler does, and the nutrition plan and like evals read the answer's facts.
+
+## 5.7.0-beta.30
+
+- A one-time ask no longer changes a saved need; only lasting words (every day, always, daily, from now on) change what a saved need says.
+
+## 5.7.0-beta.29
+
+- A dish the family asks for is no longer read as a nutrition wish (a lasting "more protein" style need), whatever it is rich in.
+
+## 5.7.0-beta.28
+
+- A dish asked for at a meal is no longer read as that person's usual dish (a lasting rule): a usual dish needs words that say it is usual. A meal named with no day, or days and dates the family names (even every day planned), changes those meals this time only; only the words every day, always or daily make it lasting.
+
+## 5.7.0-beta.27
+
+- The Meal Planner's reading of which planned meals a message changes is now one ordered list: a meal named with no day is the next one only; days or a span they name are those meals; every day, always or daily is each such meal, lasting; a stay or fast is each meal it falls on; a complaint is each meal that holds it. The old text said this three times with hooks that sent a plain "X at dinner" to every dinner.
+
+## 5.7.0-beta.26
+
+- Whether a change is lasting is now only the Meal Planner's reading of the family's words: code no longer holds back a rule it read, and no longer asks "Just this Saturday, or every Saturday?" (or "every time the dish is made?") by itself. A lasting rule is saved only when the family says so (every day, always, daily, never, from now on); a plain ask changes this week's meal and saves nothing. The reading's own lines that told it to write a rule for code to hold back and ask about are reworded.
+
+## 5.7.0-beta.25
+
+- A dish asked for at a meal without saying every day, always or daily is for the next such meal only, one meal, and nothing lasting is saved for it. With those words it goes on every such meal and is saved. This replaces beta.24's "a couple of meals" in the reading, the planner and the check. A daily number target is unchanged: its choices stay varied dishes over the short days, and a picked choice lands where it says.
+
+## 5.7.0-beta.24
+
+- A dish the family asks for goes on every such meal only when they say every day, always or daily. Otherwise it goes on the meals they named, or on a couple of meals in the week. This now holds from the first reading of their message, not only in the planner and the check.
+- The choices offered for a target still short are varied dishes spread over the short days, never one dish on every meal. A pick of a choice is written in the choice's own words, every day only when the choice says so. The check no longer holds a target's pick to every short day.
+
+## 5.7.0-beta.23
+
+- A dish the family asks to add, not to reach a daily target and without saying they want it every time, now goes on a couple of meals in the plan, as variety allows, not on every meal. The check no longer fails such a change for not being on every meal; it does only when the family asked for it every time.
+- A daily target is meant to be met every day: a choice the planner offers for a short target covers every short day, and may use a few different dishes across those days for variety. The check judges a change made for a target against those days.
+
+## 5.7.0-beta.22
+
+- The Meal Planner's reading of a message now only says whether the plan needs a change; it no longer suggests the change's words or meals. The Butler writes the whole change itself. Meals a newly saved hard rule breaks are still planned again.
+- When a daily target stays short, the planner itself now says which of the family's rules is in the way and the change it would make if allowed: who, which meals on which days, the dish, and what it replaces. These are offered as choices with the day totals they would reach; the separate model call that wrote them is gone. A plain question about the numbers gives the numbers and the shortfall only, with no new choices.
+
+## 5.7.0-beta.21
+
+- The Butler now writes the whole change itself when it asks the Meal Planner to update the plan: who it is for, which meals, and what it adds or replaces, in the family's words where it can. What the Meal Planner's reading of the message suggests is only a hint, no longer passed on word for word.
+
+## 5.7.0-beta.20
+
+- The Meal Planner now works out which planned meals a request is about (just one meal, one day, one person's plates, or every meal with that dish) from what the family said and what the Butler said just before, and a dish asked for instead of another is a swap, never both. The narrower rules added in beta.19 are gone.
+
+## 5.7.0-beta.19
+
+- When the family picks a choice that puts one dish in place of another, the Meal Planner now changes every planned meal where that person has the replaced dish, not just one, and a saved rule that holds the dish changes only that dish, keeping the rest of the family's words.
+
+## 5.7.0-beta.18
+
+- When the family picks one of the choices the Butler showed (by its number or a few of its words), the Butler now passes its whole message on with their answer, so the Meal Planner reads the full choice they picked, including what it replaces.
+
+## 5.7.0-beta.17
+
+- When the family picks a dish in place of another, the new dish now replaces that one on the plate. The old dish comes off; the new one is no longer added on top of it.
+
+## 5.7.0-beta.16
+
+- When a review round fixes a meal the change touched, it now sees what that meal was before the request and may put it back exactly as it was. What the family asked is then kept for a later plan instead of being forced in as a new dish nobody asked for.
+
+## 5.7.0-beta.15
+
+- A review round that fails as many checks as the plan it would replace is kept only when its meals score strictly higher overall. Fewer failing checks still wins; more never does.
+- The variety check now gets a plain count from the plan's own days: each dish that comes at the same meal more than once, with its days ("Stew: 4 dinners (Thu, Sat, Mon, Wed)"). The checker still judges variety itself.
+
+## 5.7.0-beta.14
+
+Took out the checking machinery added in the last few fix rounds. The checker's instructions now carry those rules.
+
+- Took out code's repeat counting: the repeat lists, the staple test, the variety verdicts carried between rounds, the list of meals variety may name, and the extra whole-week variety round on a new plan. The checker now sees the plan once, day by day, with the family's recent days, and judges variety itself. A repeat it blames on a meal outside this run is ignored.
+- Took out the tie rule and the quality tie-break: a review round is kept only when it has fewer failing checks than the plan it would replace.
+- Took out the target add-ons: carried target verdicts, the days code sent back for a target, the rule limiting what a target may ask to change, and the per-day wish line. A target still shows each day's numbers (before and now on a change), and the checker judges it.
+- Took out planning again when the change asked for was not made. A failing ask that names a meal in this run sends that meal back like any other check; one that names none ends the run as not done.
+- The next review round is told, in plain text, which checks failed in the round just dropped, with the checker's reasons. A meal keeps its verdict only when the round left it exactly as it was.
+- "Plan next week" now fills only the days with no plan yet. "Redo the week" still plans the week again, keeping its locked meals; the Butler now asks for that only when the family asks to redo days already planned.
+- What is in the way of a target: the answer may now name the person or the nutrient in words. Before, every answer that did was dropped, so the family never got the choices. The question also lists the ids and nutrients it may answer. When there are no choices, the Butler says the plan can't reach the target and offers nothing of its own. A "yes" to an offer the Butler made up saves nothing.
+- "Change Tuesday dinner" is the planner's pick: it no longer comes back asking what instead or for how long.
+- A shortfall already said is not said again when a day moves closer to the target. Only a new low on an "at least" target, or a new high on an "at most" one, is new.
+
+## 5.7.0-beta.13
+
+Fixes from the fourth rounds eval and its judges.
+
+- A wish about a nutrient ("eat a bit lighter") is now checked day by day against the plan before the change, not only by the week's average. A change that undoes most of the wish on one day is an objection, even if the week's average still looks fine.
+- A dish added for one person's like goes at a meal where the family eats that kind of dish, and takes the place of a dish of the same kind on the plate. Two bases (or two mains) stacked on one plate is an objection. A dish one person likes is still made for everyone unless someone strongly dislikes it. The planner is told the same.
+- On a new plan, variety is always checked by the checker, never passed by code, and over the whole week in every review round. The checker sees the week as a grid of days and meals, so a cycle of the same two or three meals shows, and any meal of a repeat it names may be changed. Changes to an existing plan still check only the repeats the change brought.
+- Daily targets: for an "at most" target, a day under the limit or lower than before is never a miss. For a target the family aims at ("about 1800 calories"), days far under count as well as days far over. The checker sees the family's own words for each target.
+- A failing target's "what to change" names only meals that are sent back for fixing, and the meals the checker names for a target are sent back along with the days over the limit.
+- A meal scored at the bar (2 of 4) passes; below 2 fails. Before, some meals at 2 were marked failing.
+- The checker's own pass or fail for a meal always decides. The checker is told a meal fails only below 2, and a broken hard rule always fails at 0. If its score and its pass or fail disagree, its pass or fail is kept and a warning is logged.
+- A meal set on the Week page can now be changed by naming it in chat ("Change Tuesday dinner"). A re-plan that does not name it still leaves it as the family set it. Past meals stay as they are.
+
+## 5.7.0-beta.12
+
+Fixes from live run 15.
+
+- A new or changed daily number target ("80 g a day") now re-plans, like a new like. The plan spreads it over the day within the family's rules and never raises a portion for it. If the target is still short after the review rounds, the answer says so once and lists what is in the way as choices. Nothing changes until the family picks one.
+- What is in the way now always has something to offer: it also sees each person's share of the family's portions and the portions the family set for them, as well as their wishes and how each meal usually goes.
+- "Change Tuesday dinner" on a dinner set on the Week page now passes that dinner on, and the answer says it stays as the family set it. Before, it went as no meal at all and nothing changed. An update that comes with no meals but whose words name a weekday and a meal plans that meal.
+- The Butler no longer asks "what instead" when a change names no dish. It sends the change straight on and the Meal Planner picks.
+- In the meal editor, taking a dish off and adding one in the same edit is a swap: the added dish goes only onto the plates that had the removed dish. A plate whose only dish was removed now gets just the added dish, not every other dish of the meal. Undoing it the same way puts that person's dish back.
+- A shortfall already said is not said again when a later answer shows a day inside the weeks already said. The Butler is told not to repeat a shortfall said before.
+- A meal's facts list each person's plate when the plates differ, with shared dishes marked as shared. The Butler answers for everyone eating unless asked about one person.
+- A question about someone's numbers on a day ("how much protein did Ekta get today") is read as a question about that day's meals, so the answer carries that day's whole-day numbers.
+
+## 5.7.0-beta.11
+
+The last dead ends in the plan loop, from the third rounds eval and its judges.
+
+- When the change asked fails, the plan call runs again with the change and the checker's reason, once in a run, whether or not the checker named a meal. The meals it named are among the ones the plan may change. A change that failed in a dropped round counts too.
+- Anyone whose numbers are tracked can have their portion changed at a meal that may change, not only people with a target or a wish about how much they eat.
+- In a revise, variety only fails repeats that involve a meal the revise changed. Repeats among meals it left alone belong to the kept plan and keep its verdict. Variety only sends back meals of the repeat it names.
+- When two rounds fail the same number of checks, the new round is kept if it fixed one of the old round's failing checks and added no new failing rule or target. If a target fails in both, the round closer to the target is kept. Otherwise the better score wins, then the old plan.
+- A failing target sends back every meal that may change on each day over the limit, or lowered noticeably, worked out again from the kept plan each round.
+- A target keeps its verdict while its day numbers do not change, like an unchanged meal does.
+- The checker judges a pairing by how the family's own cuisine serves that dish, the same way for every cuisine. A stated limit fails when it is passed by more than about 5% on two or more days, or about 10% on any day. Less than that is minor.
+
+## 5.7.0-beta.10
+
+Fixes to the planner and the revise loop, from the second rounds eval and its judges.
+
+- A revise round learns from the rounds before it. When a round is dropped, the next revise or plan-again is told what that round changed, which checks it made fail and why. Two rounds never get the same prompt after a drop.
+- A meal that has not changed keeps its verdict for the rest of the run. Only the meals that changed, the change asked, variety and the targets are checked again. Rounds are compared on the same verdicts, so a different answer about an unchanged meal can no longer drop a better round.
+- Targets are checked day by day. Each day shows its number against the target, and, on a change or a revise, before and now. A day over a stated limit by more than a little fails. A day this change took about a tenth of the target further away fails. A new plan's first version is checked against the target itself, not against itself. Being short of a minimum the family was told is out of reach does not fail. The old average rule is now one fact among the others.
+- A revise and a plan-again are told each person's target days, and that a fix may not lower a day or push one over a limit. The checker's "what to change" follows the same rule.
+- A first plan rotates each meal through its options about as much as the family's own recent weeks do. A two-option cycle only comes when their own weeks show one.
+- In a change, variety only fails repeats the change brought or made worse. Repeats that were there before are background. A meal changed because variety, a target or the meal's own check asked for it is never counted against the change asked.
+- A like may be left out only when the planner says which rule or target every meal it could go in would break. The checker judges that reason. A dish added to a plate takes the place of part of it, so the plate stays about that person's usual size.
+- A light meal is smaller and simpler, but still a full meal of the family's usual kind. A simple staple with a lentil dish is fine on its own.
+- A like counts as placed only when its dish is on a changed meal. Otherwise it is saved for the next plan, whatever else changed.
+- When the change asked was not made, the plan call runs again at most once in a run. If it is still not made, the answer says it could not be fitted.
+- The evals no longer print the old decision-call counts.
+
+## 5.7.0-beta.9
+
+Fixes from the second code review.
+
+- A hard rule saved now is checked against the plan ahead straight away. A meal that breaks it is planned again, with the family's own words as the change, even when the read said no re-plan. A re-plan with no change words uses the family's own lines.
+- When the scorer says the change asked was not made and names no meal, the plan call runs again with the scorer's reason, instead of a revise of every meal. If it still cannot be done and no meal changed, the answer says it could not be fitted, never that the plan already fits.
+- A change only revises the meals that change touched. The scorer sees the rest of the plan for variety and context, but cannot rewrite those meals. A fresh plan still checks every meal.
+- A failed plan update now says "ask me again in a few minutes". It no longer promises a retry that nothing makes.
+- Plate notes stay, such as "no rice" or "less spicy". The examples no longer suggest a portion as a note, and the change summary says a note changes no amount.
+- A leftovers meal counts as a part day, never a silent 0, in every day total: the gaps, the nutrition facts, the days checked and the target notes.
+- What tell kept (needs saved, likes, what was kept) now travels inside `plan_update`. The planner holds nothing between tell and update_plan. The Butler passes `plan_update` exactly as it is, every field.
+- "What stands in the way" of a target only offers soft wishes and the routine's own words. It never offers a hard rule, and it drops any change whose plate would break one.
+- Nutrition facts are whole-day totals for each date listed, even when the question was about one meal.
+- A like that fits no meal is saved for the next plan, even when another meal changed for something else.
+- A meal the family named that cannot change (past, or set on the Week page) gets a fact saying why.
+- No answer carries an empty `message`.
+- "Redo the week" with every meal of it locked says nothing could be planned again.
+- Dead code removed: the old decision-model hook, the scorer's cooking-session question, and the dish offer and snack offer fields.
+- Upgrade 5.7.13 closes a dish offer or snack offer a 5.7 beta left open, so a "yes" to it no longer does nothing. Two older changes are left as they are, with no upgrade: a home from 5.6 or an earlier 5.7 beta with a plan update still owed loses it on its first save, so that re-plan never runs; and a home whose short targets were said before this record kept their wording is told each short target once more.
+- Tests now boot with the production scorer (the plan scorer). The fake model translates older answer shapes for it.
+
+## 5.7.0-beta.8
+
+A new plan scorer, rebuilt from the rounds eval and the judge's verdicts (owner, 20 Dec: "teach the scorer on what is good").
+
+- One question behind every check: would this family object? One model call answers every item, each with pass or fail, the reason and what to change in the same answer. Items are keyed by ids code gives them, so a reason is never lost to a name the model writes; an item left out is asked once more, then counted as a pass with a warning in the log. Minor issues are overlooked.
+- The items: one per meal (a hard rule broken; a plate against what that person said, a part the family always has at that meal by their own recent days, dishes their cuisine would not serve together, a portion far from their usual; empty and leftovers meals too), the change asked (not made, far bigger than their words, or other people's food changed when it did not need to), variety, and one per person with a target (their day went down because of this change, by code's margin: 4 g of protein a mean day or 10 g on one day, other nutrients by the same share of their target; or a target they were told is out of reach chased with oversized or odd plates; being short when told is fine).
+- Gone: the cooking-session item, the per-person plate items, the 0 to 4 bars, the separate reasons call and the per-meal "unasked change" item. A 0 to 4 quality per meal only breaks ties. Every round is scored on the whole plan.
+- Revise gets each failing item's reason and what to change.
+- Code's findings: "what changed" compares with the plan before the request and shows portions; variety counts only the plan's days, skips the family's staples and reads the history only for a dish right after they had it; a leftovers meal makes that day not fully counted instead of a silent 0; a plate note with no portion row (such as "smaller portion") is dropped, and the finding says the amount did not change. A change about how much someone eats may now carry a portion row in the plan call too.
+- Calibrated on 27 judged plans (evals/scorer-calib.ts, which scores a saved plan through the same loop with no plan call): a meal item names who is away from it by the routine; the variety item judges repeats at the same meal and lets a base or side repeat; a family's meal words describe a kind of meal, not a closed list; a wish about a nutrient with no number is met over the day, not each meal; a null quality on a plan item no longer refuses the whole answer.
+- Scorer fix round 2: staples (a dish the meal's own words name, a catalog base or side) never appear in variety findings, and findings are facts to weigh, not verdicts; pairing judges only a main dish with a base it is not eaten with; being short of a target alone never fails, and a drop is a mean over the plan's days of 5% of the target (no single-day rule); a failed scoring call is asked once more, a revise round still unscored is dropped and a first plan still unscored is kept with a warning, so the run never fails for its scoring; the prompt says the family once and each meal's dishes once (about a third shorter); scoring moves to balanced-reasoning (GPT-6.1 Terra low: on 27 judged plans, 19 agreed at a median 12 s, against DeepSeek V4.1 Flash's 22 at a median 67 s).
+- A newly saved like re-plans, with the family's own words as the change. When no meal changes for it, the answer says it is saved for the next plan (`next_plan`, with a `facts_say` line).
+- The plan and revise prompts end on one rule: change only the meals this needs and leave every other meal as it is.
+- Facts: the days of changed meals carry each tracked person's day totals; still-short targets name the person (never "you"); a dish not counted yet is said in a short note.
+- The setup skill no longer says the plan is coming shortly when it failed: it says plainly the plan did not get made.
+
+## 5.7.0-beta.7
+
+Stage's answers, as the owner chose (20 Dec), with nutrition facts added.
+
+- After the first plan, tell, update_plan, plan and set_tracking answer `facts` (changed, meals, rules, notes, failed, sources, week_link) with `facts_say`, never plan text of code's own. The Butler answers in its own words; the plates and numbers stay on the Week page. Before the first plan, the plan's `message` is still sent word for word.
+- The grocery question after the first plan is the planner's own `message` again, sent as written.
+- No "saved" line: what a message kept is `kept` with `kept_say`, acknowledged in the Butler's own words.
+- update_plan failing answers `say` (before the first plan) or `facts.failed` (after it).
+- "Plan next week" and "redo the week" (`plan { week_start }`) plan the week again, keeping meals that are past, edited on the page or too close to cook. `plan { from, days }` still fills only the days nobody has planned.
+- The rules list ends with "Say which to remove."
+- Nutrition facts: with tracking on, `facts.nutrition` has each person's day totals for the meals in `meals` (kcal to the nearest 10, grams whole); a target still short comes only when new or asked; when the last round left it short, its `in_the_way` lists the changes that would lift it, each with the total it reaches. Saying them as choices is now in `facts_say`, not in the fact. A short target is said only for the days the facts show, and a day with nothing counted yet gives no totals (never a 0).
+- The skills, tool descriptions and instructions carry stage's text again, plus one line on nutrition numbers; the "kept until the owner decides" markers are gone.
+
+## 5.7.0-beta.6
+
+A slimmer plan cycle (owner, 20 Dec): the model plans, code finds, the scorer decides.
+
+- The read says whether a message needs a re-plan, and the change in the family's words. tell hands update_plan that change and the meals they named, through the Butler as it is; nothing is kept between the two calls. A need said again word for word still re-plans nothing.
+- The plan sees the whole plan ahead with the change and returns only the meals it changes. The scope step is gone (who a change is about, held plates, plates put back as they were, re-checks of the plan, the "owed" list). Meals the family edited, past meals and today's meals less than four hours away stay as they are; code drops any the model returns.
+- Every code check is now a finding the scorer reads on the plate it is about: a broken rule, a removed dish still there, a target's day totals with the totals before the change, a slot rule, the week's new dishes past the allowance, and each changed meal as it was before. The scorer also checks that each changed meal changed nothing nobody asked for.
+- A round is kept when fewer scorer items fail, then by the higher total. A revise gets only the failing meals and why. Two revise rounds by default (PLANNER_MAX_ROUNDS or the run's own setting can change it; the evals use 4), and the result keeps the plan after each round.
+- Plan and revise are told: a portion is never raised for a target; a liked dish with no meal named goes into a meal or two this week for everyone, where it costs the targets least; a target the family was told is out of reach is neither chased nor lowered. They see the family's own dishes by protein per 100 kcal.
+- A target still short after the last round: one call names what is in the way (the family's own rules, each as a plate change), and code works out the day totals each would reach. The fact carries them as choices; nothing changes until the family picks one. It is said once: again only when the numbers change, a new week is planned, or the family asks about that person.
+- Removed: the light snack offer, the dish search and offer for a target, the 3% rule for a wish that did not move, and code's own round ranking.
+
+Merged stage (5.6.2): its planner changes are in, on 5.7's answers. Open for the owner: how answers reach the family after the first plan (see ARCHITECTURE.md, "Merged with stage 5.6.2").
+
+- From stage: a short setup (two questions) that is done the moment the 3-day first plan goes; at most two questions a turn; a reply closes a question only when it answers it; the grocery question after the first plan (with the reply to their OK or a change, else on the next 9 am message), never before it, and no reoffer; two daily messages (9 am plan and cart, 7 pm prep only on a prep day); refill reminders off until the family says yes; unnamed people said as "your husband"; the prep statement and its clarify line, and no prep setup question; an opening ask is never quick-planned; minFlockVersion 0.35.0.
+- Kept from 5.7: tell, update_plan and plan answer facts beside one code-made `view`, sent unchanged; the grocery question goes in `ask` as worded, not as a posted `message`; `saved` lines stay. Stage's `facts_say`, `kept`/`kept_say` and `facts.meals` are not returned. The skills and tool descriptions carry both texts, marked, until the owner decides.
+- Upgrades: stage's 5.6.1 (refill reminders kept for connected homes) and 5.6.1.1 (two daily messages) run in order for a home from 5.6.x; a home on a 5.7 beta gets them once as 5.7.11 and 5.7.12, which change nothing on a home that had them. A new home gets no household row from the upgrades and starts at the newest version (5.7.12).
+- No em dashes in shipped text (stage's guard): the plan step's "what they say they have" lines and the Week page's "Adds 8 g protein" line use a comma.
+
+## 5.7.0-beta.4
+
+Fixes from the owner's test (live run 14). A target gets its review rounds once, then the planner stops chasing it (owner, 19 Dec: "do the 4 rounds of review that we do today and then call it quits after that").
+
+- A re-plan changes only what the request is about: a like for one person, another person's wish or a dish change elsewhere no longer re-plans the week to chase someone's target, and no longer moves the portions of people the request is not about. The target is tried again on a new week's plan, or when the family asks about that person's own target or meals.
+- A target already said to be out of reach is not said again on later, unrelated answers; it is said once more only when the request is about that person (or on a new week's plan). The Butler says nothing about a target when the answer has no entry for it.
+- Portion trims for a person's own wish ("eat a bit lighter") stay when the plan changes for something else: a meal re-planned keeps a person's portion of a dish still on their plate, and a review round that would undo a wish the plan met is not kept.
+- When a requested dish could not be fitted ("Anay likes pasta"), the answer says plainly it was not done.
+- Dishes offered for a target go to a meal the family said nothing about for that person, before a meal whose dishes they described (a light dinner of "one roti with a sabzi" was offered a curry beside it).
+- One snack slot: a yes to the snack offer reuses a slot of that name the same reply saved for that person, instead of adding "Evening snack for Ekta" beside an empty "Evening snack". The add button reads "Add to Ekta's evening snack". Homes with the empty twin lose it on update (5.7.10).
+- On the Week page, removing a dish and adding another in one edit is a swap: the new dish goes only onto the plates that lost one.
+- A packed plate or a meal eaten away gets a dish only when it fits how that meal is packed and eaten.
+- A portion a review round changed sits on the measure's step (¾ big bowl, never "0.9", shown as 1); existing rows move to the step on update (5.7.10). A family dish named with its measure ("One bowl tomato soup") is read in that measure (a bowl is a katori).
+
+## 5.7.0-beta.3
+
+The last fixes before the owner's test (live run 13).
+
+- A target the family's meals can't reach is said plainly (owner, 19 Dec: "Keep it as it is. Let it say it's not possible."): no bigger portion for a person with a target and no snack added without asking. The planner's answer carries one fact a person and target, never one a day: "Ekta's target of at least 80 g protein a day is not reachable with the family's current meals: 58–78 g a day, short on all 9 days" (or the days it misses, with the range on those days). The Butler says it once and never says a target moved up or closer.
+- Each short day's line now reaches the plan message, at the end of its own day: the message lists at most five days, and a plan of nine placed none (live run 13). A day past the message has no line; the one fact covers it.
+- A target never raises a portion, in the revise as in the plan (the revise could raise one): a raise it returns for someone with a target is dropped. An "at most" target may lower a portion a small step, and a person's own wish about how much they eat ("eat a bit lighter") moves their portion the asked way.
+- A revise round that is dropped no longer ends the re-plan early: when every failing meal was in dropped rounds, they are tried again, up to the last round. A revise or score call that fails is asked again once; two failures in a row keep the last plan.
+- The list of dishes rich in a nutrient is ranked by the numbers alone, and only dishes denser than the person's day (else than the catalog's middle) are listed: the family's own low dishes (a roti, a paratha) are no longer listed first as "rich in protein"; theirs are marked.
+- Dishes offered for a target keep what the family said about that person's meals: the search for them is given those words (live run 13 offered two heavy dishes for a dinner the family keeps light).
+- A family dish keeps its own name: a re-plan that writes it without its amount words ("Tomato soup" for the family's "One bowl tomato soup") gets the family's name back, and a planner dish with that bare name is never added beside it. The prompts say a family dish keeps its name word for word.
+- "Eat a bit lighter" with no number is judged steadily: while the person's day is where it was before the wish, it is never kept, whatever the scorer says, so their own plates are re-planned (their portions or a lighter dish of theirs); when nothing could be changed, the answer says so plainly. The scorer is shown their numbers before the wish and now.
+- A wish with no number is always saved with what it is about: "wants to eat a bit lighter" was sometimes saved about nothing, so the others' plates were not held for it and it could not be judged.
+- A plan that could not be made is no longer promised ("on its way", live run 13: it never came): nothing retries it, so the answer says nothing was planned and the Butler asks them to send it again. The Sunday message says the same.
+
+## 5.7.0-beta.2
+
+Plates and nutrition (v2): each person's day as plates you can change, and measures by the type of food.
+
+- A person's tab shows the day's calories as one number, protein, carbs, fat and fibre as tiles, and a bar only for a number the family stated: amber when short ("6 g short of her 80 g"), green when met. The rings are gone, and so is the Everyone tab: on a phone, Menu and one tab per person; on a desktop, the week on the left and the person tabs on the right.
+- Each meal is a card with its plate drawn, and a row per dish with that person's portion, its calories and protein, and − and + on the row. A change holds every time they have that dish ("Ekta's rice is now ¾ big bowl everywhere"), with Undo. A meal eaten out says "Eating out · not counted"; an infant gets plates but no numbers.
+- "+ Add to Ekta's dinner": search the family's dishes, then more dishes, or type any dish; pick the amount and the measure and see the numbers before adding. An added dish is for that meal only, shows who added it, can be changed or removed (with Undo), counts in their numbers, stays when the plan changes, and puts its ingredients on the shopping list (taken off again when it is removed). A typed dish's numbers are marked estimated.
+- Measures follow the food: a katori (150 ml) for dals, curries and sabzis, a big bowl (300 ml) for rice dishes, a glass (250 ml) for buttermilk and drinks, a cup (200 ml), a piece, a tablespoon or a teaspoon; − and + step half a piece, a quarter of a katori, glass or big bowl, and one spoon. A home's saved numbers and portions move to the new measures once, on update (5.7.7), with the same amounts.
+- A meal is cooked once (owner, 19 Dec: "share the paneer bhurji and cook once"): the people at a meal share the same dishes, and a plate differs only where that person's own words or rules ask for it. A dish added or swapped in for one person's nutrition target goes on everyone's plate at that meal unless it breaks someone's rule (live run 13: five dishes for three at one dinner, the dense dish on her plate only); the same for a wish about a nutrient with no number ("Ekta needs more protein"); a wish about one person's amount (eat lighter, lose weight, hunger, a count) still changes only their plate. On the Week page, a dish only added goes on every plate but one kept to its person's own words for that meal (a soup-only dinner), and a swap reaches only the plates that had the dish taken off.
+
+## 5.7.0-beta.1
+
+Nutrition for the families who want it.
+
+- Tracking is one switch for the whole family (owner, 16 Dec). After you OK your first plan, the planner offers "Want me to track protein, carbs and calories for the family?"; you can also say "track our food" any time ("track me" turns it on for everyone too). On, everyone's portions and numbers are shown; only people who state a target or a wish are held to it: everyone else is told their numbers and never gets a "still short" line or a re-plan. Off: nothing changes.
+- Each dish's calories, protein, carbs, fat and fibre per serving are estimated once and kept, so a dish gives the same numbers every day and on every page. Say so when one is off ("our dal has paneer in it") and it is corrected for good: "our dal" is the one dal on your plan, and its numbers are estimated again with what you said. When several dishes fit you are asked which, and nothing is changed until you say.
+- Portions are saved per person per dish, for everyone, tracked or not, from what anyone says ("I eat 3 parathas"): that count is for that dish only, never for other breads. For tracked people the planner assumes a usual portion for their age of each dish on their plates that has none, in the same call that estimates the dishes' numbers (when tracking turns on and when a plan is made or changed); an assumed portion never re-plans anything. A dish with no portion yet is "not counted yet", never guessed as one, and is asked again the next time. The first plan changes dishes, never portions.
+- A count a family said before portions went per dish ("I eat 3 rotis at dinner", kept as a count for a kind of food) still counts: it is that many of every dish of that kind at that meal, and it no longer stops the planner (live run 5: every plan failed on such a row). A count said for one dish still comes first.
+- Homes that had the earlier 5.7.1 data step get the family's tracking switch from a new step, 5.7.2, which also names each old kind count for the catalog kind it was said about. It changes nothing on a home that already has both.
+- Undo on the Week page's portion stepper puts that dish's portion back exactly as it was: an assumed portion stays assumed, and a dish that had none has none again. It no longer leaves the change marked as set by the family (live run 5).
+- A catalog dish new to your dish book reads the catalog's numbers at once, with no numbers call (live run 5: Adai and Tomato chutney were read again). A plan's bare kind name reads its kind's dish: "Dosa" is Plain dosa, "Poha" Kanda poha. Nothing is kept for such a dish until it is read or you say how you make it.
+- An ingredient spelt a letter apart from a food in the tables ("yoghurt", "panner") finds that food instead of going to a web search.
+- Turning tracking on re-plans nothing, even the first time in a home that never had the switch: nobody's rules change, it only shows everyone's numbers (live run 5: it owed all 21 meals of the week). Asked through tell or set_tracking, the answer's view is the read-back of assumed portions and tomorrow's plates; someone whose portions could not be read yet is not said to have them assumed, and their dishes say "not counted yet".
+- Turning tracking on gives every tracked person a portion of each dish on their plates (live run 6: nobody had one on tomorrow's plates). With several people asked at once, the numbers call left out every portion; it must now give them on every dish, a portion missing from its answer is asked once more, and what is still missing is logged by name. The read-back says someone has portions assumed only for the portions on the plates it shows, and takes the stage word from those.
+- A person's age said in setup or later ("my four year old Anay") is kept as a number beside their notes, so their life stage is known to the planner: a catalog dish then takes the catalog's usual portion for that stage with no model call, and the family's own portions still come first (live run 6: Anay's age was only in his notes, so he got adult-sized bowls from the model). A data step, 5.7.3, gives existing homes the age from a plain "N years old" in a person's own notes.
+- A target that pulls against what the family said about a person or a meal ("at least 80 g protein" and "a light dinner") is planned for both: light dishes rich in that nutrient, a swap before an added dish, a portion raised only within reason, and a meal they said is light never made heavy to close the gap (owner, 16 Dec; live run 6 doubled one person's food). What still can't be met stays short, and `still_short` says why (`why`), so the Butler can say it couldn't reach it on those days without making that meal heavy.
+- A meal the family described for someone (light, small, simple) is judged against that description: the plan's check no longer fails it as too light (live run 6: a stated light dinner failed with no target set, which pushed rounds toward heavier dinners). Only a number the family stated makes a meal short of something.
+- "Plan next week" (or some days) plans only the days not planned yet: the planned ones stay as they are, and a change to them goes through tell (live run 6: the setup's Mon to Wed were planned again). With every day planned, plan answers `already_planned`.
+- Upgrade 5.7.4: every dish book row only a planner read wrote (no rating, video, "not again", how often, or contents or numbers of the family's) is the planner's own (`planner_made`), whether or not the plan step called it new (live run 6: 5.7 marked one of three made-up soups). A row the family kept stays theirs.
+- The Week page shows a slot only on the days it happens (and wherever a meal is saved at it): no "Snack box · Nothing planned" on a weekend the school box never happens (live run 6). Each day of the week read carries `slots`.
+- On a phone, a long dish name on the Week page wraps inside its chip, so the page stays the screen's width and Ask Butler stays in view (live run 5: it was 438 px wide at 390).
+- Measures are a piece, a bowl (150 ml), a cup (200 ml), a tablespoon or a teaspoon.
+- Indian ingredients are valued from a second bundled food table beside USDA's (UK CoFID since 5.8.0-beta.17): paneer is paneer, poha is poha, jaggery is jaggery (owner, 16 Dec). The one call that matches an ingredient sees both tables, and each Indian food's other names ("atta", "maida", "toor dal"). Plain "wheat flour" or "atta" is whole wheat flour, never refined flour; a dish's flour is named by how it is milled (whole wheat flour, all-purpose flour). A food the tables give no fibre value for is never counted as 0 fibre: another match of the same food is preferred, else the match call's estimate of its fibre, else the closest USDA food's.
+- The 727 dishes of the planner's catalog come with their numbers and a man's usual portion (`server/catalog-numbers.json`, built by `scripts/build-catalog-numbers.ts`): a catalog dish costs no model call. A dish's measure is how it is served: rice dishes (biryani, pulao too) by the bowl, breads and filled breads by the piece, a curry eaten with bread (pav bhaji, keema pav, chole bhature) by the bowl with its bread counted in, drinks by the cup, chutneys and pickles by the tablespoon, about 2 tablespoons for an adult (before: a 150 ml bowl of chutney each).
+- 334 of the catalog's dishes, the everyday ones and more, now take their numbers from 1-3 real home recipes each, read once as the dish-numbers eval's key is (owner, 16 Dec): the median grams per serving across the recipes, valued from the bundled food tables, no model call. The recipes' links and how each yield became one serving are kept in `server/catalog-recipes.json`; each catalog dish says whether its numbers are from recipes or the model, and the other 393 keep the model's. After an audit (16 Dec), 32 of them were corrected: greens keep their cooking water (Haak was 2.3x too dense), idiyappam dishes count cooked idiyappam as ~35% rice flour, water the method adds is counted, frying oil is what the food takes up (not the whole pan, and no longer left out), bone-in dishes weigh their bones as served, phirni is reduced further; and an adult's portion of a large piece is smaller (Aloo tikki 1.5, Aloo samosa 2, Sambar idli 3, Vegetable adai, Kanchipuram idli and Kallappam 2).
+- Dish numbers are read with general home-kitchen rules (catalog review, 16 Dec): grams are raw or dry as bought, never cooked rice (a flavoured or fried rice is about 40-45 g raw rice a bowl); a bowl of dal, whole beans, chickpeas or dried peas alike holds about 20-25 g of dry pulse, as the home recipes of the dish-numbers key do (a butter-and-cream dal about 20 g with 5 g each of butter and cream), a sprouted-bean curry or a tamarind vegetable-and-lentil stew about 15 g, a gram-flour curry 10-15 g and gram flour cooked thick as its own dish about 10 g; a dal, legume curry, rice-and-lentil one-pot or gram-flour dish takes 2-5 g of fat a bowl; a rice-and-lentil one-pot or a semolina porridge 25-30 g of grain and pulses together (with both, about 15 g each); a bowl of a rice-and-meat dish about 30-35 g raw rice and 35-40 g meat; a tablespoon of a ground chutney about 5 g of coconut, nuts or pulses; a curry with bread is a bowl with all its bread counted; a dried pulse is valued dried, not as the fresh vegetable; goat or mutton is domestic goat or lamb, never game meat; no beef or pork unless the dish's name or region says so; an adult eats several small fried or steamed pieces, not 1; the specific dal, never plain "lentils"; soya chunks are defatted soy flour and a flatbread's corn flour is maize flour, not starch. 220 catalog dishes were read again with them, and the 106 dal, legume, gram-flour, sambar, rasam, kootu, kadhi and khichdi dishes once more after the pulse grams were set to the key.
+- A catalog dish your family already had, with numbers from the planner's older whole-dish estimate, now takes the catalog's numbers. Numbers or portions your family gave always stay.
+- When someone is short of a target, the plan's fix may use up to 8 catalog dishes rich in what they are short of that keep the house's food rules; the planner chooses, nothing is forced.
+- Targets only as you state them. Any number is a target the planner works to meet by changing dishes (and, when fixing a plan, one person's portion at a meal): "at least 70 g protein", "try to keep carbs under 120" and "about 1800 kcal" all count the same. Words with no number ("more protein", "lighter dinners") are a wish like any other ("more paneer"), and the planner may use the numbers to judge it. A number is saved once, as the target. Nothing is ever marked as failed.
+- Meals away from home are not counted.
+- An amount in a dish's name ("100 g roasted soybeans", "2 cups poha") is never a number of servings. A count of servings in a name ("Four boiled eggs") is judged by the numbers estimate, which counts one of them and puts the count in each tracked person's portion; "Five spice chicken" is one dish. The planner no longer puts amounts in dish names.
+- Every new dish counts against your new dishes a week, not only the ones found for a target. The planner says which dishes it planned are new to your family; a dish in your dish book or plan history by name is always yours. The first two weeks from your first plan are not held to it.
+- Turning tracking back on ("track our food again") reads the family's portions back again, and changes no meals when your target and portions are the same.
+- When tracking turns on, the planner reads back what it assumed, once for the whole house, from tomorrow's plates: "I have assumed adult portion sizes for you and Ravi, child for Anu, and elder for Paati, correct me if I am wrong." (the life stage from Flock's age, else the one the estimate sized the portions for; anyone with neither is listed first, without one), then each meal with one line a person, "Breakfast:" then "You: Aloo paratha 2 · Curd ½ bowl". Your own as "you", others by name. When tomorrow has no home meal, the next planned day, named. Anyone away for a meal is left out of it.
+- A number said once is kept once, as the target: the planner is told never to save it again as a wish. A wish beside it in the same words ("about 1800 kcal and more fibre", "120 g carbs max, and no sweets at dinner") is kept whole.
+- A wish with no number ("more protein") is judged against where the person was when they said it.
+- Where someone is on a target is said to them as "you", and only in the reply to the message that caused it.
+- The Butler can pass on a note of its own (`from: "butler"`); the planner reads it for context and never saves it as anyone's words.
+- When your own dishes can't meet a target, the planner looks for a few real dishes that would (one web search for the message, built only from the meal's time, the nutrient and the foods you avoid; your cuisine and diet are judged from your rules and words by the model that picks dishes, never sent to the search; the nutrient: never names, ages or health reasons), drops any your rules keep off, and may use them within your new dishes a week. It then tells you plainly where the person is ("… is at about 52 g protein on most days (aim ≥70 g)."), never "The plan already fits that.", and offers the ones it didn't use once ("Want me to add … to …'s breakfasts?"). Say yes and they are your dishes for later plans. The app now declares `"search": true`; on a Flock with no search it suggests from the model's own knowledge.
+- Every planned day is in the plan message. A week planned from tomorrow lost its last day (a Tuesday) when the message was sent on a Tuesday with nothing left planned that day.
+- Shown as one line per tracked person per day in the plan message and at `GET /api/plan/nutrition`, which now also lists the house's people with who is tracked and their aims.
+- A new Week page. On a computer: every day down the left with its Breakfast, Lunch and Dinner, and the day you pick on the right with its nutrition. On a phone: the seven days as a strip at the top, the day's meals, then its nutrition. Each meal has Edit: take a dish off with ×, add one with +, then Done.
+- The Week page's nutrition is one panel with a tab per person of the house (owner, 16 Dec; mockup "Week page — person tabs"): their bird and name, with a red dot on a day they are off an aim they stated (green when they meet it). A tab is that person's day: one ring set, calories outside and protein inside, split into a part per meal, with the numbers beside it. Someone with an aim sees "67 g of ≥80 g" and "13 g short" in red or "Aim met" in green; someone with none sees the number and "No aim · split by meal", never red or green. A day with a meal eaten out (or ordered in, or away) shows "Home meals only" and is not judged. Under the rings, "Adult portions assumed · tap a dish to change", then a plate per meal with that person's own dishes ("Own dish: vegetable pulao instead of the soup") and their portions as chips ("1 bowl paneer bhurji", "2 toast"), each meal's kcal and protein on its line; a meal eaten out is the hotel bell, not counted. Tap a chip for − and + (half a piece at a time, quarters of a bowl, cup or spoon; a chip shows a bowl's quarters, ¾ or 1¾, and a piece's halves): each tap saves it as their portion of that dish at every meal from now, the rings follow at once, and a toast offers Undo. A dish with no portion yet says "not counted" and is set the same way. The Details table is gone. On a phone: the date strip, then tabs "Menu" (the day's meals for the house, with Edit) and one per person. The header says "Nutrition on for the whole family"; with nutrition off the page shows the meals only. Under a meal in the week, who has a dish of their own ("Anay: vegetable pulao"). The dish panel keeps whole-house edits only. `POST /api/plan/portions { who, dish, count, unit? }` keeps a portion (no model call); `GET /api/plan/nutrition` now gives each plate dish by dish (the person's count, the measure and that portion's numbers), their own dishes and whether it is packed, and each person's life stage.
+- The planner no longer writes the chat reply. `planner_tell`, `planner_update_plan` and `planner_plan` answer facts (`saved`, `changed`, `still_short`, `ask`, `notes`) and one `view` of the plan (or of someone's portions) that the Butler sends unchanged; the Butler writes the reply in its own words. No canned lines ("The plan already fits that.", "Updated the plan:", "Great, here's the rest of the week"), and no reply model call. Nothing in a chat turn's answer is posted by Flock word for word.
+- A message said again is read again: a second "yes" or "show me this week's plan" was dropped as already read because lines were known by their words. Lines are now known by their message id; only a line with no id is known by its words, for 10 minutes (a retried call).
+- Starting or stopping nutrition tracking for the family is its own quick step (`planner_set_tracking { on, who? }`): nothing is planned again. Turned on, everyone's portions of the plan's dishes are assumed for their age where they have none and read back at once; a tracking ask with a target ("track my protein, at least 75 g") still goes to the planner's usual read.
+- Upgrade 5.7.1: a home where anyone was tracked has the family's switch on; targets, wishes and portions are kept.
+- When fixing a plan for a target, the planner may change one person's portion of a dish at one meal ("4 boiled eggs at breakfast, usually 2") as well as dishes (owner, 16 Dec). Its size is the planner's judgement, told to keep a portion a real person of that age would eat and to prefer another dish over an oversized one; no limit in code. A count the family set always wins. It is that person's portion at that meal only, shown on the Week page like any portion and editable there, and the answer's `changed` says it in plain words (`portions` on the meal). Dish names still never carry a count.
+- "He is diabetic, keep his carbs under N g" is saved as the need "Diabetic" and the target, no longer as a need that repeats the number.
+- A wish said again (when it is already saved, sent back as saved), or tracking turned off in a message, no longer plans the whole week again: nothing changes and nothing is owed. A wish said in other words is a change.
+- Only dishes on the plan you get are kept in your dish book: the dishes of a try the planner threw away no longer are.
+- No more food kinds (bread, rice, dal and so on): a portion said for one dish no longer stands for every dish of its sort, and a plain staple (roti, rice) is new to a family like any other dish until they have had it.
+- The model judges what words mean; code computes and stores (owner: few code checks, they make the planner rigid across families). A dish correction ("our curry has peas") names a planned or kept dish exactly, or asks which; what a dish has in it, whose "I" or "my" it is, which nutrients a wish is about and a person's life stage are read by the model in any language, not matched against English or regional word lists. Plans rank a hard food rule first, always: a plan that breaks an allergy, diet, faith or "No X" rule never beats one that keeps it, whatever the numbers. Where someone is on a target is said for the days the plan shows and for the people the message was about.
+- Portions by life stage and sex (owner, 16 Dec): each catalog dish holds one portion, a man's, and everyone else has a share of it: a woman or a teen girl ¾, a teen boy 1, an elder ⅔, a child (4-12) ½, a toddler (1-3) ⅓, rounded to the nearest ½ piece or ¼ bowl, never 0 (a teen or an adult whose sex is not known: ⅞). Besan chilla and paratha are 3 for a man, 2 for a woman; roti, phulka, chapati and idli 4; a bowl of dal, rice, sabzi or curd 1. 84 piece dishes had their portion checked against home eating (chillas 1 → 3, parathas 1 → 3, puri 3 → 4, bhatura 1 → 2, sandwiches and toast 1 → 2 and more). An infant is not planned: shown, never counted. A person the family said something about their build or appetite ("eats a lot", "small eater") still has their portions judged from their stage's usual count.
+- Who is who for portions: the read keeps each person's sex (man or woman, a boy or a girl too), whether someone whose age was not said is clearly an adult, and what the family said about their build or appetite, from the family's own words ("my wife Ekta", "my four year old son Anay"), beside their age. Homes set up before get them from upgrade 5.7.5: one small model call over each person's saved notes and relation, filling only what is missing; if the call fails nothing changes (portions as before) and it is tried again at the next start or plan. The call is told who set up the planner and how everyone relates to them, and who said each quote, so "his wife" makes him a man (live run 7: the owner was left with no sex and got an adult's ⅞). Whoever set up the planner and anyone married is an adult; a grandparent or parent-in-law whose age was not said is an elder; a school year counts as an age (class N is about N + 5). Upgrade 5.7.6 runs the same fill again for homes that already had 5.7.5 (only what is still missing; no second call when both run together).
+- A dish not in the catalog is sized for each person's own stage (a woman, a teen boy), not just "adult" (live run 7: Paneer tikka got a woman 4 pieces). A portion a revise raises at one meal keeps the dish's measure and the person's stage, like their other portions.
+- A portion raised to meet a target stays near that person's usual portion: a small step up or down, never one for a bigger eater; a bigger gap gets a different dish rich in what is short, or stays short (live run 6 fixes eval: a woman's breakfast went to 4 besan chilla and her lunch to 2 bowls of rajma).
+
 ## 5.6.3-beta.6
 
 - Whether a grocery app is connected is now checked with your Flock each time the planner needs it, so it is always right. An app that was signed out no longer counts as connected, and one connected by anyone in the family counts for the whole home.

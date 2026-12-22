@@ -19,7 +19,7 @@ export type Db = BunSQLiteDatabase<any>;
 export type Emit = (table: string, id: string, op: "insert" | "update" | "delete", by: string) => void;
 
 /** What the pages read of the family: the names of the people and groups, and the meals of the day, in order. */
-export type FamilyView = { people: { name: string }[]; slots: { name: string }[] };
+export type FamilyView = { people: { name: string }[]; slots: { name: string; for?: string[] }[] };
 export type HouseRow = typeof house.$inferSelect;
 /** One visit of the cook: when they come, and the meals that visit makes when the family said. */
 export type CookVisit = { at: string; meals?: string[] };
@@ -305,5 +305,9 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
 
 /** The household model as the pages read it: names and the meals of the day only. */
 export function familyView(h: Household): FamilyView {
-  return { people: h.tree.filter((n) => n.kind !== "household").map((n) => ({ name: n.name })), slots: slotsToRead(h.routine.meals).map((m) => ({ name: m.name })) };
+  return { people: h.tree.filter((n) => n.kind !== "household").map((n) => ({ name: n.name })), slots: slotsToRead(h.routine.meals).map((m) => {
+    // A slot for some people alone names them (the Week page names the person of a one-person slot).
+    const who = (m.for ?? []).map((id) => h.tree.find((n) => n.id === id)?.name).filter((x): x is string => !!x);
+    return { name: m.name, ...(who.length ? { for: who } : {}) };
+  }) };
 }

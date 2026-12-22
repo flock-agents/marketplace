@@ -2,14 +2,14 @@
 // chat answer says "Saved: ..." or "Saved for ...". What is kept is unchanged. Then, the same day: "Why are we hardcoding these
 // things. Planner should send to Butler and Butler can use its judgement to answer in its own words for these preferences." The
 // planner words no acknowledgement of its own ("Got it.", "The plan already fits that." alone): its answer carries `kept`, the
-// facts kept with their scope and whether the plan fits, and `kept_say`, how the Butler answers them in its own words. With
-// update_plan owed, `kept` comes with update_plan's answer; before the first plan nothing is noted (the setup's next step follows).
+// facts kept with their scope and whether the plan fits, and `kept_say`, how the Butler answers them in its own words. Before
+// the first plan nothing is noted (the setup's next step follows). (Owner, 21 Dec 2026: no update is owed by tell any more.)
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { fakeModel } from "./fakeModel.fixture";
 import { ASSISTANT } from "./householdStore";
 import { prepHabits } from "./prepBook";
-import { keptSay, UPDATE_PLAN_NEXT } from "./routes";
+import { KEPT_SAY } from "./routes";
 
 const NOW = () => new Date("2026-12-08T12:00:00+05:30");
 const nothing = { touches: [], answered: [], saved: [] };
@@ -20,7 +20,7 @@ const seen = (r: any): any => { answers.push(r); return r; };
 
 /** A home whose setup is over: the first plan went out last week and was OK'd. `ahead`: a meal planned tomorrow. */
 async function settled(read: object, ahead = false, more: Record<string, unknown[]> = {}) {
-  const k = await boot({ model: fakeModel({ read: [read], score: [allPass([LUNCH])], reply: [{ message: "", question: "" }], ...more }), now: NOW });
+  const k = await boot({ model: fakeModel({ read: [read], reply: [{ message: "", question: "" }], ...more }), now: NOW });
   const s = k.planner.week.households.load();
   k.planner.week.households.save({ ...s, setup: { ...s.setup, firstPlan: { from: "2026-12-01", to: "2026-12-03" }, settledAt: "2026-12-01T10:00:00.000Z",
     doneAt: "2026-12-02T10:00:00.000Z" } }, "test");
@@ -35,35 +35,8 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
     expect(r.message).toBeUndefined();
     expect(r.kept).toEqual({ facts: ["no onion"], plan: null });
     // After the first plan (owner 19 Dec): one reply of the Butler's, with any facts.
-    expect(r.kept_say).toBe(keptSay("facts"));
+    expect(r.kept_say).toBe(KEPT_SAY);
     expect(k.planner.week.households.load().household.tree[0].needs.map((n) => n.text)).toContain("No onion");
-  });
-
-  it("a need with a plan ahead: tell notes nothing (the update is owed); update_plan's answer carries it, and that the plan fits", async () => {
-    const k = await settled({ ...nothing, needs: { upsert: [NEED] } }, true);
-    const r = seen(await k.op("tell", { lines: [{ id: "a", text: "we don't eat onion", who: "Asha" }] }));
-    expect(r.message).toBeUndefined();
-    expect(r.kept).toBeUndefined();
-    expect(r.next).toBe(UPDATE_PLAN_NEXT);
-    const done = seen(await k.op("update_plan", { meals: r.plan_update.meals }));
-    expect(done.message).toBeUndefined();
-    expect(done.kept).toEqual({ facts: ["no onion"], plan: "already fits" });
-    expect(done.kept_say).toBe(keptSay("facts"));
-    expect(done.facts.notes).toEqual(["The plan already fits that."]);
-  });
-
-  it("a one-time meal change owed: update_plan's answer says the plan changed, with what was asked and its scope", async () => {
-    const pasta = { ...LUNCH, dishes: ["Pasta"], plates: [{ who: "household", dishes: ["Pasta"] }] };
-    const touch = { date: "2026-12-09", meal: "Lunch", want: "pasta", remove: [], keep: "this_time" };
-    const k = await settled({ ...nothing, touches: [touch] }, true, { plan: [{ meals: [pasta] }], revise: [{ meals: [pasta] }], score: [allPass([pasta])] });
-    const r = seen(await k.op("tell", { lines: [{ id: "a", text: "make wednesday lunch pasta", who: "Asha" }] }));
-    expect(r.message).toBeUndefined();
-    expect(r.kept).toBeUndefined();
-    const done = seen(await k.op("update_plan", { meals: r.plan_update.meals }));
-    expect(done.message).toBeUndefined();
-    expect(done.facts.changed).toEqual([{ date: "2026-12-09", day: "Wednesday", meal: "Lunch", dishes: "Pasta" }]);
-    expect(done.kept).toEqual({ facts: ["Wednesday lunch: pasta, for this Wednesday only"], plan: "changed" });
-    expect(done.kept_say).toContain("in the same reply as `facts`");
   });
 
   it("what a dish on the plan has in it: the fact, nothing planned for it now", async () => {
@@ -71,7 +44,6 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
     const r = seen(await k.op("tell", { lines: [{ id: "a", text: "our dal has onion in it", who: "Asha" }] }));
     expect(r.message).toBeUndefined();
     expect(r.kept).toEqual({ facts: ["Dal has onion in it"], plan: null });
-    expect(r.plan_update).toBeNull();
   });
 
   it("a prep habit told in the chat: the habit as a fact, and the habit is kept", async () => {
@@ -108,17 +80,14 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
   });
 
   it("how the Butler is told: its own words, one short line, never \"saved\", no list, no question, never a second message", () => {
-    for (const opens of [false, true, "facts"] as const) {
-      const say = keptSay(opens);
-      expect(say).toContain("in your own words");
-      expect(say).toContain("never the word \"saved\"");
-      expect(say).toContain("no question");
-      expect(say).toMatch(/never (a separate message|as a message of their own)/);
-    }
+    expect(KEPT_SAY).toContain("in your own words");
+    expect(KEPT_SAY).toContain("never the word \"saved\"");
+    expect(KEPT_SAY).toContain("no question");
+    expect(KEPT_SAY).toContain("never a separate message for it");
   });
 
   it("no answer above says Saved or Got it, and none answers a fact with nothing at all", () => {
-    expect(answers.length).toBeGreaterThan(8);
+    expect(answers.length).toBeGreaterThan(6);
     for (const a of answers) {
       expect(JSON.stringify({ ...a, kept_say: undefined })).not.toMatch(/Saved|Got it/);
       if (!a.message && !a.focus && !a.next) expect(a.kept?.facts.length || a.kept?.plan).toBeTruthy();

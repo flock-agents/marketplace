@@ -1,7 +1,7 @@
 // The app's fixed vocabulary and its one setting. No Drizzle or Bun import here: the pages read these too.
 
 /** The newest data upgrade (upgrades.ts). A household row made fresh starts at it: its data is already in that shape. */
-export const DATA_VERSION = "5.6.1.1";
+export const DATA_VERSION = "5.7.13";
 
 /** The meals of a day when the family has named none yet (the setup always asks about these three). */
 export const SLOTS = ["Breakfast", "Lunch", "Dinner"] as const;
@@ -140,5 +140,5 @@ export const OLD_TABLES = ["ingredients", "recipes", "recipe_ingredients", "meal
  *  empty): set_subscription needs a source, and the pill then says just "Subscription". */
 export const SUBSCRIPTION_UNNAMED = "outside the apps";
 
-/** The app's own tables only its routes touch (mountKit privateTables): the household model the cycle writes. */
-export const PRIVATE_TABLES = ["planner_household"];
+/** The app's own tables only its routes touch (mountKit privateTables): the household model the cycle writes, and the ingredient values the dish numbers read. */
+export const PRIVATE_TABLES = ["planner_household", "ingredient_values"];

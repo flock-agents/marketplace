@@ -16,8 +16,7 @@ describe("replay-v5", () => {
     const plan = (req: ModelRequest) => ({ meals: asked(req).map((t) => ({ ...t, status: "cook", dishes: ["Chapati", "Dal"], plates: [{ who: "household", dishes: ["Chapati", "Dal"] }] })) });
     const fake = fakeModel({
       read: [{ answered: QUESTIONS.map((q) => q.id), touches: [], saved: ["noted"] }],
-      plan: [plan], revise: [plan],
-      score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] }],
+      plan: [plan],
       reply: [{ message: "Here's a start.", question: "" }],
       judge: [{ categories: [{ name: "Dal", why: "which dal?" }] }],
     });
@@ -41,8 +40,7 @@ describe("replay-v5", () => {
   // the conversation from its first plan: the plan is made in it (step 6), and the broken shapes are counted on that plan.
   it("a read that answers nothing still reaches the first plan (two asks at most), and counts the broken shapes on it", async () => {
     const plan = (req: ModelRequest) => ({ meals: asked(req).map((t) => ({ ...t, status: "cook", dishes: ["Egg curry", "Rice"], plates: [{ who: "household", dishes: ["Egg curry", "Rice"] }] })) });
-    const fake = fakeModel({ read: [{ answered: [], touches: [], saved: ["noted"] }], plan: [plan], revise: [plan], judge: [{ categories: [] }],
-      score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] }], reply: [{ message: "Here's a start.", question: "" }] });
+    const fake = fakeModel({ read: [{ answered: [], touches: [], saved: ["noted"] }], plan: [plan], judge: [{ categories: [] }], reply: [{ message: "Here's a start.", question: "" }] });
     const rows: CallRow[] = [];
     const report = await replay("owner-exp25", { model: wrap(fake, rows), rows, now: new Date("2026-12-01T10:00:00"), label: "fake",
       inspect: async (k) => {

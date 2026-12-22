@@ -1,18 +1,16 @@
-// The Shiva family's run on build v5-8 (DeepSeek): three revise calls thought through their whole reply budget and answered nothing
+// The Shiva family's run on build v5-8 (DeepSeek; the revise is gone since 5.8.0-beta.9): three revise calls thought through their whole reply budget and answered nothing
 // (the revise prompt carried the whole household, every meal's plates and the dish ideas); bisi bele bath, their Saturday dish, went
 // on Thursday; Appa's usual ragi dosa never came, then replaced everyone's breakfast; "less spicy for Agastya" showed as a note;
 // Appa's Thursday fast kept a plate because code filled in the plate the model left out; setup never asked the cook's times
 // (owner, 11 Dec: no longer asked; nor, since 18 Dec, whether they make batter or sprouts).
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { fakeModel, said as factsOf } from "./fakeModel.fixture";
 import { emptySetup } from "./householdStore";
-import { PLAN_SYSTEM, planPrompt, REVISE_SYSTEM } from "./plan";
+import { PLAN_SYSTEM, planPrompt } from "./plan";
 import { PLAN_LATER } from "./cycle";
 import { READ_SYSTEM } from "./read";
-import { REPLY_SYSTEM } from "./reply";
 import { mealText } from "./render";
-import { platesText, SCORE_SYSTEM, scorePrompt } from "./score";
 import { setupStatus } from "./setup";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
@@ -40,67 +38,44 @@ const WEEK: PlannedMeal[] = ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-
   meal(d, "Breakfast", ["Idli", "Coconut chutney"], { appa: ["Ragi dosa", "Coconut chutney"] }), meal(d, "Lunch", ["Steamed rice", "Drumstick sambar", "Curd"]), meal(d, "Dinner", ["Phulka", "Palak dal"]),
 ]);
 
-describe("1: the revise call is small and focused", () => {
+// 5.8.0-beta.9: the revise and the scorer are gone; what the plan call is given stays pinned here.
+describe("1: the plan call drops the family's quotes and other meals' plates", () => {
   const failing = WEEK.filter((m) => m.date === "2026-12-03" && m.meal !== "Dinner");
   const targets = failing.map((m) => ({ date: m.date, meal: m.meal, now: m, why: ["appa: fasts Thursdays till evening: nothing on his plate"] }));
   const input = { household: HOUSE, today: "2026-12-01", targets, fixed: WEEK.filter((m) => !failing.includes(m)), history: [], dishNotes: ["Rava upma: too often"], newDishesPerWeek: 2,
     findings: ["Dish Idli comes 5 times: 2026-12-02 Breakfast, 2026-12-03 Breakfast, 2026-12-04 Breakfast.", "Dish Phulka comes 5 times: 2026-12-02 Dinner, 2026-12-04 Dinner."] };
-  const revise = planPrompt(input, "revise");
-  const plan = planPrompt(input, "plan");
+  const plan = planPrompt(input);
 
-  it("only the failing meals with their reasons, the needs there and the findings that name them; the rest as dish names", () => {
-    expect(revise.system).toBe(REVISE_SYSTEM);
-    expect(revise.user).toContain("- 2026-12-03|Breakfast\n  now: Idli, Coconut chutney, Ragi dosa | plates:");
-    expect(revise.user).toContain("  needs here: veg, less-spicy, oats-or-ragi, thursday-fast\n  failed because: appa: fasts Thursdays till evening");
-    expect(revise.user).toContain("- thursday-fast (Appa): fasts Thursdays till evening [meals: Breakfast, Lunch] [days: Thursdays] [hard]");
-    expect(revise.user).toContain("- Dish Idli comes 5 times");
-    expect(revise.user).not.toContain("Dish Phulka");
-    expect(revise.user).toContain("2026-12-02 Breakfast: Idli (shiva, ankita, agastya only), Coconut chutney, Ragi dosa (appa only)");
-    expect(revise.user).toContain("- Lunch: rice sambar some sabji and curd; Saturday bisi bele bath; cooked by Lakshmi (Mon to Sat, time not said)");
-    for (const bloat of ['"tree"', '"said"', "Dish ideas", "Rava upma: too often"]) expect(revise.user).not.toContain(bloat);
-    expect(revise.user.split("Fixed meals")[1]).not.toContain("| plates");
-    expect(revise.user.length * 3).toBeLessThan(plan.user.length);
-  });
-
-  it("plan and score drop the family's quotes and every other meal's plates; the scorer's household has no second copy of the needs", () => {
+  it("the plan drops the family's quotes and every other meal's plates", () => {
     expect(plan.user).not.toContain('"said"');
     expect(plan.user).toContain('"thursday-fast"');
-    expect(plan.user).toContain("Other meals in this range (fixed, dishes only, do not return them):\n2026-12-02 Breakfast: Idli (shiva, ankita, agastya only)");
-    const score = scorePrompt({ household: HOUSE, plan: WEEK, history: [], toScore: WEEK.slice(0, 1), changeable: [], findings: [] }).user;
-    expect(score).not.toContain('"said"');
-    expect(score).not.toContain('"needs"');
-    expect(score).toContain("Needs checklist:");
-    expect(score).toContain("2026-12-06 Dinner: Phulka, Palak dal");
-    expect(score).not.toContain("2026-12-06 Dinner: Phulka, Palak dal | plates");
+    expect(plan.user).toContain("Other meals in this range (dishes only):\n2026-12-02 Breakfast: Idli (shiva, ankita, agastya only)");
+    expect(plan.user).toContain("2026-12-06 Dinner: Phulka, Palak dal");
+    expect(plan.user).not.toContain("2026-12-06 Dinner: Phulka, Palak dal | plates");
   });
 });
 
 describe("a: a dish kept for a set day", () => {
-  it("the read saves it as a need with its days; the plan, revise and score prompts carry the day and say to honour it", () => {
+  it("the read saves it as a need with its days; the plan prompt carries the day and says to honour it", () => {
     expect(READ_SYSTEM).toContain("A dish they keep for a set day");
     expect(READ_SYSTEM).toContain("a set day changes or adds that need with its days");
-    expect(PLAN_SYSTEM).toContain("comes on that day and not on other days");
-    expect(SCORE_SYSTEM).toContain("comes on that day, not on others");
-    const lunch = { date: "2026-12-03", meal: "Lunch", why: ["variety"] };
-    expect(planPrompt({ household: HOUSE, today: "2026-12-01", targets: [lunch], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 }, "revise").user)
-      .toContain("- bisi-bele-bath-saturday (Household): bisi bele bath on Saturday lunch [meals: Lunch] [days: Saturdays]");
-    expect(scorePrompt({ household: HOUSE, plan: WEEK, history: [], toScore: [], changeable: [], findings: [] }).user)
-      .toContain("- bisi-bele-bath-saturday (Household): bisi bele bath on Saturday lunch [meals: Lunch] [days: Saturdays]");
+    expect(PLAN_SYSTEM).toContain("a set-day dish comes on its day only");
+    const lunch = { date: "2026-12-03", meal: "Lunch" };
+    const user = planPrompt({ household: HOUSE, today: "2026-12-01", targets: [lunch], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 }).user;
+    expect(user).toContain('"id":"bisi-bele-bath-saturday","text":"bisi bele bath on Saturday lunch","meals":["Lunch"],"days":"Saturdays"');
   });
 });
 
 describe("b: a person's usual dish is theirs, beside the family's meal", () => {
-  it("shows as a dish for that person; the prompts say it never replaces the family's meal and the scorer looks for it on their plate", () => {
+  it("shows as a dish for that person; the prompt says it never replaces the family's meal", () => {
     expect(mealText(WEEK[0], HOUSE.tree)).toBe("Breakfast: Idli, Coconut chutney, Ragi dosa for Appa");
-    expect(PLAN_SYSTEM).toContain("It never replaces the\n  family's meal, also when the family asks where it went.");
-    expect(SCORE_SYSTEM).toContain("is kept only when it is on their plate, as their own dish beside the family's");
+    expect(PLAN_SYSTEM.replace(/\s+/g, " ")).toContain("Someone's own dish (their usual dish, what a diet, a visitor or a need requires) is one more dish on their plate only, beside the family's meal, never replacing it.");
   });
 
   it("'where is appa's ragi dosa?': the touched breakfast is planned from what it is now", async () => {
     const read = { touches: [{ date: "2026-12-02", meal: "Breakfast", want: "Appa's own ragi dosa or oats" }], answered: [], saved: ["Appa wants his ragi dosa or oats."] };
     const own = meal("2026-12-02", "Breakfast", ["Idli", "Coconut chutney"], { appa: ["Oats porridge"] });
-    const model = fakeModel({ read: [read], plan: [{ meals: [{ id: "2026-12-02|Breakfast", status: "cook", dishes: own.dishes, plates: own.plates }] }],
-      score: [allPass(WEEK, ["veg"])], reply: [{ message: "Appa has his oats now.", question: "" }] });
+    const model = fakeModel({ read: [read], plan: [{ meals: [{ id: "2026-12-02|Breakfast", status: "cook", dishes: own.dishes, plates: own.plates }] }], reply: [{ message: "Appa has his oats now.", question: "" }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE, setup: { ...emptySetup(), firstPlan: { from: "2026-12-02", to: "2026-12-04" } } }, "test");
@@ -108,15 +83,15 @@ describe("b: a person's usual dish is theirs, beside the family's meal", () => {
     const r = await k.op("tell", { lines: [{ text: "where is appa's ragi dosa or oats in the mornings?", who: "Shiva" }] });
     expect(model.calls[1].user).toContain("- 2026-12-02|Breakfast\n  now: Idli, Coconut chutney | plates:");
     expect(model.calls[1].user).toContain("  family wants: Appa's own ragi dosa or oats");
-    // After the first plan (owner 19 Dec): the changed breakfast as a fact.
-    expect(r.facts.changed.map((m: any) => `${m.meal}: ${m.dishes}`)).toContain("Breakfast: Idli (not for Appa), Coconut chutney (not for Appa), Oats porridge for Appa");
+    expect(factsOf(r)).toContain("Breakfast: Idli, Coconut chutney, Oats porridge for Appa");
   });
 });
 
 describe("c: notes only where a plate differs, never a standing need", () => {
-  it("the planner never writes a standing need as a note, also on a plate that differs; the scorer never asks for one", () => {
-    expect(PLAN_SYSTEM).toContain("are never written as notes, also on a plate that differs");
-    expect(SCORE_SYSTEM).toContain("why never asks for a\n   note");
+  it("the planner never writes a standing need as a note, also on a plate that differs", () => {
+    const flat = PLAN_SYSTEM.replace(/\s+/g, " ");
+    expect(flat).toContain("Needs and preferences are kept by the dishes chosen, never written down.");
+    expect(flat).toContain("A plate's note is only a one-off instruction for this meal that no dish on the plate says; nothing else is a note");
     const same = { ...WEEK[1], plates: WEEK[1].plates.map((p) => (p.who === "agastya" ? { ...p, note: "less spicy" } : p)) };
     expect(mealText(same, HOUSE.tree)).toBe("Lunch: Steamed rice, Drumstick sambar, Curd");
   });
@@ -126,19 +101,13 @@ describe("a fast through a meal: the model's plates are kept as given", () => {
   const thu = (plates: PlannedMeal["plates"]): PlannedMeal => ({ date: "2026-12-03", meal: "Breakfast", status: "cook", dishes: ["Idli", "Coconut chutney"], plates });
   const three = ["shiva", "ankita", "agastya"].map((who) => ({ who, dishes: ["Idli", "Coconut chutney"] }));
 
-  it("Appa's plate left out or empty: he has none, and the scorer sees he has none; no plates at all: everyone eats the meal", async () => {
-    for (const plates of [three, [...three, { who: "appa", dishes: [] }]]) {
-      const text = platesText(HOUSE, thu(plates));
-      expect(text).toContain("  - appa (Appa): no plate at this meal | needs: ");
-      expect(mealText(thu(plates), HOUSE.tree)).toBe("Breakfast: Idli, Coconut chutney");
-    }
-    expect(platesText(HOUSE, thu([]))).toContain("  - appa (Appa): Idli, Coconut chutney | needs: ");
-    expect(PLAN_SYSTEM).toContain("fasts through this meal (a fast till evening at breakfast and lunch) gets a plate with no dishes");
+  it("Appa's plate left out or empty: he has none; the prompt gives a fasting person a plate with no dishes", async () => {
+    for (const plates of [three, [...three, { who: "appa", dishes: [] }]]) expect(mealText(thu(plates), HOUSE.tree)).toBe("Breakfast: Idli, Coconut chutney");
+    expect(PLAN_SYSTEM.replace(/\s+/g, " ")).toContain("Someone fasting through a meal gets a plate with no dishes.");
   });
 
   it("a plan that gives Appa an empty plate on his fast day is saved without his plate", async () => {
-    const model = fakeModel({ plan: [{ meals: [{ id: "2026-12-03|Breakfast", status: "cook", dishes: ["Idli", "Coconut chutney"], plates: [...three, { who: "appa", dishes: [] }] }] }],
-      score: [allPass([], [])], reply: [{ message: "", question: "" }] });
+    const model = fakeModel({ plan: [{ meals: [{ id: "2026-12-03|Breakfast", status: "cook", dishes: ["Idli", "Coconut chutney"], plates: [...three, { who: "appa", dishes: [] }] }] }], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: { ...HOUSE, routine: { ...HOUSE.routine, meals: [HOUSE.routine.meals[0]] } } }, "test");
@@ -180,32 +149,26 @@ describe("d: the cook's time is not asked, nor (owner, 18 Dec) whether they make
   });
 });
 
-describe("can-do: failures left after the loop become one question about what they prefer", () => {
+describe("can-do: failures left after the loop never become can't-do words (round 4: no reply call, no clash question)", () => {
   const CANT = /couldn|could not|not able|unable|didn.t fit|doesn.t fit|not done yet|not possible|taking a bit longer|can.t be done/i;
 
-  it("the plan goes out with its best version and one question (as `confirm` after the first plan); no can't-do words anywhere", async () => {
+  it("the plan goes out with its best version; no can't-do words anywhere", async () => {
     const plan = { meals: WEEK.slice(0, 3).map((m) => ({ id: `${m.date}|${m.meal}`, status: "cook", dishes: m.dishes, plates: m.plates })) };
-    const fails = { ...allPass(plan.meals.map((m, n) => ({ ...WEEK[n], plates: m.plates })), ["veg"]),
-      needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "light-dinner", met: false, why: "Appa's dinner after the fast is not light", meals: [] }] };
     const question = "For Appa's dinner after his fast, would you like moong dal khichdi or a light vegetable soup with phulka?";
-    const model = fakeModel({ plan: [plan], score: [fails], reply: [{ message: "Here is a plan to swap from.", question }] });
+    const model = fakeModel({ plan: [plan], reply: [{ message: "Here is a plan to swap from.", question }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
     // Past the setup questions: a plan asked for during them asks nothing of its own (interview.test.ts).
     k.planner.week.households.save({ ...stored, household: HOUSE, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-08" } } }, "test");
     const r = await k.op("plan", { from: "2026-12-02", days: 1 });
-    expect(model.purposes()).toEqual(["plan", "score", "reply"]);
-    expect(model.calls[2].user).toContain("Still not working (for you only):\n- Appa's dinner after the fast is not light");
-    expect(r.facts.meals.map((m: any) => `${m.meal}: ${m.dishes}`)).toContain("Breakfast: Idli (not for Appa), Coconut chutney, Ragi dosa for Appa");
-    expect(r.confirm).toEqual([question]);
-    expect(JSON.stringify([r.facts, r.confirm])).not.toMatch(CANT);
+    expect(model.purposes()).toEqual(["plan"]);
+    expect(factsOf(r)).toContain("Breakfast: Idli (not for Appa), Coconut chutney, Ragi dosa for Appa");
+    expect(factsOf(r)).not.toContain(question);
+    expect(factsOf(r)).not.toMatch(CANT);
   });
 
-  it("the reply asks only about a clash of their own rules, as a lasting preference, never a dish or day pick, and never says something does not fit; a failed call only says the plan is on its way", () => {
-    expect(REPLY_SYSTEM).toContain("two of their own rules or needs pulling against each other");
-    expect(REPLY_SYSTEM).toContain("never ask them to pick a dish, a day or a meal");
-    expect(REPLY_SYSTEM).toContain("Never say something did not fit, could not be done, is not done yet or is not possible.");
-    expect(REPLY_SYSTEM).not.toContain("say\n  plainly it is not done yet");
-    expect(PLAN_LATER).toBe("Your plan is on its way.");
+  // Round 14 fix 9 (live run 13): nothing retries a failed plan, so it is never promised: they are asked to ask again.
+  it("the Sunday routine's failed plan says it could not be made and asks them to ask again, never that it is on its way", () => {
+    expect(PLAN_LATER).toBe("Next week's plan could not be made just now. Ask me to plan next week and I'll try again.");
   });
 });

@@ -1,50 +1,55 @@
-import { useEffect, useState } from "react";
-import { Button, Card, Confirm, ErrorCard, Field, Icon, Page, Row, Schedule, Skeleton, Stack, Value, safeHref, scheduleAddKey, useApp, useChat, useTable, useToast } from "../flock/ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Card, Confirm, ErrorCard, Field, Icon, Page, Row, Schedule, Skeleton, Stack, Value, safeHref, scheduleAddKey, useApp, useNow, useTable, useToast } from "../flock/ui";
 import { addDays, dayLabel, mondayOf, todayStr } from "../../server/dates";
 import { DishPanel } from "./DishPanel";
 import { PlayLink } from "./Thumb";
 import { lastTimeText } from "../../server/dishText";
-import { agentName, dishNote, linkWeek, mealLines, plannedText, textList, weekTitle, weekToOpen } from "./format";
+import { agentName, dishNote, mealLines, plannedText, platesLink, textList, weekTitle } from "./format";
+import type { NutritionAnswer } from "./personDay";
+import { ownLine } from "./portions";
+import { mealPast } from "./mealPast";
 import { send, useLive, why, type DishView, type Family, type MealView, type RecipeRow, type WeekView } from "./shared";
 
 /** What is open in the schedule: a meal by its id (with one of its dishes, or a new one, being edited), or an add spot (a day,
  *  and the slot tapped if any) with the slot the new dish goes in. */
 type Open = { meal: string; dish?: string } | { date: string; tapped?: string; slot?: string } | null;
 const sameSlot = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** The row under a day's meals that opens its Plates page: a row of the schedule whose slot is none of the house's, so it sorts last. */
+type PlatesRow = { id: string; date: string; plates: true };
+type WeekRow = MealView | PlatesRow;
+const isPlates = (r: WeekRow): r is PlatesRow => "plates" in r;
+const PLATES = "Plates";
 
-/** The week as a schedule of every day (every day is planned): each meal with its dishes named once and, under them, only what differs from
- *  everyone eating it (a person's portions, a dish for one person); an ordered-in meal muted. A meal opens in place,
- *  its dishes editable there. */
+/** Today and the six days after it (owner, 22 Dec: mockup "Meal Planner week list"), as stage's week list: Today and Tomorrow big,
+ *  the later days compact, days with nothing folded. Each meal with its dishes named once and, under them, only what differs
+ *  from everyone eating it; an ordered-in meal muted; today's meals already over (mealPast.ts) greyed. A meal opens in place, its
+ *  dishes editable there. With the family's nutrition on, a Plates row under each day's meals opens that day's Plates page
+ *  (PlatesPage.tsx: a tab per person, the numbers and the drawn plate per meal). The range spans two weeks: both are read. */
 export function WeekPage() {
-  const thisWeek = mondayOf(todayStr());
-  // The planned week: the one the link names ("#/week?week=…", the Sunday message), else next week. The page opens on it when
-  // nothing is planned in this week from today on (a Sunday, or a first week planned mid-week for the next).
-  const [planned] = useState(() => linkWeek(typeof location === "undefined" ? "" : location.hash) ?? addDays(thisWeek, 7));
-  const [weekStart, setWeekStart] = useState(thisWeek);
-  const [chosen, setChosen] = useState(false);
-  const week = useLive<WeekView>(`weeks/${weekStart}`, ["slot_days", "slot_dishes", "dish_ingredients", "library"]);
-  const other = useLive<WeekView>(`weeks/${planned}`, ["slot_days"]);
-  const family = useLive<Family>("family", ["house", "people", "slots"]);
+  const now = useNow();
+  const today = todayStr(new Date(now));
+  const last = addDays(today, 6);
+  const thisWeek = mondayOf(today), nextWeek = addDays(thisWeek, 7);
+  const week = useLive<WeekView>(`weeks/${thisWeek}`, ["slot_days", "slot_dishes", "dish_ingredients", "library"]);
+  const next = useLive<WeekView>(`weeks/${nextWeek}`, ["slot_days", "slot_dishes", "dish_ingredients", "library"]);
+  // Who has plates (with the family's switch on, everyone) and each one's own dishes at a meal (GET /api/plan/nutrition).
+  const nutrition = useLive<NutritionAnswer>(`plan/nutrition?from=${today}&to=${last}`, ["slot_days", "slot_dishes", "library", "house", "planner_household"]);
+  const family = useLive<Family>("family", ["house", "people", "slots", "planner_household"]);
   const recipes = useTable<RecipeRow>("saved_recipes", { limit: 500 });
   const agent = agentName(useApp().display);
-  const chat = useChat();
   const toast = useToast();
   const [open, setOpen] = useState<Open>(null);
   const [asking, setAsking] = useState<{ date: string; slot: string; dishes: number } | null>(null);
+  // The open meal's editing session, sent with each of its saves: a dish taken off and one added while it is open is one swap.
+  const openKey = open ? ("meal" in open ? open.meal : `${open.date}|${open.slot ?? ""}`) : null;
+  const editSession = useRef<string | null>(null);
+  useEffect(() => { editSession.current = openKey ? `${openKey}|${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` : null; }, [openKey]);
 
-  const go = (to: string) => { setOpen(null); setChosen(true); setWeekStart(to); };
-  // Decided once, before the family picks a week themselves.
-  useEffect(() => {
-    if (chosen || weekStart !== thisWeek) return;
-    const to = weekToOpen({ thisWeek, today: todayStr(), planned, current: week.data, other: other.data });
-    if (to === null) return;
-    setChosen(true);
-    if (to !== thisWeek) setWeekStart(to);
-  }, [chosen, weekStart, thisWeek, planned, week.data, other.data]);
-  const done = () => { setOpen(null); void week.refetch(); };
+  const refetch = () => { void week.refetch(); void next.refetch(); void nutrition.refetch(); };
+  const done = () => { setOpen(null); refetch(); };
   const orderIn = async (date: string, slot: string, on: boolean) => {
     // The same change as the agent's set_slot_day: ordered in takes its dishes off; cooked at home again plans its dishes.
-    try { await send("slot-days", { date, slot, skip: on ? "ordered_in" : null }); setOpen(null); void week.refetch(); }
+    try { await send("slot-days", { date, slot, skip: on ? "ordered_in" : null }); setOpen(null); refetch(); }
     catch (e) { toast.show({ message: `Couldn't save: ${why(e)}`, tone: "danger" }); }
   };
   /** A dish's video: the dish's own (kept by its name across weeks), else the first link of the recipe it points at. Only a
@@ -62,17 +67,37 @@ export function WeekPage() {
     return shown.length ? <Row>{shown.map(({ d, link }) => <PlayLink key={d.id} href={link!.href} thumbnail={link!.thumbnail} label={`Watch the ${d.name} video`} />)}</Row> : null;
   };
 
+  // The weeks the seven days fall in (this week alone on a Monday), and their days from today on.
+  const weeks = [week.data, nextWeek <= last ? next.data : null].filter((w): w is WeekView => !!w);
+  const days = weeks.flatMap((w) => w.days).filter((d) => d.date >= today && d.date <= last);
   const everyone = (family.data?.people ?? []).map((p) => p.name);
-  const today = todayStr();
-  const meals = (week.data?.days ?? []).flatMap((d) => d.meals).filter((m) => m.ordered_in || m.dishes.length);
+  const meals = days.flatMap((d) => d.meals).filter((m) => m.ordered_in || m.dishes.length);
   // The house's slots in planning order (Breakfast, Lunch and Dinner until any is saved); any other slot a meal was planned in after them.
   const saved = (family.data?.slots ?? []).map((s) => s.name);
   const slots = saved.length ? saved : ["Breakfast", "Lunch", "Dinner"];
   for (const m of meals) if (!slots.some((s) => sameSlot(s, m.slot))) slots.push(m.slot);
   const slotOf = (m: MealView) => slots.find((s) => sameSlot(s, m.slot)) ?? m.slot;
-  const status = week.data?.status ?? null;
-  const subtitle = status === null ? `Not planned yet · ask ${agent} to plan it`
-    : `${week.data?.planned_at ? plannedText(week.data.planned_at) : "Planned"} · tell ${agent} to change anything`;
+  // A Plates row under a day with a meal cooked at home, whenever the family's nutrition is on (someone has plates).
+  const people = nutrition.data?.people ?? [];
+  const tracked = people.filter((p) => p.tracked);
+  const platesRows: PlatesRow[] = tracked.length
+    ? [...new Set(meals.filter((m) => m.dishes.length).map((m) => m.date))].map((date) => ({ id: `plates-${date}`, date, plates: true }))
+    : [];
+  const rows: WeekRow[] = [...meals, ...platesRows];
+  const plates = nutrition.data?.plates ?? [];
+  const past = (m: MealView) => mealPast(slotOf(m), m.date, today, new Date(now));
+  const greyed = (m: MealView, node: ReactNode) => (past(m) ? <span className="pl-past">{node}</span> : node);
+  /** Under a meal's dishes: what differs from everyone eating them, and (nutrition on) whose plate has a dish of their own. */
+  const secondary = (m: MealView) => {
+    const own = m.ordered_in ? null : ownLine(plates, m.date, m.slot, (who) => people.find((p) => p.who === who)?.name ?? who);
+    return [mealLines(m, everyone).secondary, own].filter(Boolean).join(" · ") || undefined;
+  };
+
+  const planned = weeks.filter((w) => w.status !== null);
+  const at = planned.map((w) => w.planned_at).filter((t): t is string => !!t).sort().pop();
+  const subtitle = !planned.length ? `Not planned yet · ask ${agent} to plan it`
+    : `${at ? plannedText(at) : "Planned"} · tell ${agent} to change anything`;
+  const draft = planned.some((w) => w.status === "draft");
   const opened = open && "meal" in open ? meals.find((m) => m.id === open.meal) : undefined;
 
   const mealPanel = (m: MealView, editing: string | undefined) => (
@@ -83,8 +108,8 @@ export function WeekPage() {
         {m.ordered_in ? <p className="pl-quiet">Ordered in: nothing is cooked or bought for it.</p> : (
           <>
             {m.dishes.map((d) => {
-              if (editing === d.id) return <DishPanel key={d.id} dish={d} dishes={m.dishes} at={{ date: m.date, slot: m.slot }} onDone={done} />;
-              const link = linkOf(d), note = dishNote(d), last = lastTimeText(d.last_time);
+              if (editing === d.id) return <DishPanel key={d.id} dish={d} dishes={m.dishes} at={{ date: m.date, slot: m.slot }} portions={!tracked.length} edit={editSession.current} onDone={done} />;
+              const link = linkOf(d), note = dishNote(d), lastTime = lastTimeText(d.last_time);
               return (
                 <div className="pl-dish" key={d.id}>
                   <Stack gap="xs">
@@ -93,13 +118,13 @@ export function WeekPage() {
                       {note ? <span className="pl-quiet">{note}</span> : null}
                       {link ? <a className="pl-chip" href={link.href} target="_blank" rel="noopener noreferrer"><Icon name="play" size={12} />{link.text}</a> : null}
                     </Row>
-                    {last ? <span className="pl-quiet">{`Last time: ${last}`}</span> : null}
+                    {lastTime ? <span className="pl-quiet">{`Last time: ${lastTime}`}</span> : null}
                   </Stack>
                   <Button size="sm" variant="ghost" icon="pencil" onClick={() => setOpen({ meal: m.id, dish: d.id })}>Edit</Button>
                 </div>
               );
             })}
-            {editing === "new" ? <DishPanel key={`${m.id}-new`} dish={null} dishes={m.dishes} at={{ date: m.date, slot: m.slot }} onDone={done} />
+            {editing === "new" ? <DishPanel key={`${m.id}-new`} dish={null} dishes={m.dishes} at={{ date: m.date, slot: m.slot }} portions={!tracked.length} edit={editSession.current} onDone={done} />
               : <Row><Button size="sm" variant="ghost" icon="plus" onClick={() => setOpen({ meal: m.id, dish: "new" })}>Add a dish</Button></Row>}
           </>
         )}
@@ -116,7 +141,7 @@ export function WeekPage() {
       )}
       {o.slot ? (
         <>
-          <DishPanel key={`${o.date}-${o.slot}`} dish={null} dishes={meals.find((m) => m.date === o.date && sameSlot(m.slot, o.slot!))?.dishes ?? []} at={{ date: o.date, slot: o.slot }} onDone={done} />
+          <DishPanel key={`${o.date}-${o.slot}`} dish={null} dishes={meals.find((m) => m.date === o.date && sameSlot(m.slot, o.slot!))?.dishes ?? []} at={{ date: o.date, slot: o.slot }} portions={!tracked.length} edit={editSession.current} onDone={done} />
           <Row><Button size="sm" variant="ghost" onClick={() => void orderIn(o.date, o.slot!, true)}>{`${o.slot} is ordered in`}</Button></Row>
         </>
       ) : <Row><Button size="sm" variant="ghost" onClick={() => setOpen(null)}>Cancel</Button></Row>}
@@ -127,33 +152,29 @@ export function WeekPage() {
     : open && "date" in open
       ? { at: scheduleAddKey(open.date, open.tapped), label: `Add a dish on ${dayLabel(open.date)}`, onClose: () => setOpen(null), content: addPanel(open) }
       : null;
+  const names = tracked.map((p) => p.name).join(" · ");
 
   return (
     <Page
-      title={weekTitle(weekStart)} subtitle={subtitle}
-      actions={
-        <Row>
-          {status === "draft" ? <Value kind="select" value="Draft" tones={{ Draft: "warning" }} /> : null}
-          {weekStart === thisWeek
-            ? <Button size="sm" variant="soft" icon="calendar" onClick={() => go(addDays(weekStart, 7))}>Next week</Button>
-            : <Button size="sm" variant="soft" icon="calendar" onClick={() => go(thisWeek)}>This week</Button>}
-        </Row>
-      }
+      title={weekTitle(today)} subtitle={subtitle}
+      actions={draft ? <Value kind="select" value="Draft" tones={{ Draft: "warning" }} /> : undefined}
     >
       {week.error && !week.data ? <ErrorCard title="Couldn't load the week" message={week.error} onRetry={() => void week.refetch()} />
         : !week.data ? <Skeleton variant="card" lines={6} />
         : (
-          <>
-            <Schedule rows={meals} today={today} from={weekStart} days={7} date={(m) => m.date} slot={slotOf} slots={slots}
-              title={(m) => mealLines(m, everyone).title}
-              secondary={(m) => mealLines(m, everyone).secondary}
-              tone={(m) => (m.ordered_in ? "muted" : "neutral")}
-              trailing={videos}
+          <div className="pl-week">
+            <Schedule<WeekRow> rows={rows} today={today} from={today} days={7} date={(r) => r.date} slot={(r) => (isPlates(r) ? PLATES : slotOf(r))} slots={slots}
+              title={(r) => (isPlates(r) ? <span className="pl-plates-names">{names}</span> : greyed(r, mealLines(r, everyone).title))}
+              secondary={(r) => { if (isPlates(r)) return undefined; const s = secondary(r); return s ? greyed(r, s) : undefined; }}
+              tone={(r) => (isPlates(r) ? "accent" : r.ordered_in ? "muted" : "neutral")}
+              trailing={(r) => (isPlates(r)
+                ? <span className="pl-plates-go" aria-hidden="true" onClick={() => { location.hash = platesLink(r.date); }}><Icon name="chevron-right" size={18} /></span>
+                : videos(r))}
               selectedId={opened?.id}
-              onSelect={(m) => setOpen(opened?.id === m.id ? null : { meal: m.id })}
+              onSelect={(r) => { if (isPlates(r)) { location.hash = platesLink(r.date); return; } setOpen(opened?.id === r.id ? null : { meal: r.id }); }}
               onAdd={(date, slot) => setOpen({ date, tapped: slot, slot })}
               expanded={expanded} />
-          </>
+          </div>
         )}
       <Confirm
         open={!!asking} title={asking ? `Order in for ${asking.slot} on ${dayLabel(asking.date)}?` : ""}

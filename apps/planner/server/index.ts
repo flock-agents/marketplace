@@ -20,7 +20,7 @@ import { weekLink } from "./messages";
 import { routines } from "./routines";
 import { kitStarts } from "./routines/starts";
 import { routineEnv } from "./routines/ctx";
-import { sdkDecide, sdkModel } from "./model";
+import { sdkSearch, sdkModel } from "./model";
 import { appJobs, householdOf, shopPlatform } from "./platform";
 import { mountShopReads, shopReadJobs } from "./shopReads";
 import { afterRead, mountRefillRoutes } from "./refill";
@@ -64,8 +64,10 @@ orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
 const attached = () => (flock.env.agent?.id ? `agent:${flock.env.agent.id}` : null);
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).
 const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath,
-  household: () => householdOf(flock.platform), now: () => new Date(), decide: (req) => sdkDecide(flock.platform)(req), learn: (key, value) => { kit.settings.learn(key, value); },
+  household: () => householdOf(flock.platform), now: () => new Date(), search: (req) => sdkSearch(flock.platform)(req), learn: (key, value) => { kit.settings.learn(key, value); },
   attached });
+// The data upgrades that need the model (upgrades.ts runModelUpgrades), after the boot's; each turn tries again while one is due.
+void planner.upgrade();
 routineEnv.basePath = flock.env.basePath;
 routineEnv.shops = async () => { await readShops(); };
 routineEnv.week = planner.week;
@@ -94,7 +96,7 @@ const reads = mountShopReads(flock.hono, kit.db, kit.emitChange, { platform: () 
   // When a read ends: the main app learned, and the refill question due once per home, for the next morning message (refill.ts).
   readDone: afterRead({ db: kit.db, households: planner.week.households, learn: (key, value) => { kit.settings.learn(key, value); }, log: (l) => console.log(`[planner] ${l}`) }) });
 mountRefillRoutes(flock.hono, planner.week.households);
-mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true, reads, link: (w) => weekLink(flock.env.basePath, w),
+mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true, reads, idle: () => planner.cycle.idle(), link: (w) => weekLink(flock.env.basePath, w),
   household: () => householdOf(flock.platform), attached });
 mountQuestionRoutes(flock.hono, kit.db, kit.emitChange, { households: planner.week.households, now: () => new Date() });
 mountReminderTimeRoute(flock.hono, kit.db, kit.emitChange, { platform: () => flock.platform });

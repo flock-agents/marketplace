@@ -13,13 +13,13 @@ import { eq } from "drizzle-orm";
 import { boot } from "../testkit";
 import { library } from "../db/schema";
 import { addOption, contentsBook, dishContents, setFamilyContents } from "../dishBook";
+import { dishSaid } from "./contents";
 import type { Ask } from "./ask";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { fakeModel, said } from "./fakeModel.fixture";
 import { CONTENTS_SCHEMA, containsFood, FOOD_GROUPS } from "./contents";
 import { contentsLine } from "./keep";
 import { hardNeedBreakList, hardNeedBreaks, planLoop } from "./loop";
 import { READ_SCHEMA, READ_SYSTEM, readStep } from "./read";
-import type { Scorer, Scores } from "./score";
 import type { Household, PlannedMeal } from "./types";
 
 const SAT = "2026-12-12";
@@ -152,8 +152,7 @@ describe("what a dish contains: family words, then the catalog, then a model's l
 
 describe("the model reads a new dish once, batched, in a plan run", () => {
   const ids = (prompt: { user: string }) => [...prompt.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
-  const scorer: Scorer = async (i) => ({ ok: true, json: { meals: i.toScore.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => ({ who: p.who, score: 10, ok: true, why: "" })) })),
-    sessions: [], variety: { score: 10, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores });
+  // Code finds; nothing revises (5.8.0-beta.9): what code still finds after the plan is logged as unfixed.
   const run = (book: ReturnType<typeof contentsBook>, contents: (dishes: string[]) => unknown, log: string[] = []) => {
     const calls: { purpose: string; user: string }[] = [];
     const ask: Ask = async (purpose, prompt) => {
@@ -163,21 +162,21 @@ describe("the model reads a new dish once, batched, in a plan run", () => {
         const json = contents(asked);
         return json === null ? { ok: false, code: "unavailable", message: "down" } : { ok: true, json: json as any };
       }
-      const appa = purpose === "plan" ? ["Nani's special rice", "Plain omelette"] : ["Steamed rice", "Dal"];
-      return { ok: true, json: { meals: ids(prompt).map((id) => ({ id, status: "cook", dishes: [], plates: [{ who: "appa", dishes: appa }, { who: "me", dishes: ["Nani's special rice"] }] })) } as any };
+      return { ok: true, json: { meals: ids(prompt).map((id) => ({ id, status: "cook", dishes: [], plates: [{ who: "appa", dishes: ["Nani's special rice", "Plain omelette"] }, { who: "me", dishes: ["Nani's special rice"] }] })) } as any };
     };
-    return planLoop(ask, scorer, { household: H, today: "2026-12-08", range: [], targets: [{ date: SAT, meal: "Lunch" }], locked: new Set(), history: [], dishNotes: [],
-      newDishesPerWeek: 1, changedNeeds: null, contents: book }, (l) => log.push(l)).then((r) => ({ r, calls }));
+    return planLoop(ask, { household: H, today: "2026-12-08", range: [], targets: [{ date: SAT, meal: "Lunch" }], locked: new Set(), history: [], dishNotes: [],
+      newDishesPerWeek: 1, contents: book }, (l) => log.push(l)).then((r) => ({ r, calls }));
   };
   const eggy = (asked: string[]) => ({ dishes: asked.map((dish) => ({ dish, ingredients: ["rice", "egg", "onion"], groups: ["egg", "onion"] })) });
 
-  it("a non-catalog dish with model-listed egg breaks Appa's plate and is revised; the model is asked once, for that dish only", async () => {
+  it("a non-catalog dish with model-listed egg is found on Appa's plate; the model is asked once, for that dish only", async () => {
     const { book } = await home();
     const asked: string[][] = [];
     const { r, calls } = await run(book, (d) => { asked.push(d); return eggy(d); });
-    expect(asked).toEqual([["Nani's special rice"]]); // the catalog knows Plain omelette; Steamed rice / Dal come in the revise
-    expect(calls.map((c) => c.purpose)).toEqual(["plan", "contents", "revise"]);
-    expect(r.ok && r.plan[0].plates.find((p) => p.who === "appa")!.dishes).toEqual(["Steamed rice", "Dal"]);
+    expect(asked).toEqual([["Nani's special rice"]]); // the catalog knows Plain omelette
+    expect(calls.map((c) => c.purpose)).toEqual(["plan", "contents"]);
+    if (!r.ok) throw new Error("loop failed");
+    expect(r.unfixed.some((l) => l.startsWith(`${SAT} Lunch:`) && l.includes("Nani's special rice"))).toBe(true);
     expect(book.of("Nani's special rice")).toEqual(["rice", "egg", "onion"]);
   });
   it("across two runs the model reads each new dish once", async () => {
@@ -196,8 +195,9 @@ describe("the model reads a new dish once, batched, in a plan run", () => {
     expect(first.r.ok).toBe(true);
     expect(book.of("Nani's special rice")).toBeNull();
     expect(log.some((l) => l.includes("contents not read"))).toBe(true);
-    // Plain omelette (catalog) still broke Appa's plate: the revise ran.
-    expect(first.calls.map((c) => c.purpose)).toEqual(["plan", "contents", "revise"]);
+    // Plain omelette (catalog) still breaks Appa's plate: code finds it with no contents read.
+    expect(first.calls.map((c) => c.purpose)).toEqual(["plan", "contents"]);
+    expect(first.r.ok && first.r.unfixed.some((l) => l.startsWith(`${SAT} Lunch:`) && l.includes("Plain omelette"))).toBe(true);
     await run(book, (d) => { asked.push(d); return eggy(d); });
     expect(asked).toEqual([["Nani's special rice"], ["Nani's special rice"]]);
   });
@@ -227,20 +227,35 @@ describe("the read keeps a family's words about a dish's contents", () => {
     expect(r.ok && r.json.contents).toEqual([{ dish: "Satti Soru", meal: null, has: ["egg"], not: [], quote: "satti soru has egg in it", by: "Manish" }]);
   });
   it("a tell saves it on the dish, gives the Butler the fact to answer in its own words (no line of its own, owner 18 Dec), and plans nothing for it", async () => {
-    const model = fakeModel({ read: [{ ...nothing, dish_contents: [{ dish: "Satti Soru", has: ["egg"], not: [], quote: "satti soru has egg in it", by: "Manish" }] }],
-      score: [allPass([])], reply: [{ message: "", question: "" }] });
+    const model = fakeModel({ read: [{ ...nothing, dish_contents: [{ dish: "Satti Soru", has: ["egg"], not: [], quote: "satti soru has egg in it", by: "Manish" }] }], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: NOW });
     const s = k.planner.week.households.load();
     // A finished setup: before the first plan nothing is said, the setup's focus carries the next step.
     k.planner.week.households.save({ ...s, household: H, setup: { ...s.setup, doneAt: "2026-12-01T09:00:00.000Z" } }, "test");
     k.planner.week.plans.save([lunch({ appa: ["Steamed rice"], me: ["Satti Soru"] })], "test");
     const r = await k.op("tell", { lines: [{ who: "Manish", text: "satti soru has egg in it" }] });
-    expect(r.message).toBeUndefined();
     expect(r.kept).toEqual({ facts: ["Satti Soru has egg in it"], plan: null });
-    expect(String(r.kept_say)).toContain("own words");
+    expect(said(r)).not.toContain("Saved");
     const row = rowsOf(k.kit.db, "satti soru")[0];
     expect(JSON.parse(row.contains_read)).toMatchObject({ from: "family", quote: "satti soru has egg in it", by: "Manish" });
     expect(model.purposes()).not.toContain("plan");
-    expect(model.purposes()).not.toContain("revise");
+  });
+});
+
+// A correction names a planned or kept dish by its exact name, or their words with the names they fit (round 7 S1: the read
+// judges which dish; code matches names only).
+describe("the family's dish a correction names (dishSaid)", () => {
+  const names = ["Moong dal", "Rajma", "Phulka", "Jeera rice", "Dal"];
+  it("an exact name (case and plural aside) is that dish; the first of the list wins a repeat", () => {
+    expect(dishSaid("Moong dal", [], names)).toEqual({ dish: "Moong dal" });
+    expect(dishSaid("rajmas", [], names)).toEqual({ dish: "Rajma" });
+    expect(dishSaid("dal", [], names)).toEqual({ dish: "Dal" });
+    expect(dishSaid("moong dal", [], ["Moong Dal", "Moong dal"])).toEqual({ dish: "Moong Dal" });
+  });
+  it("their words with names they fit: one known name is it, several ask which; no word matching by code", () => {
+    expect(dishSaid("our dal", ["Moong dal"], names)).toEqual({ dish: "Moong dal" });
+    expect(dishSaid("our dal", ["Moong dal", "Dal"], names)).toEqual({ several: ["Moong dal", "Dal"] });
+    expect(dishSaid("our dal", ["Toor dal"], names)).toEqual({ none: true });
+    expect(dishSaid("our dal", [], names)).toEqual({ none: true });
   });
 });

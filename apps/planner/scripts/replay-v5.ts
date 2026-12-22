@@ -5,11 +5,8 @@
 // ~/Developer/flock/flock-web-services/.env and never printed).
 //
 //   bun scripts/replay-v5.ts --balanced <openrouter model id> [--fast <id>] [--conv shiva-exp25,owner-exp25] [--today 2026-12-01T10:00:00] [--out <dir>]
-//     [--best <id>] [--reasoning <id>] [--prod-tiers] [--tiers revise=fast,score=fast] [--max-tokens 32768]
-//     [--scorer llm|decide] [--decide typesafe/jev-1.14]
+//     [--best <id>] [--reasoning <id>] [--prod-tiers] [--tiers plan=balanced-reasoning] [--max-tokens 32768]
 //
-// --scorer decide scores with a decision model (core/decide.ts) reached straight on OpenRouter's decisions API (test only: in
-// Flock it is the SDK's platform.model.decide), same key.
 // --prod-tiers: each tier reasons as Flock's own routes run it (balanced low, fast off); without it the model thinks as it likes.
 // --reasoning: the balanced-reasoning tier's model (plan and revise run on it); balanced's when not given.
 // --tiers: a purpose's tier for this replay only, over core/tiers.ts (the app's one table stays as it is).
@@ -23,13 +20,10 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { boot } from "../server/testkit";
 import type { Decide, DecisionAnswer, ModelCall, ModelRequest } from "../server/model";
-import type { ScorerKind } from "../server/core/tiers";
 import { appModel, openRouterKey, type CallRow } from "../evals/lib/model";
 import { conversation, type Line } from "../server/core/fakeModel.fixture";
 import type { Household, PlannedMeal } from "../server/core/types";
 import { mealText, notesFor } from "../server/core/render";
-import { varietyFindings } from "../server/core/findings";
-import { MAX_REVISE_ROUNDS } from "../server/core/loop";
 import { checkPlan, codeChecked } from "../server/core/check";
 import { tierOf } from "../server/core/tiers";
 
@@ -156,15 +150,16 @@ function summary(rows: CallRow[], steps: Step[], logs: string[]): string[] {
   const perPurpose = purposes.map((p) => { const ms = rows.filter((r) => r.purpose === p).map((r) => r.ms);
     return `${p} ${ms.length} (avg ${s(ms.reduce((a, b) => a + b, 0) / ms.length)}, max ${s(Math.max(...ms))})`; });
   const loops = steps.filter((x) => x.calls.some((c) => c.startsWith("score")));
-  const rounds = loops.map((x) => x.log.filter((l) => /^loop: (round|revise failed)/.test(l)).length);
+  // One score and at most one revise a loop (owner, 21 Dec 2026).
+  const revised = loops.filter((x) => x.log.some((l) => /^loop: revised /.test(l))).length;
   const count = (re: RegExp) => logs.filter((l) => re.test(l)).length;
   const lastScores = [...logs].reverse().find((l) => l.startsWith("scores ("));
   const biggest = rows.reduce((a, r) => (r.out > a.out ? r : a), rows[0]);
   return [
     `Total time: ${s(steps.reduce((a, x) => a + x.ms, 0))}; slowest step: ${s(Math.max(...steps.map((x) => x.ms)))}`,
     `Per purpose (count, avg, max): ${perPurpose.join("; ")}`,
-    `Loops: ${loops.length}; revise rounds per loop: ${rounds.join(", ") || "none"}; at the cap of ${MAX_REVISE_ROUNDS}: ${rounds.filter((n) => n >= MAX_REVISE_ROUNDS).length}`,
-    `Revise: kept ${count(/^loop: round \d+ kept/)}, answered but not better ${count(/not better, dropped/)}, no answer or cut off ${count(/^loop: revise failed/)}; score failed in a loop ${count(/^loop: score failed/)}`,
+    `Loops: ${loops.length}; revised: ${revised}`,
+    `Revise: went out ${count(/^loop: revised /)}, no answer or cut off ${count(/^loop: revise failed/)}; plan not scored ${count(/^loop: WARNING the plan could not be scored/)}`,
     `Biggest reply (thinking included): ${biggest ? `${biggest.out} tokens (${biggest.purpose}, think ${biggest.think})` : "none"}`,
     "", "Still failing at the last scoring:", ...(lastScores ? lastScores.split("\n").filter((l) => /FAIL|NOT MET/.test(l)).map((l) => `- ${l}`) : ["(no scoring)"]),
   ];
@@ -178,7 +173,7 @@ export const hardShapeBreaks = (meals: PlannedMeal[], h: Household) => {
 };
 
 /** Replay one conversation on `model` (calls logged to `rows`), as of `now`; the report as markdown. */
-export async function replay(name: string, o: { model: ModelCall; rows: CallRow[]; now: Date; label: string; scorer?: ScorerKind; decide?: Decide;
+export async function replay(name: string, o: { model: ModelCall; rows: CallRow[]; now: Date; label: string; decide?: Decide;
   /** Looks at the finished run (its planner) before it is removed. */ inspect?: (k: Awaited<ReturnType<typeof boot>>) => Promise<void> }): Promise<string> {
   const { rows } = o;
   const model = o.model;
@@ -187,7 +182,7 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
   const logs: string[] = [];
   let lastRead: Record<string, unknown> | null = null;
   const traced: ModelCall = async (req) => { const r = await model(req); if (req.purpose === "read" && r.ok) lastRead = r.json as Record<string, unknown>; return r; };
-  const k = await boot({ dataDir: dir, model: traced, now: () => o.now, household: async () => facts, log: (l) => logs.push(l), ...(o.scorer ? { scorer: o.scorer } : {}), ...(o.decide ? { decide: o.decide } : {}) });
+  const k = await boot({ dataDir: dir, model: traced, now: () => o.now, household: async () => facts, log: (l) => logs.push(l) });
   const lines = conversation(name);
   const steps: Step[] = [];
   const accept = ACCEPT[name];
@@ -247,7 +242,6 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
   const notes = meals.flatMap((m) => notesFor(m, h.tree).map((n) => `${m.date} ${m.meal}: ${n}`));
   // Plates that break a hard shape (code-checked needs only; fills and the scorer's needs are not counted). The bar is zero.
   const broken = hardShapeBreaks(meals, h);
-  const repeats = varietyFindings(meals).filter((f) => f.startsWith("Dish "));
   const checks = accept ? await acceptance(accept, steps, lines, h, model) : [];
   rmSync(dir, { recursive: true, force: true });
   return [
@@ -258,7 +252,6 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
     noPlan === null ? `hard shapes broken on plates: ${broken.length}` : `no plan made: ${noPlan}`,
     ...broken.map((p) => `- ${p.text}`),
     `Notes shown: ${notes.length ? notes.join("; ") : "none"}`,
-    `Dish repeats in the saved plan (findings): ${repeats.length ? repeats.join(" ") : "none"}`, "",
     ...(checks.length ? ["## Acceptance checks", "", ...checks.map((c) => `- ${c}`), ""] : []),
     ...summary(rows, steps, logs), "",
     "## Steps", "",
@@ -289,9 +282,7 @@ if (import.meta.main) {
     const retier = (req: ModelRequest): ModelRequest => ({ ...req, tier: tiers[req.purpose ?? ""] ?? tierOf(req.purpose ?? "", () => {}), ...(maxTokens ? { maxTokens } : {}) });
     const model = (req: ModelRequest) => appModel({ upstream, prodTiers: process.argv.includes("--prod-tiers"), tokenCap: maxTokens, retier, sink: { push: (r: CallRow) => rows.push(r) },
       onFail: (q, r) => console.log(`${name}: ${q.purpose} failed: ${r.code} ${r.message.slice(0, 300)}`) })(req);
-    const scorer = (arg("scorer") ?? "llm") as ScorerKind;
-    const decide = scorer === "decide" ? openRouterDecide(arg("decide") ?? "typesafe/jev-1.14", rows) : undefined;
-    const report = await replay(name, { model, rows, now: new Date(arg("today") ?? "2026-12-01T10:00:00"), label: `${balanced}, scorer ${scorer}`, scorer, ...(decide ? { decide } : {}) });
+    const report = await replay(name, { model, rows, now: new Date(arg("today") ?? "2026-12-01T10:00:00"), label: balanced });
     const file = join(out, `${name}.md`);
     writeFileSync(file, report);
     console.log(`${name}: ${report.split("\n").slice(2, 5).join(" | ")}\n${report.split("\n").filter((l) => /^- (PASS|FAIL|INFO) /.test(l)).join("\n")}\n  ${file}`);

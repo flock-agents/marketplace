@@ -6,7 +6,7 @@ import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { setupStatus, type StatusInput } from "./setup";
 import { CONNECT_DURING_INTERVIEW, setupFocus } from "../setupFocus";
 import { boot } from "../testkit";
-import { fakeModel } from "./fakeModel.fixture";
+import { fakeModel, said } from "./fakeModel.fixture";
 import { GROCERY_DUE } from "../setupFocus";
 import { NAMED_ONLY } from "../family";
 

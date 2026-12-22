@@ -2,7 +2,7 @@
 // the family's order and names; a meal eaten out or ordered in on set days is saved as that, not planned.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { fakeModel, said } from "./fakeModel.fixture";
 import { inSlotOrder, slotDays, slotsOf, slotsToRead } from "./slots";
 import { mondayOf } from "../dates";
 import type { RoutineMeal } from "./types";
@@ -23,7 +23,41 @@ describe("slot order", () => {
   });
 });
 
+// Owner, 17 Dec (live run 7 bug 12): the Week page's "Planned" time is the week's last re-plan or update, not its first plan.
+describe("the Week page's planned time", () => {
+  it("moves on with every re-plan or update of the week's meals", async () => {
+    const k = await boot({ model: fakeModel({}), now: () => new Date("2026-12-03T05:00:00") });
+    const week = async () => (await k.owner("GET", `/api/weeks/${mondayOf("2026-12-03")}`)).body.planned_at as string;
+    const lunch = (dishes: string[]) => ({ date: "2026-12-03", meal: "Lunch", status: "cook", dishes, plates: [] }) as never;
+    k.planner.week.plans.save([lunch(["Phulka", "Dal"]), { date: "2026-12-04", meal: "Lunch", status: "cook", dishes: ["Rice"], plates: [] } as never], "test");
+    const first = await week();
+    await Bun.sleep(5);
+    k.planner.week.plans.save([lunch(["Phulka", "Rajma"])], "app");
+    const second = await week();
+    expect(second > first).toBe(true);
+  });
+});
+
 describe("a day's meals on the Week page", () => {
+  // Live run 6: the Week page showed "Snack box · Nothing planned" on Saturday and Sunday, days the school box never happens.
+  it("each day says the slots that happen on it, so a slot that does not happen that day is not shown as nothing planned", async () => {
+    const k = await boot({ model: fakeModel({}), now: () => new Date("2026-12-03T05:00:00") });
+    const s = k.planner.week.households.load();
+    const routine = { meals: [{ name: "Snack box", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"] }, { name: "Lunch" }, { name: "Dinner", except: ["2026-12-04"] }], where: [], cooks: [], words: [] };
+    k.planner.week.households.save({ ...s, household: { ...s.household, routine } }, "test");
+    const days = (await k.owner("GET", `/api/weeks/${mondayOf("2026-12-03")}`)).body.days as { date: string; slots?: string[] }[];
+    expect(days.find((d) => d.date === "2026-12-03")!.slots).toEqual(["Snack box", "Lunch", "Dinner"]);
+    expect(days.find((d) => d.date === "2026-12-04")!.slots).toEqual(["Snack box", "Lunch"]);
+    expect(days.find((d) => d.date === "2026-12-05")!.slots).toEqual(["Lunch", "Dinner"]);
+    const { slotsOnDay } = await import("../../src/pages/format");
+    const all = ["Snack box", "Lunch", "Dinner"];
+    // Saturday: no Snack box; a meal saved at a slot that does not happen still shows; no slots said (no routine yet): all.
+    expect(slotsOnDay(all, { slots: ["Lunch", "Dinner"], meals: [] })).toEqual(["Lunch", "Dinner"]);
+    expect(slotsOnDay(all, { slots: ["Lunch", "Dinner"], meals: [{ slot: "snack box", dishes: [{}], ordered_in: false }] })).toEqual(all);
+    expect(slotsOnDay(all, { meals: [] })).toEqual(all);
+    expect(slotsOnDay(all, undefined)).toEqual(all);
+  });
+
   it("are listed in the family's slot order, not the order they were saved in", async () => {
     const k = await boot({ model: fakeModel({}), now: () => new Date("2026-12-03T05:00:00") });
     const s = k.planner.week.households.load();
@@ -117,14 +151,14 @@ describe("a plan over the family's slots", () => {
     const routine = { meals: [{ name: "breakfast", weekdays: MON_TO_SAT }, { name: "Sunday Brunch", weekdays: ["Sun"], time: "11:00" }, { name: "lunch", weekdays: MON_TO_SAT },
       { name: "Dinner", off: [{ weekdays: ["Sat"], how: "order_in" as const }] }], where: [], cooks: [], words: [] };
     const asked = (req: ModelRequest) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
-    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "", question: "" }] });
+    const model = fakeModel({ plan: [asked], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: () => new Date("2026-12-01T10:00:00") });
     const s = k.planner.week.households.load();
     k.planner.week.households.save({ ...s, household: { ...s.household, routine } }, "test");
     const r = await k.op("plan", { from: "2026-12-05", days: 2 });
     const targets = [...model.calls[0].user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
     expect(targets).toEqual(["2026-12-05|breakfast", "2026-12-05|lunch", "2026-12-06|Sunday Brunch", "2026-12-06|Dinner"]);
-    expect(r.message).toContain("*Saturday*\n• breakfast: Poha\n• lunch: Poha\n• Dinner: ordering in\n\n*Sunday*\n• Sunday Brunch: Poha\n• Dinner: Poha");
+    expect(said(r)).toContain("*Saturday*\n• breakfast: Poha\n• lunch: Poha\n• Dinner: ordering in\n\n*Sunday*\n• Sunday Brunch: Poha\n• Dinner: Poha");
   });
 });
 
@@ -136,7 +170,7 @@ describe("a day nobody cooks counts as planned", () => {
     return orderedIn(id) ? { id, status: "order_in", dishes: [], plates: [] } : { id, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] };
   }) });
   async function run(meals: RoutineMeal[], orderedIn: (id: string) => boolean = () => false) {
-    const model = fakeModel({ plan: [answer(orderedIn)], score: [allPass([])], reply: [{ message: "", question: "" }] });
+    const model = fakeModel({ plan: [answer(orderedIn)], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: () => new Date("2026-12-03T05:00:00") });
     const s = k.planner.week.households.load();
     const routine = { meals, where: [], cooks: [], words: [] };
