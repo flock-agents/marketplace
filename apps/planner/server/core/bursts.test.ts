@@ -1,36 +1,24 @@
-// Butler-driven plan updates (spec 2026-12-10-planner-butler-plan-updates-design.md): tell saves what the family said and
-// records what the plan owes for it, answering plan_update (the meals owed); update_plan re-plans exactly that, once. A plan question or
-// a plan asked for re-plans what is owed first (the fallback). Written from the design, with a made-up family on the
-// family-b fixture (a plan out for Saturday, the setup done).
+// The chat path after the setup (spec 2026-12-21-simple-chat-path-design.md, owner decisions 21 Dec): three tools, no read.
+// planner_tell saves a lasting preference exactly as its fields give it and changes no meal (its answer lists the planned meals a
+// hard rule saved now goes against, as information); update_plan changes only the dated meals it names, scored once and revised
+// once at most; get_plan reads the plan, the numbers and the saved preferences. Written from the design, with a made-up family on
+// the family-b fixture (a plan out for Saturday, the setup done).
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelCall, ModelRequest } from "../model";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { fakeModel } from "./fakeModel.fixture";
 import { COULD_NOT_UPDATE } from "./cycle";
-import { addOwed, joinOwed } from "./owed";
-import { UPDATE_PLAN_NEXT } from "./routes";
+import { BREAKS_SAY } from "./routes";
 
 const NOW = () => new Date("2026-12-08T12:00:00+05:30"); // Tuesday noon; Saturday is 2026-12-12
 const SAT = "2026-12-12";
 const fixture = () => JSON.parse(readFileSync(join(import.meta.dir, "../../evals/families/family-b.json"), "utf8"));
-
-/** A read that saves one soft need for the son, at every meal or at the meals given. */
-const rule = (text: string, meals: string[] = []) => ({ needs: { upsert: [{ node: "son", text, hard: false, scope: "plate", ...(meals.length ? { meals } : {}), said: { quote: text } }] }, saved: [text] });
-/** A read that changes Saturday's meal this time only. */
-const touch = (meal: string, want: string) => ({ touches: [{ date: SAT, meal, want, keep: "this_time" }], saved: [`${want} on Saturday ${meal.toLowerCase()}.`] });
-/** A read with only a question about the plan. */
-const question = { plan_question: "what's for lunch on saturday?", plan_meals: [{ date: SAT, meal: "Lunch" }], saved: [] };
 const ids = (req: ModelRequest) => [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
 /** Every meal it is asked to plan, made with these dishes for everyone at it. */
 const planned = (dishes: string[]) => (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: [],
   plates: ["self", "son", "husband", "father-in-law", "father"].map((who) => ({ who, dishes })) })) });
-/** The score: the son's need fails Saturday lunch once, then everything passes. */
-const failsLunchOnce = (id = "yash-likes-pasta") => {
-  let n = 0;
-  return () => (n++ === 0 ? { ...allPass([]), needs: [{ id, met: false, why: "no pasta on Saturday lunch", meals: [`${SAT} Lunch`] }] } : allPass([]));
-};
 
 async function home(model: ModelCall) {
   const k = await boot({ model, now: NOW });
@@ -40,208 +28,141 @@ async function home(model: ModelCall) {
   return k;
 }
 type Kit = Awaited<ReturnType<typeof home>>;
-let line = 0;
-const tell = (k: Kit, text: string): Promise<any> => k.op("tell", { lines: [{ id: `${Date.now()}${line++}-x`, text, who: "Lata" }] });
 const meal = (k: Kit, name: string) => k.planner.week.plans.list(SAT, SAT).find((m) => m.meal === name)!;
 const dishes = (k: Kit) => Object.fromEntries(["Breakfast", "Lunch", "Dinner"].map((m) => [m, meal(k, m).dishes]));
-const owed = (k: Kit) => joinOwed(k.planner.week.households.owed().entries);
-const planning = (purposes: string[]) => purposes.filter((p) => p !== "read");
+const needsOf = (k: Kit, node: string) => k.planner.week.households.load().household.tree.find((n: { id: string }) => n.id === node)!.needs;
+const refusal = async (p: Promise<unknown>): Promise<string> => { try { const r = await p as any; return String(r?.error ?? r?.reason ?? JSON.stringify(r)); } catch (e) { return String((e as Error).message); } };
 
-describe("tell saves, update_plan re-plans", () => {
-  it("three rule messages: three silent answers with update_plan (no saved line), no plan change until update_plan; one update_plan re-plans once", async () => {
-    const model = fakeModel({ read: [rule("Yash likes pasta"), rule("Yash likes idli"), rule("Yash likes dosa")],
-      revise: [planned(["Pasta", "Moong dal"])], plan: [planned(["Pasta", "Moong dal"])], score: [failsLunchOnce()] });
+describe("planner_tell: a lasting preference saved as given", () => {
+  it("a wish is a soft need for the person named, at the meals named, with their words; no model call and no meal changes", async () => {
+    const model = fakeModel({});
     const k = await home(model);
     const before = dishes(k);
-    const replies = [await tell(k, "Yash likes pasta"), await tell(k, "he also likes idli"), await tell(k, "and dosa")];
-    // No saved line (owner 18 Dec): nothing of tell's own; update_plan's message is the reply, nothing said before it.
-    for (const r of replies) { expect(r.message).toBeUndefined(); expect(r.next).toBe(UPDATE_PLAN_NEXT); expect(r.plan_update?.meals).toContainEqual({ date: SAT, meal: "Lunch" }); }
-    // Only reads (and their checks) ran: no plan was made, nothing on the plan changed.
-    expect(planning(model.purposes())).toEqual([]);
+    const r = await k.op("tell", { who: "Yash", meals: ["Lunch"], what: "pasta now and then", kind: "wish" });
+    expect(r).toMatchObject({ ok: true, saved: "pasta now and then" });
+    expect(r.breaks).toBeUndefined();
+    const need = needsOf(k, "son").find((n: { text: string }) => n.text === "pasta now and then");
+    expect(need).toMatchObject({ hard: false, meals: ["Lunch"], said: { quote: "pasta now and then" } });
+    expect(model.purposes()).toEqual([]);
     expect(dishes(k)).toEqual(before);
-    expect(owed(k).needs.length).toBe(3);
-    const done = await k.op("update_plan");
-    expect(done.ok).toBe(true);
-    // After the first plan (owner 19 Dec): no message, the change as facts for the Butler's own words.
-    expect(done.message).toBeUndefined();
-    expect(done.facts.changed.map((m: any) => `${m.date} ${m.meal}`)).toEqual([`${SAT} Lunch`]);
-    expect(done.changed.length).toBe(1);
-    expect(meal(k, "Lunch").dishes).toEqual(["Pasta", "Moong dal"]);
-    // One re-check: scored, and one revise round for the failing lunch.
-    expect(planning(model.purposes()).filter((p) => p === "revise").length).toBe(1);
-    expect(k.planner.week.households.owed().entries).toEqual([]);
-    const again = await k.op("update_plan");
-    expect(again).toMatchObject({ ok: true, nothing_owed: true });
-    expect(again.message).toBeUndefined();
   });
 
-  it("a this_time change is owed for that meal only; update_plan changes only it", async () => {
-    const model = fakeModel({ read: [touch("Dinner", "rajma")], plan: [planned(["Rajma", "Rice"])], revise: [planned(["Rajma", "Rice"])],
-      score: [allPass([])], reply: [{ message: "Saturday dinner is rajma rice now.", question: null }] });
+  it("never is a hard rule kept as no <what>; the planned meals it goes against are listed, and nothing in the plan changes", async () => {
+    const model = fakeModel({});
     const k = await home(model);
     const before = dishes(k);
-    const r = await tell(k, "change Saturday dinner to rajma");
-    expect(r.plan_update).toEqual({ meals: [{ date: SAT, meal: "Dinner" }], about: "this Saturday's dinner only" });
-    // The answer itself says to call update_plan, first, ahead of the focus.
-    expect(r.next).toMatch(/planner_update_plan/);
-    expect(Object.keys(r).indexOf("next")).toBeLessThan(Object.keys(r).indexOf("focus"));
-    // No saved line, before the plan or in it (owner 18 Dec): update_plan's message says what the meal became.
-    expect(String(r.message ?? "")).not.toMatch(/Saved/);
-    expect(owed(k).targets[0]).not.toHaveProperty("said");
+    const r = await k.op("tell", { who: "family", what: "paneer", kind: "never" });
+    expect(r.ok).toBe(true);
+    expect(r.saved).toBe("no paneer");
+    expect(needsOf(k, "household").find((n: { text: string }) => n.text === "no paneer")).toMatchObject({ hard: true });
+    expect(r.breaks).toEqual([{ date: SAT, day: "Saturday", meal: "Dinner", dishes: "Phulka, Paneer bhurji" }]);
+    expect(r.breaks_say).toBe(BREAKS_SAY);
     expect(dishes(k)).toEqual(before);
-    expect(owed(k)).toMatchObject({ targets: [{ date: SAT, meal: "Dinner", want: "rajma" }], meals: [] });
-    const done = await k.op("update_plan");
+    expect(model.purposes()).toEqual([]);
+  });
+
+  it("a never already worded \"no X\" is kept as said; a rule the plan already keeps lists no breaks", async () => {
+    const k = await home(fakeModel({}));
+    const r = await k.op("tell", { who: "Yash", what: "no mushrooms", kind: "never" });
+    expect(r.saved).toBe("no mushrooms");
+    expect(r.breaks).toBeUndefined();
+  });
+
+  it("always is a hard rule as said; a person's daily target is saved as their number", async () => {
+    const k = await home(fakeModel({}));
+    const always = await k.op("tell", { who: "Manish", meals: ["Breakfast"], what: "fruit with breakfast", kind: "always" });
+    expect(always.ok).toBe(true);
+    expect(needsOf(k, "husband").find((n: { text: string }) => n.text === "fruit with breakfast")).toMatchObject({ hard: true, meals: ["Breakfast"] });
+    const target = await k.op("tell", { who: "Lata", what: "more protein", kind: "target", target: { nutrient: "protein", amount: 60, bound: "at_least" } });
+    expect(target.ok).toBe(true);
+    const self = k.planner.week.households.load().household.tree.find((n: { id: string }) => n.id === "self")!;
+    expect(self.targets).toMatchObject([{ id: "self:protein_g", nutrient: "protein_g", min: 60 }]);
+    expect(target.saved).toBe("at least 60 g protein a day");
+  });
+
+  it("someone not in the family, or a kind or target it cannot save, is refused with what it takes", async () => {
+    const k = await home(fakeModel({}));
+    expect(await refusal(k.op("tell", { who: "Priya", what: "no onions", kind: "never" }))).toContain("who must be someone in the family");
+    expect(await refusal(k.op("tell", { who: "Yash", what: "pasta", kind: "sometimes" }))).toContain("kind must be wish, always, never or target");
+    expect(await refusal(k.op("tell", { who: "Yash", kind: "target", target: { nutrient: "sugar", amount: 10, bound: "at_most" } }))).toContain("target.nutrient");
+    expect(await refusal(k.op("tell", { who: "Yash", kind: "target", target: { nutrient: "protein", amount: 0, bound: "at_least" } }))).toContain("target.amount");
+  });
+
+  it("remove drops a saved preference by the id get_plan lists; an unknown id is refused", async () => {
+    const k = await home(fakeModel({}));
+    await k.op("tell", { who: "Yash", what: "pasta now and then", kind: "wish" });
+    await k.op("tell", { who: "Lata", what: "more protein", kind: "target", target: { nutrient: "protein", amount: 60, bound: "at_least" } });
+    const listed = (await k.op("get_plan", {})).preferences as { id: string; who: string; kind: string; what: string }[];
+    const wish = listed.find((p) => p.what === "pasta now and then")!;
+    expect(wish).toMatchObject({ who: "Yash", kind: "wish" });
+    const target = listed.find((p) => p.kind === "target")!;
+    expect(target).toMatchObject({ id: "self:protein_g", who: "Lata", what: "at least 60 g protein a day" });
+    expect(await k.op("tell", { remove: wish.id })).toMatchObject({ ok: true, removed: "pasta now and then" });
+    expect(await k.op("tell", { remove: target.id })).toMatchObject({ ok: true, removed: "at least 60 g protein a day" });
+    const after = (await k.op("get_plan", {})).preferences as { id: string }[];
+    expect(after.map((p) => p.id)).not.toContain(wish.id);
+    expect(after.map((p) => p.id)).not.toContain(target.id);
+    expect(await refusal(k.op("tell", { remove: "nothing-like-this" }))).toContain("remove must be the id of a saved preference");
+  });
+});
+
+describe("get_plan: read only", () => {
+  it("the plan for the days asked, the Week page link and the saved preferences; nothing planned or saved", async () => {
+    const model = fakeModel({});
+    const k = await home(model);
+    const before = JSON.stringify(k.planner.week.households.load());
+    const r = await k.op("get_plan", { from: SAT, days: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.facts.meals.map((m: { meal: string }) => m.meal)).toEqual(["Breakfast", "Lunch", "Dinner"]);
+    expect(r.facts.week_link).toBeDefined();
+    expect(r.preferences.length).toBeGreaterThan(0);
+    expect(r.preferences.every((p: { id: string; kind: string }) => p.id && ["rule", "wish", "target"].includes(p.kind))).toBe(true);
+    expect(JSON.stringify(k.planner.week.households.load())).toBe(before);
+    expect(model.purposes()).toEqual([]);
+  });
+});
+
+describe("update_plan: only the meals named", () => {
+  it("the planner is given only the dated meals named, with the request in their words; planned once; other meals stay", async () => {
+    const model = fakeModel({ plan: [planned(["Rajma", "Rice"])] });
+    const k = await home(model);
+    const before = dishes(k);
+    const done = await k.op("update_plan", { change: "rajma for Saturday dinner", meals: [{ date: SAT, meal: "Dinner" }] });
     expect(done.ok).toBe(true);
-    expect(done.message).toBeUndefined();
-    expect(done.facts.changed).toEqual([{ date: SAT, day: "Saturday", meal: "Dinner", dishes: "Rajma, Rice" }]);
-    expect(JSON.stringify(done.facts)).not.toMatch(/Saved/);
+    expect(ids(model.calls.find((c) => c.purpose === "plan")!)).toEqual([`${SAT}|Dinner`]);
+    expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain('What the family asked now, about the meals listed to plan: "rajma for Saturday dinner"');
+    expect(model.purposes()).toEqual(["plan"]);
+    expect(done.facts.changed).toMatchObject([{ day: "Saturday", meal: "Dinner", dishes: "Rajma, Rice" }]);
     expect(meal(k, "Dinner").dishes).toEqual(["Rajma", "Rice"]);
-    expect(meal(k, "Breakfast").dishes).toEqual(before.Breakfast);
     expect(meal(k, "Lunch").dishes).toEqual(before.Lunch);
-    expect(done.changed.length).toBe(1);
-  });
-
-  it("a meal touched by a lasting change never says \"Saved for this <day> only\"", async () => {
-    const lasting = { touches: [{ date: SAT, meal: "Dinner", want: "rajma", keep: "from_now" }], saved: ["rajma at dinner from now on."] };
-    const model = fakeModel({ read: [lasting], plan: [planned(["Rajma", "Rice"])], revise: [planned(["Rajma", "Rice"])],
-      score: [allPass([])], reply: [{ message: "Saturday dinner is rajma rice now.", question: null }] });
-    const k = await home(model);
-    const r = await tell(k, "from now on we have rajma at dinner");
-    expect(String(r.message ?? "")).not.toContain("only.");
-  });
-
-  it("update_plan given meals re-plans only those; other owed entries stay owed", async () => {
-    const model = fakeModel({ read: [touch("Dinner", "rajma")], plan: [planned(["Rajma", "Rice"])], revise: [planned(["Rajma", "Rice"])],
-      score: [allPass([])], reply: [{ message: "Saturday dinner is rajma rice now.", question: null }] });
-    const k = await home(model);
-    const before = dishes(k);
-    const h = k.planner.week.households;
-    h.setOwed(addOwed(h.owed(), { targets: [], meals: [`${SAT} Lunch`], who: ["son"], needs: ["yash-likes-dosa"] }), "test");
-    const r = await tell(k, "change Saturday dinner to rajma");
-    // tell names everything owed at that moment: the lunch rule's meal too.
-    expect(r.plan_update.meals).toEqual([{ date: SAT, meal: "Dinner" }, { date: SAT, meal: "Lunch" }]);
-    expect(r.plan_update.about).toBe("this Saturday's dinner only and upcoming lunches");
-    const done = await k.op("update_plan", { meals: [{ date: SAT, meal: "Dinner" }, { date: "2026-12-13", meal: "Dinner" }] });
-    expect(done.ok).toBe(true);
-    expect(meal(k, "Dinner").dishes).toEqual(["Rajma", "Rice"]);
-    expect(meal(k, "Lunch").dishes).toEqual(before.Lunch);
-    expect(owed(k)).toMatchObject({ targets: [], meals: [`${SAT} Lunch`], needs: ["yash-likes-dosa"] });
-  });
-
-  it("update_plan given one of a rule's meals keeps its other meals owed, for a later update_plan", async () => {
-    const SUN = "2026-12-13";
-    const model = fakeModel({ read: [rule("Yash likes pasta at lunch", ["Lunch"]), { touches: [{ date: "", meal: "Breakfast", want: "poha", keep: "option" }], saved: ["Poha as a breakfast option."] }],
-      revise: [planned(["Pasta", "Moong dal"])], plan: [planned(["Pasta", "Moong dal"])], score: [failsLunchOnce("yash-likes-pasta-at-lunch"), allPass([])] });
-    const k = await home(model);
-    k.planner.week.plans.save([{ ...meal(k, "Lunch"), date: SUN }], "test");
-    const r = await tell(k, "Yash likes pasta at lunch");
-    expect(r.plan_update).toEqual({ meals: [{ date: SAT, meal: "Lunch" }, { date: SUN, meal: "Lunch" }], about: "upcoming lunches" });
-    const done = await k.op("update_plan", { meals: [{ date: SAT, meal: "Lunch" }] });
-    expect(done.ok).toBe(true);
-    expect(meal(k, "Lunch").dishes).toEqual(["Pasta", "Moong dal"]);
-    // Sunday lunch stays owed, with the rule's need.
-    expect(owed(k)).toMatchObject({ meals: [`${SUN} Lunch`], needs: ["yash-likes-pasta-at-lunch"] });
-    const next = await tell(k, "add poha as a breakfast option");
-    expect(next.plan_update).toEqual({ meals: [{ date: SUN, meal: "Lunch" }], about: "upcoming lunches" });
-    const later = await k.op("update_plan", { meals: next.plan_update.meals });
-    expect(later.ok).toBe(true);
-    expect(k.planner.week.households.owed().entries).toEqual([]);
-  });
-
-  it("a rule about lunch owes only the lunches it is about; update_plan leaves the other meals", async () => {
-    const model = fakeModel({ read: [rule("Yash likes pasta at lunch", ["Lunch"])], revise: [planned(["Pasta", "Moong dal"])], plan: [planned(["Pasta", "Moong dal"])],
-      score: [failsLunchOnce("yash-likes-pasta-at-lunch")] });
-    const k = await home(model);
-    const before = dishes(k);
-    const r = await tell(k, "Yash likes pasta at lunch");
-    expect(r.plan_update).toEqual({ meals: [{ date: SAT, meal: "Lunch" }], about: "upcoming lunches" });
-    expect(owed(k).meals).toEqual([`${SAT} Lunch`]);
-    await k.op("update_plan");
     expect(meal(k, "Breakfast").dishes).toEqual(before.Breakfast);
-    expect(meal(k, "Dinner").dishes).toEqual(before.Dinner);
   });
 
-  it("an option, and a fact about no planned meal, owe nothing: no update_plan", async () => {
-    const model = fakeModel({ read: [{ touches: [{ date: "", meal: "Breakfast", want: "poha", keep: "option" }], saved: ["Poha as a breakfast option."] },
-      { needs: { upsert: [{ node: "son", text: "Yash wants pasta next Monday", hard: false, scope: "plate", from: "2026-12-14", to: "2026-12-14", said: { quote: "Yash wants pasta next Monday" } }] }, saved: ["Pasta next Monday."] }],
-      score: [allPass([])] });
+  it("a hard rule saved earlier that a named meal breaks is never added to the change: only the named meals are planned", async () => {
+    const model = fakeModel({ plan: [planned(["Idli", "Sambar"])] });
     const k = await home(model);
+    await k.op("tell", { who: "family", what: "paneer", kind: "never" });
+    await k.op("update_plan", { change: "idli for Saturday breakfast", meals: [{ date: SAT, meal: "Breakfast" }] });
+    expect(ids(model.calls.find((c) => c.purpose === "plan")!)).toEqual([`${SAT}|Breakfast`]);
+    expect(meal(k, "Dinner").dishes).toEqual(["Phulka", "Paneer bhurji"]);
+  });
+
+  it("what the planner left out goes to the Butler as it wrote it", async () => {
+    const plan = (req: ModelRequest) => ({ ...planned(["Phulka", "Paneer bhurji"])(req), left_out: [{ what: "pasta for Yash", why: "Saturday dinner is roti and sabzi for this family" }] });
+    const model = fakeModel({ plan: [plan] });
+    const k = await home(model);
+    const done = await k.op("update_plan", { change: "pasta for Yash on Saturday night", meals: [{ date: SAT, meal: "Dinner" }] });
+    expect(done.ok).toBe(true);
+    expect(done.facts.left_out).toEqual([{ what: "pasta for Yash", why: "Saturday dinner is roti and sabzi for this family" }]);
+    expect(done.facts_say).toContain("`left_out` is what the planner could not fit and why");
+  });
+
+  it("update_plan failing (model down) answers { ok: false, facts: { failed } } and changes nothing", async () => {
+    const k = await home(fakeModel({}));
     const before = dishes(k);
-    const option = await tell(k, "add poha as a breakfast option");
-    expect(option.plan_update).toBeNull();
-    expect(option.next).toBeUndefined();
-    const fact = await tell(k, "Yash wants pasta next Monday");
-    expect(fact.plan_update).toBeNull();
-    expect(k.planner.week.households.owed().entries).toEqual([]);
-    expect(dishes(k)).toEqual(before);
-    expect(planning(model.purposes())).toEqual([]);
-  });
-
-  it("the fallback: owed changes with no update_plan are re-planned before a plan question is answered", async () => {
-    const model = fakeModel({ read: [rule("Yash likes pasta"), question], revise: [planned(["Pasta", "Moong dal"])], plan: [planned(["Pasta", "Moong dal"])],
-      score: [failsLunchOnce()], reply: [{ message: "Saturday lunch is pasta.", question: null }] });
-    const k = await home(model);
-    await tell(k, "Yash likes pasta");
-    expect(meal(k, "Lunch").dishes).not.toEqual(["Pasta", "Moong dal"]);
-    const r = await tell(k, "what's for lunch on saturday?");
-    expect(meal(k, "Lunch").dishes).toEqual(["Pasta", "Moong dal"]);
-    expect(r.plan_update).toBeNull();
-    // Answered from the meals, as facts (owner 19 Dec).
-    expect(r.message).toBeUndefined();
-    expect(r.facts.meals).toEqual([{ date: SAT, day: "Saturday", meal: "Lunch", dishes: "Pasta, Moong dal" }]);
-    expect(k.planner.week.households.owed().entries).toEqual([]);
-  });
-
-  it("the fallback: the plan op re-plans what is owed before it answers", async () => {
-    const model = fakeModel({ read: [rule("Yash likes pasta")], revise: [planned(["Pasta", "Moong dal"])], plan: [planned(["Pasta", "Moong dal"])], score: [failsLunchOnce()] });
-    const k = await home(model);
-    await tell(k, "Yash likes pasta");
-    await k.op("plan", { from: SAT, days: 1 });
-    expect(meal(k, "Lunch").dishes).toEqual(["Pasta", "Moong dal"]);
-    expect(k.planner.week.households.owed().entries).toEqual([]);
-  });
-
-  it("update_plan failing (model down) answers { ok: false } with the reason as a fact and keeps what is owed", async () => {
-    const answers: Record<string, unknown[]> = { read: [rule("Yash likes pasta")] };
-    const model = fakeModel(answers); // no score or plan answer: the re-plan fails
-    const k = await home(model);
-    await tell(k, "Yash likes pasta");
-    const done = await k.op("update_plan");
+    const done = await k.op("update_plan", { change: "rajma for Saturday dinner", meals: [{ date: SAT, meal: "Dinner" }] });
     expect(done).toMatchObject({ ok: false, facts: { failed: COULD_NOT_UPDATE } });
-    expect(owed(k).needs.length).toBe(1);
-  });
-
-  it("a rule saved while update_plan runs stays owed", async () => {
-    let k: Kit | null = null;
-    let landed = false;
-    const first = failsLunchOnce();
-    const score = () => {
-      // A tell lands while the re-plan is between its model calls.
-      if (!landed && k) { landed = true; const h = k.planner.week.households; h.setOwed(addOwed(h.owed(), { targets: [], meals: [`${SAT} Dinner`], who: ["son"], needs: ["yash-likes-dosa"] }), "test"); }
-      return first();
-    };
-    const model = fakeModel({ read: [rule("Yash likes pasta")], revise: [planned(["Pasta", "Moong dal"])], plan: [planned(["Pasta", "Moong dal"])], score: [score] });
-    k = await home(model);
-    await tell(k, "Yash likes pasta");
-    const done = await k.op("update_plan");
-    expect(done.ok).toBe(true);
-    expect(owed(k)).toMatchObject({ meals: [`${SAT} Dinner`], needs: ["yash-likes-dosa"] });
-  });
-
-  it("a rule already saved, said again: answered from the saved row as Already noted, never silence; a new rule says no saved line", async () => {
-    const model = fakeModel({ read: [rule("Yash likes pasta"), rule("Yash likes pasta"), rule("Yash likes dosa")],
-      revise: [planned(["Pasta", "Moong dal"])], plan: [planned(["Pasta", "Moong dal"])], score: [failsLunchOnce()] });
-    const k = await home(model);
-    const first = await tell(k, "Yash likes pasta");
-    expect(first.message).toBeUndefined();
-    expect(first.plan_update).not.toBeNull();
-    await k.op("update_plan");
-    const again = await tell(k, "yes, Yash likes pasta");
-    expect(again.message).toBeUndefined();
-    expect(again.facts.notes).toEqual(["Already noted: Yash likes pasta.", "The plan already fits that."]);
-    expect(again.plan_update ?? null).toBeNull();
-    const fresh = await tell(k, "and Yash likes dosa");
-    expect(fresh.message).toBeUndefined();
-    expect(fresh.plan_update).not.toBeNull();
+    expect(dishes(k)).toEqual(before);
+    expect(done.facts.failed).toContain("Ask me again in a few minutes");
   });
 });

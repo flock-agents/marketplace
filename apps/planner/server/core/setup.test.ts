@@ -17,16 +17,14 @@ const stored = (answered: string[] = [], cooks: Stored["household"]["routine"]["
 };
 
 describe("setup status", () => {
-  it("the meals round is one question; then the confirms; then the first plan, from today (before 16:00), 3 days", () => {
+  it("the meals round is one question; then the first plan, from today (before 16:00), 3 days", () => {
     const pre: string[] = [];
     const meals = setupStatus(input(stored(pre)));
     expect(meals.step).toMatchObject({ do: "ask", ask: "What do you usually eat for breakfast, lunch and dinner? Recall what you had in the last few days too. A voice note works best." });
-    const confirms = setupStatus(input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner"])));
-    expect(confirms.step).toEqual({ do: "confirm", asks: [{ text: "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?" }] });
-    const ready = setupStatus(input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner", "special"])));
+    const ready = setupStatus(input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner"])));
     expect(ready.step).toEqual({ do: "first_plan", from: "2026-12-01", days: 3 });
     // From 16:00 on the first plan starts tomorrow.
-    const late = setupStatus({ ...input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner", "special"])), now: new Date("2026-12-01T16:00:00") });
+    const late = setupStatus({ ...input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner"])), now: new Date("2026-12-01T16:00:00") });
     expect(late.step).toEqual({ do: "first_plan", from: "2026-12-02", days: 3 });
   });
 
@@ -151,9 +149,10 @@ describe("a child known only by a description (owner, 7 Dec)", () => {
     expect(s.step).toMatchObject({ do: "ask", ask: "What do you usually eat for breakfast, lunch and dinner? Recall what you had in the last few days too. A voice note works best. And what's the kid's name?" });
   });
 
-  it("asked with the confirms when no round is left", () => {
+  it("asked alone when no round is left", () => {
     const s = setupStatus(input(withChild("toddler", ["familyBreakfast", "familyLunch", "familyDinner"])));
-    expect(s.step).toEqual({ do: "confirm", asks: [{ text: "What's your toddler's name?" }, { text: "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?" }] });
+    expect(s.step).toEqual({ do: "ask", ids: ["childName"] });
+    expect(s.gaps.map((g) => g.ask)).toEqual(["What's your toddler's name?"]);
   });
 
   it("not asked once named, or once closed; the read sees it as an open question", () => {

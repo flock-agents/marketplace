@@ -6,11 +6,6 @@
 .pl-fail { margin: 0; font-size: 13px; color: var(--block); }
 .pl-price { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* Week: one block per slot, a dish per line with its Edit at the end. */
-.pl-slot { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); min-width: 0; }
-.pl-slot:last-child { border-bottom: 0; padding-bottom: 0; }
-.pl-dish { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; font-size: 14.5px; color: var(--ink); }
-
 /* A link out: a dish's video, a recipe's links. */
 .pl-chip { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--ua-soft); color: var(--ua);
   font-size: 12.5px; font-weight: 500; text-decoration: none; overflow-wrap: anywhere; align-self: flex-start; }
@@ -51,3 +46,242 @@
   .pl-lines .fl-row { flex-wrap: wrap; row-gap: var(--space-2); }
   .pl-lines .fl-row-main { flex: 1 1 100%; }
 }
+
+/* ── Week (owner, 16 Dec; plates v2, 18 Dec: mockup "Meal Planner — plates and nutrition (v2)") ── */
+/* Room under the last card for the shell's floating Ask button (56 px, 24 px up), at every width, so the last row's stepper can
+ *  always be scrolled clear of it (live run 10). */
+.pl-week { min-width: 0; padding-bottom: 120px; }
+.pl-quiet-inline { font-weight: 450; color: var(--ink-3); }
+/* Two columns down to the phone's width: the picked day's numbers never wrap a screen away below the seven days. */
+.pl-week-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+.pl-week-one { grid-template-columns: minmax(0, 1fr); }
+/* Wide: every day down the left, the picked one tinted; its meals one line each. */
+.pl-days { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pl-day { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 14px; padding: 10px 12px; border-radius: var(--radius); cursor: pointer; }
+.pl-day:hover { background: var(--hover); }
+.pl-day-sel, .pl-day-sel:hover { background: var(--ua-soft); cursor: default; }
+.pl-day-date { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding-top: 2px; align-self: start; cursor: pointer; border-radius: 8px; }
+.pl-day-date:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
+.pl-day-date small { font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.pl-day-num { font: 560 24px/1 var(--body); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.pl-day-now { color: var(--ua); }
+.pl-day-meals { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-day-meal { display: flex; flex-direction: column; min-width: 0; }
+.pl-day-line { display: grid; grid-template-columns: 8px 84px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 26px; }
+.pl-day-line > i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-4); }
+.pl-slot-name { font: 500 12.5px var(--mono); color: var(--ink-3); }
+.pl-meal-what { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pl-meal-what .pl-quiet { font-size: 12.5px; }
+.pl-dishes { font-size: 14.5px; font-weight: 500; letter-spacing: -0.015em; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.pl-away { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-3); }
+.pl-day-edit { display: block; padding-left: 112px; cursor: auto; }
+.pl-day-edit .pl-editor { border-top: 1px solid var(--line); margin-top: 4px; }
+
+/* A meal's Edit / Done, and the meal open for edit: its dishes with ×, dishes to add. */
+.pl-edit { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex: none; font: 600 13px/1 var(--body); padding: 0 12px; min-height: 40px;
+  border-radius: 12px; color: var(--ink-2); cursor: pointer; }
+.pl-day-line .pl-edit { min-height: 30px; }
+.pl-edit:hover { background: var(--hover); color: var(--ink); }
+.pl-edit:focus-visible, .pl-x:focus-visible, .pl-add:focus-visible, .pl-dish-name:focus-visible, .pl-chip-day:focus-visible, .pl-tab:focus-visible, .pl-add-dish:focus-visible,
+  .pl-row-step button:focus-visible, .pl-measure:focus-visible, .pl-typed-row:focus-visible, .pl-sheet-back:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
+.pl-editor { padding: 8px 6px 2px 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pl-edit-dish { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14.5px; min-width: 0; }
+.pl-dish-name { all: unset; cursor: pointer; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.pl-dish-name:hover { text-decoration: underline; }
+.pl-edit-tail { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.pl-x { all: unset; box-sizing: border-box; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink-2);
+  display: grid; place-items: center; cursor: pointer; }
+.pl-x:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
+.pl-x:disabled, .pl-add:disabled { opacity: .5; cursor: default; }
+.pl-add-label { margin-top: 2px; }
+.pl-adds { display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-add { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-2); background: var(--surface); border-radius: var(--radius-pill);
+  padding: 0 12px; font-size: 13px; min-height: 40px; color: var(--ink); cursor: pointer; }
+.pl-add:hover:not(:disabled) { background: var(--hover); }
+
+/* Phone: the week as a strip of seven days, then the picked day's meals as cards. */
+.pl-week-phone { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pl-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.pl-chip-day { all: unset; box-sizing: border-box; min-height: 52px; border-radius: var(--radius); padding: 4px 0; border: 1px solid var(--line-2); background: var(--surface);
+  color: var(--ink); text-align: center; cursor: pointer; }
+.pl-chip-day small { display: block; font: 600 10px var(--mono); letter-spacing: .04em; text-transform: uppercase; opacity: .8; }
+.pl-chip-day span { display: block; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pl-chip-today span { color: var(--ua); }
+.pl-chip-sel { border-color: var(--ua); background: var(--ua); color: var(--on-ua); }
+.pl-day-title-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 2px; }
+.pl-day-title { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+.pl-section-title { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; margin-top: 6px; }
+.pl-meal-card { background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 10px 8px 10px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pl-meal-card > .pl-editor { border-top: 1px solid var(--line); }
+.pl-meal-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 40px; }
+.pl-meal-card-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pl-slot-cap { font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+
+/* Person tabs (owner, 16 Dec; plates v2, 18 Dec): a tab per person of the house over one warm panel, the open tab joined to it; the
+ *  panel is that person's picked day: the numbers card, then a card per meal with each dish's portion and − n + on its row. */
+.pl-tabs-col { min-width: 0; display: flex; flex-direction: column; }
+.pl-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; padding: 0 12px; }
+.pl-tab { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 9px; min-height: 52px; padding: 8px 16px 8px 9px; border-radius: 14px 14px 0 0;
+  font: 500 15px var(--body); letter-spacing: -0.015em; color: var(--ink-3); cursor: pointer; }
+.pl-tab:hover { color: var(--ink); }
+.pl-tab-sel { font-weight: 600; color: var(--ink); background: var(--bg-warm); cursor: default; }
+.pl-tab .pl-bird { opacity: .75; }
+.pl-tab-sel .pl-bird { opacity: 1; }
+.pl-tab-bird { position: relative; display: inline-flex; flex: none; }
+.pl-tab-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--bg); }
+.pl-tab-dot-off { background: var(--risk); }
+.pl-tab-dot-ok { background: var(--ok); }
+.pl-tab-panel { box-sizing: border-box; min-width: 0; background: var(--bg-warm); border-radius: var(--radius-lg); padding: 18px; display: flex; flex-direction: column; gap: 18px; }
+.pl-nutrition-note { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pl-person-view { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pl-tab-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px; }
+.pl-tab-title { font-size: 13px; font-weight: 500; color: var(--ink-3); }
+.pl-pill { display: inline-flex; align-items: center; font: 500 12.5px var(--body); letter-spacing: 0; border-radius: var(--radius-pill); padding: 3px 9px; white-space: nowrap; background: var(--tint-2); color: var(--ink-2); }
+.pl-plate { position: relative; display: block; }
+.pl-plate svg { width: 100%; height: 100%; display: block; overflow: visible; filter: drop-shadow(2px 2px 0 var(--obj-shadow)); }
+.pl-plate-bell { position: absolute; inset: 0; display: grid; place-items: center; }
+.pl-plate-nums { display: inline-flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-plate-nums > span { display: inline-flex; align-items: center; gap: 5px; }
+.pl-plate-nums i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.pl-own { font-size: 13px; color: var(--t-violet-ink); }
+.pl-chip-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-sizing: border-box; border: 1.5px solid var(--obj-ink); }
+/* The person's passport bird (vendor/bird): the face parts Flock animates by state are left out, as on its resting avatars. */
+.pl-bird { display: inline-block; flex: none; line-height: 0; border-radius: 50%; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line-2); }
+.pl-bird svg { width: 100%; height: 100%; display: block; }
+.pl-bird .fly, .pl-bird .eh, .pl-bird .es, .pl-bird .esq, .pl-bird .mouth, .pl-bird .zzz { display: none; }
+.pl-bird-stack { display: inline-flex; }
+.pl-bird-stack .pl-bird { box-shadow: 0 0 0 2px var(--surface); }
+.pl-bird-stack .pl-bird + .pl-bird { margin-left: -8px; }
+/* Phone: sticky tabs "Menu" and one per person over the warm panel. */
+.pl-tabs-phone { display: grid; gap: 2px; padding: 0; position: sticky; top: 0; z-index: 1; background: var(--bg); margin-top: 4px; }
+.pl-tabs-phone .pl-tab { flex-direction: column; justify-content: center; gap: 4px; min-height: 64px; padding: 8px 4px 6px; font-size: 13px; min-width: 0; }
+.pl-tabs-phone .pl-tab > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-tabs-phone .pl-tab-dot { position: absolute; right: -2px; top: -1px; }
+.pl-tab-panel-phone { padding: 14px; gap: 14px; margin-top: -12px; }
+.pl-menu-plain { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pl-tab-panel-phone .pl-meal-card { background: var(--surface); }
+.pl-week-phone .pl-plate svg { filter: drop-shadow(1.5px 1.5px 0 var(--obj-shadow)); }
+/* The numbers card (plates v2: the rings are gone): calories as one number, four tiles, a bar only for a stated number. */
+.pl-numbers { background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pl-numbers-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
+.pl-numbers-kcal { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-kcal-label { color: var(--ua-amber); }
+.pl-kcal-sub { font-size: 12.5px; padding-bottom: 4px; white-space: nowrap; }
+.pl-numbers-label { display: inline-flex; align-items: center; gap: 6px; font: 600 13px var(--body); color: var(--ink-2); }
+.pl-kcal { font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-kcal b { font: 600 30px/1.1 var(--body); letter-spacing: -0.035em; color: var(--ink); margin-right: 4px; }
+.pl-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pl-tile { display: flex; flex-direction: column; gap: 2px; padding: 8px 9px; border-radius: 10px; background: var(--bg-warm); min-width: 0; }
+.pl-tile-value { font: 600 17px var(--body); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-tile-label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3); }
+.pl-tile-label i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.pl-aim { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pl-aim-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pl-aim-text { font: 500 12.5px var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* The bar in the nutrient's colour; past its end (a met "at least") it is not an error. */
+.pl-aim .fl-prog-fill, .pl-aim .fl-over .fl-prog-fill { background: var(--ua-blue); }
+.pl-aim-kcal .fl-prog-fill, .pl-aim-kcal .fl-over .fl-prog-fill { background: var(--obj-orange); }
+.pl-aim-carbs_g .fl-prog-fill { background: var(--obj-yellow); }
+.pl-aim-fat_g .fl-prog-fill { background: var(--ua-violet); }
+.pl-aim-fibre_g .fl-prog-fill { background: var(--ua-green); }
+.pl-verdict { align-self: flex-start; display: inline-flex; align-items: center; font: 550 12.5px var(--body); border-radius: var(--radius-pill); padding: 3px 10px; }
+.pl-verdict-short, .pl-verdict-over { background: var(--risk-bg); color: var(--risk); }
+.pl-verdict-met, .pl-verdict-within { background: var(--ok-bg); color: var(--ok); }
+.pl-verdict-calm { background: var(--tint-2); color: var(--ink-3); font-weight: 450; }
+
+/* A card per meal: the plate, the meal's numbers, each dish a row with − n + on it, then "+ Add to Ekta's dinner". */
+.pl-meals { display: flex; flex-direction: column; gap: 10px; }
+.pl-meal { background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 12px 12px 10px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pl-meal-top { display: flex; align-items: center; gap: 12px; }
+.pl-meal-top-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pl-meal-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pl-meal-name b { font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
+.pl-dish-rows { display: flex; flex-direction: column; }
+.pl-dish-row { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); min-width: 0; }
+/* The dish just changed and a dish the family added: tinted peach, their line in violet under them (mockup Edit, Added). */
+.pl-dish-row-hit, .pl-dish-row-added { border-top-color: transparent; padding: 8px; margin: 0 -8px; border-radius: 10px; background: var(--ua-soft); }
+.pl-dish-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pl-dish-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pl-dish-main b { font-size: 14.5px; font-weight: 550; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.pl-dish-main small { font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.pl-row-note { font-size: 13px; color: var(--t-violet-ink); padding-left: 22px; }
+.pl-dish-row .pl-quiet { padding-left: 22px; }
+.pl-row-step { display: inline-flex; align-items: center; flex: none; border: 1px solid var(--line-2); border-radius: var(--radius-pill); background: var(--surface); }
+.pl-row-step button { all: unset; box-sizing: border-box; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-2); cursor: pointer; }
+.pl-row-step button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.pl-row-step button:disabled { color: var(--ink-4); cursor: default; }
+.pl-row-amount { min-width: 64px; text-align: center; font-size: 13px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pl-row-amount b { font: 650 15px var(--body); color: var(--ink); }
+.pl-add-row { padding: 6px 0 2px; border-top: 1px solid var(--line); }
+.pl-add-dish { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px 0 11px;
+  border-radius: var(--radius-pill); border: 1px solid var(--line-2); background: var(--surface); font: 500 13.5px var(--body); color: var(--ink); cursor: pointer; }
+.pl-add-dish:hover { background: var(--hover); }
+
+/* The add sheet: a bottom sheet on a phone, a dialog on a desktop. */
+.pl-sheet-scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: var(--scrim); backdrop-filter: blur(2px); }
+.pl-sheet { box-sizing: border-box; width: 100%; max-width: 480px; max-height: min(88vh, 760px); display: flex; flex-direction: column; border: 1px solid var(--line-2);
+  border-radius: 18px; background: var(--surface); box-shadow: var(--panel-shadow); overflow: hidden; }
+.pl-sheet-phone { place-items: end stretch; padding: 0; }
+.pl-sheet-phone .pl-sheet { max-width: none; max-height: 92vh; border-radius: 18px 18px 0 0; border-bottom: 0; }
+.pl-sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 12px 8px 18px; border-bottom: 1px solid var(--line); }
+.pl-sheet-head b { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
+.pl-sheet-body { overflow-y: auto; padding: 12px 18px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.pl-sheet-section { font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); margin-top: 4px; }
+.pl-typed-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; border: 1px dashed var(--line-2); border-radius: 12px; cursor: pointer; color: var(--ink-2); }
+.pl-typed-row:hover { background: var(--hover); }
+.pl-typed-row span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pl-typed-row b { font-size: 14.5px; font-weight: 550; color: var(--ink); overflow-wrap: anywhere; }
+.pl-typed-row small { font-size: 12.5px; color: var(--ink-3); }
+/* The detail's head (mockup AddDetail): back chevron, the dish and what it is, ×. */
+.pl-sheet-head-detail { align-items: flex-start; justify-content: flex-start; padding-left: 8px; }
+.pl-sheet-head-detail .pl-x { margin-left: auto; }
+.pl-sheet-back { all: unset; box-sizing: border-box; flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--ink); cursor: pointer; }
+.pl-sheet-back:hover { background: var(--hover); }
+.pl-sheet-detail-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 6px; }
+.pl-sheet-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pl-sheet-dish { font-size: 19px; font-weight: 650; letter-spacing: -0.025em; }
+.pl-pill-estimate { background: var(--risk-bg); color: var(--risk); }
+.pl-sheet-amount { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pl-row-step-big .pl-row-amount { min-width: 96px; font-size: 14px; }
+.pl-row-step-big .pl-row-amount b { font-size: 17px; }
+.pl-measures { display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-measure { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: var(--radius-pill); border: 1px solid var(--line-2);
+  background: var(--surface); font: 500 13px var(--body); color: var(--ink-2); cursor: pointer; }
+.pl-measure-sel { background: var(--ua-soft); border-color: var(--ua); color: var(--ink); }
+/* The detail's numbers (mockup AddDetail): the calories' label and number on one row, the four tiles as cards under it. */
+.pl-sheet-kcal { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--surface); }
+.pl-tiles-sheet .pl-tile { background: var(--surface); border: 1px solid var(--line-2); }
+/* The add button across the sheet's foot. */
+.pl-sheet-go { display: flex; padding: 12px 18px 18px; border-top: 1px solid var(--line); }
+.pl-sheet-go > * { flex: 1; }
+/* The kit's toast on a phone: one line across the width (mockup), never squeezed to half the screen by its centring. */
+.fl-toasts { width: max-content; max-width: calc(100vw - 24px); }
+/* The page's own objects beside words and on the plates (PlannerObject.tsx). */
+.pl-obj { display: inline-block; line-height: 0; flex: none; }
+.pl-obj svg { display: block; overflow: visible; }
+
+@keyframes pl-show { from { opacity: 0; } to { opacity: 1; } }
+
+/* Week (owner, 22 Dec): stage's list. A meal's dishes in its open panel, a dish per line with its Edit at the end. */
+.pl-dish { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; font-size: 14.5px; color: var(--ink); }
+/* Today's meals already over: the row's words in the muted ink, its bar lighter. Still tappable. */
+.pl-past { color: var(--ink-4); }
+.fl-sch-item:has(.pl-past) .fl-sch-in > i { background: var(--line-2); }
+/* The Plates row under a day's meals: the people's names, a chevron; on a big day no bar. */
+.pl-plates-names { font-weight: 500; }
+.fl-sch-main b:has(.pl-plates-names) { font-weight: 500; }
+.fl-sch-big .fl-sch-main b:has(.pl-plates-names) { font-size: 15px; letter-spacing: normal; }
+.fl-sch-big .fl-sch-item:has(.pl-plates-names) .fl-sch-in > i { background: transparent; }
+.pl-plates-go { display: inline-grid; place-items: center; width: 28px; height: 40px; color: var(--ink-3); cursor: pointer; }
+.fl-sch-big .fl-sch-trail:has(.pl-plates-go) { padding-right: 12px; }
+
+/* A day's Plates page: "‹ Week", the day's title, then the tabs. */
+.pl-plates-page { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+.pl-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 44px; padding: 0 10px 0 0; margin-left: -6px;
+  font: 600 16px var(--body); color: var(--ink); text-decoration: none; border-radius: 10px; }
+.pl-back:hover { background: var(--hover); }
+.pl-back:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
+.pl-plates-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0 6px; }
+.pl-plates-title h1 { margin: 0; font: 560 30px/1.1 var(--body); letter-spacing: -.045em; color: var(--ink); }
+.pl-plates-today { color: var(--ua); }
+.pl-plates-title small { font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }

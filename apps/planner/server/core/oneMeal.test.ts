@@ -8,15 +8,12 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
-import { allPass, fakeModel, tellAndUpdate, told } from "./fakeModel.fixture";
+import { fakeModel, tellAndUpdate, said } from "./fakeModel.fixture";
 import { hardNeedBreaks, planLoop, removedStill } from "./loop";
-import type { Scorer, Scores } from "./score";
-import { groundedRemovals, rowsWords, unsavedClaims } from "./cycle";
+import { groundedRemovals, stillOnLines } from "./cycle";
 import { READ_SCHEMA, READ_SYSTEM } from "./read";
-import { scorePrompt, wantText } from "./score";
 import { planPrompt } from "./plan";
 import type { PlannedMeal } from "./types";
-
 const NOW = () => new Date("2026-12-08T12:00:00+05:30"); // Tuesday noon; Saturday is 2026-12-12
 const SAT = "2026-12-12";
 const MANISH = "just make steamed rice for dad on saturday. No need for egg curry and separate egg, since the satti soru already has egg in it.";
@@ -62,15 +59,16 @@ describe("Manish's Saturday: no egg curry, no separate egg, steamed rice for dad
     expect(found.some((x) => /satti/i.test(x))).toBe(false);
   });
 
-  it("egg curry left on dad's plates fails the meal, it is planned again, and the saved lunch has no egg curry or boiled eggs", async () => {
-    const model = fakeModel({ read: [read()], plan: [saturday(["Egg curry"])], revise: [saturday()], score: [allPass([])],
+  it("the removal reaches the plan as taken off every plate of the meal; the saved lunch has no egg curry or boiled eggs", async () => {
+    // 5.8.0-beta.9: one plan call, told what was taken off; nothing scores or revises.
+    const model = fakeModel({ read: [read()], plan: [saturday()],
       reply: [{ message: "Saturday lunch: steamed rice for dad, and no egg curry or boiled eggs.", question: "" }] });
     const k = await familyB(model);
     const before = { bf: meal(k, SAT, "Breakfast"), dinner: meal(k, SAT, "Dinner") };
     await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    expect(model.purposes()).toContain("revise");
-    const revise = model.calls.find((c) => c.purpose === "revise")!;
-    expect(revise.user).toContain("Egg curry");
+    const plan = model.calls.find((c) => c.purpose === "plan")!;
+    expect(plan.user).toContain("  taken off every plate of this meal: Egg curry, Boiled eggs");
+    expect(model.purposes().filter((p) => p === "plan")).toHaveLength(1);
     const lunch = meal(k, SAT, "Lunch")!;
     expect(onAnyPlate(lunch, /egg curry/i)).toEqual([]);
     expect(onAnyPlate(lunch, /boiled egg/i)).toEqual([]);
@@ -83,7 +81,7 @@ describe("Manish's Saturday: no egg curry, no separate egg, steamed rice for dad
 
   it("a removal comes off the plates of the people the wish does not name, too (not kept from the meal as it was)", async () => {
     // The planner is right; the plates of self, son and husband were the ones keepUnasked brought back from the old meal.
-    const model = fakeModel({ read: [read()], plan: [saturday()], score: [allPass([])], reply: [{ message: "Done.", question: "" }] });
+    const model = fakeModel({ read: [read()], plan: [saturday()], reply: [{ message: "Done.", question: "" }] });
     const k = await familyB(model);
     await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     const lunch = meal(k, SAT, "Lunch")!;
@@ -92,38 +90,32 @@ describe("Manish's Saturday: no egg curry, no separate egg, steamed rice for dad
     expect(lunch.dishes.some((d) => /egg curry|boiled egg/i.test(d))).toBe(false);
   });
 
-  it("the check is told what was removed: never on any plate of this meal, above standing needs for this meal only", () => {
+  it("the plan is told what was removed: off every plate of this meal", () => {
     const f = fixture();
-    const household = { tree: f.tree, routine: f.routine, weights: f.weights, bars: f.bars };
-    const lunch = f.plans.find((m: any) => m.date === SAT && m.meal === "Lunch");
-    const p = scorePrompt({ household, plan: [lunch], history: [], toScore: [lunch], changeable: [], findings: [], wants: { [`${SAT} Lunch`]: TOUCH.want }, removed: { [`${SAT} Lunch`]: TOUCH.remove } } as any);
-    expect(p.user + p.system).toContain("Removed here: Egg curry, Boiled eggs");
+    const household = { tree: f.tree, routine: f.routine, weights: f.weights, bars: f.bars } as any;
+    const p = planPrompt({ household, today: "2026-12-08", targets: [{ date: SAT, meal: "Lunch", want: TOUCH.want, remove: TOUCH.remove }], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 1 });
+    expect(p.user).toContain("  taken off every plate of this meal: Egg curry, Boiled eggs");
   });
 });
 
-describe("the reply never claims what was not saved", () => {
-  it("names a removed dish still on a plate: unsavedClaims finds it", () => {
+describe("the answer never claims what was not saved", () => {
+  it("a removed dish still on a plate is a note from the rows; one taken off is not", () => {
     const after: PlannedMeal[] = [{ date: SAT, meal: "Lunch", status: "cook", dishes: [], plates: [{ who: "father-in-law", dishes: ["Steamed rice", "Egg curry"] }, { who: "self", dishes: ["Egg Satti Soru"] }] }];
     const removed = [{ meal: `${SAT} Lunch`, dish: "Egg curry" }, { meal: `${SAT} Lunch`, dish: "Boiled eggs" }];
-    expect(unsavedClaims("Removed the egg curry and boiled eggs", removed, after)).toEqual(["Egg curry"]);
-    expect(unsavedClaims("Steamed rice for dad on Saturday.", removed, after)).toEqual([]);
-    const words = rowsWords(after, removed);
-    expect(words).toMatch(/egg curry/i);
-    expect(words).not.toMatch(/removed the egg curry/i);
+    expect(stillOnLines(after, removed)).toEqual(["Egg curry is still on Saturday lunch: it could not be taken off this time."]);
+    expect(stillOnLines([], removed)).toEqual([]);
   });
 
-  it("egg curry stays through every revise round: the message is worded from the rows, not the model's words", async () => {
-    const model = fakeModel({ read: [read()], plan: [saturday(["Egg curry"])], revise: [saturday(["Egg curry"])], score: [allPass([])],
+  it("egg curry the plan left on: the answer says so from the rows", async () => {
+    const model = fakeModel({ read: [read()], plan: [saturday(["Egg curry"])],
       reply: [{ message: "Removed the egg curry and boiled eggs", question: "" }] });
     const k = await familyB(model);
     const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    const message = told(r?.body ?? r);
+    const message = said(r);
     expect(onAnyPlate(meal(k, SAT, "Lunch"), /egg curry/i).length).toBeGreaterThan(0);
     expect(message).not.toContain("Removed the egg curry and boiled eggs");
     const lunch = meal(k, SAT, "Lunch")!;
-    // After the first plan (owner 19 Dec): the changed lunch as a fact, and what is still on it from the rows.
-    expect(r.facts.changed.map((x: any) => `${x.day} ${x.meal}`)).toEqual(["Saturday Lunch"]);
-    expect(r.facts.notes).toEqual([rowsWords([], [{ meal: `${SAT} Lunch`, dish: "Egg curry" }])]);
+    expect(message).toContain(stillOnLines([lunch], [{ meal: `${SAT} Lunch`, dish: "Egg curry" }, { meal: `${SAT} Lunch`, dish: "Boiled eggs" }])[0]);
     // Code never takes a dish off a plate (owner, 10 Dec): dad's hard "No eggs" still broken stays, logged only, never said.
     expect(lunch.plates.find((p) => p.who === "father")!.dishes).toContain("Egg curry");
     expect(message).not.toContain("Took Egg curry off");
@@ -133,14 +125,14 @@ describe("the reply never claims what was not saved", () => {
 describe("packed only where routine.where says", () => {
   it("Saturday plates the planner marks packed for self and husband are saved unpacked", async () => {
     const model = fakeModel({ read: [read({ date: SAT, meal: "Lunch", want: "no egg curry, no boiled eggs", remove: ["Egg curry", "Boiled eggs"] })],
-      plan: [saturday([], ["self", "husband"])], score: [allPass([])], reply: [{ message: "Done.", question: "" }] });
+      plan: [saturday([], ["self", "husband"])], reply: [{ message: "Done.", question: "" }] });
     const k = await familyB(model);
     await tellAndUpdate(k, { lines: [{ text: "Saturday lunch: no egg curry and no boiled eggs for anyone", who: "Manish", relation: "husband" }] });
     expect(meal(k, SAT, "Lunch")!.plates.filter((p) => p.packed).map((p) => p.who)).toEqual([]);
   });
 
   it("an old row's packed Saturday plate, kept for someone the wish does not name, is saved unpacked", async () => {
-    const model = fakeModel({ read: [read()], plan: [saturday()], score: [allPass([])], reply: [{ message: "Done.", question: "" }] });
+    const model = fakeModel({ read: [read()], plan: [saturday()], reply: [{ message: "Done.", question: "" }] });
     const k = await familyB(model, (f) => {
       const sat = f.plans.find((p: any) => p.date === SAT && p.meal === "Lunch");
       sat.plates = sat.plates.map((p: any) => (["self", "husband"].includes(p.who) ? { ...p, packed: true } : p));
@@ -153,18 +145,15 @@ describe("packed only where routine.where says", () => {
 describe("no failure when the removed dish is not there", () => {
   it("removing egg curry from Saturday dinner, which has none: no finding, no revise, no removal claimed", async () => {
     const dinner = (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: [], plates: ["self", "son", "husband", "father-in-law", "father"].map((who) => ({ who, dishes: ["Phulka", "Paneer bhurji"] })) })) });
-    const model = fakeModel({ read: [read({ date: SAT, meal: "Dinner", want: "no egg curry", remove: ["Egg curry"] })], plan: [dinner], score: [allPass([])],
+    const model = fakeModel({ read: [read({ date: SAT, meal: "Dinner", want: "no egg curry", remove: ["Egg curry"] })], plan: [dinner],
       reply: [{ message: "Saturday dinner is phulka and paneer bhurji.", question: "" }] });
     const k = await familyB(model);
     const r: any = await tellAndUpdate(k, { lines: [{ text: "no egg curry on saturday dinner", who: "Manish", relation: "husband" }] });
     expect(removedStill([meal(k, SAT, "Dinner")!], [{ date: SAT, meal: "Dinner", remove: ["Egg curry"] }])).toEqual([]);
-    expect(model.purposes()).not.toContain("revise");
-    const message = told(r?.body ?? r);
-    // After the first plan (owner 19 Dec): no words of the planner's own; nothing the family would see changed, so nothing is
-    // listed and the plan fits it already, as a fact.
-    expect(message).not.toMatch(/egg curry/i);
-    expect(r.facts.changed).toBeUndefined();
-    expect(r.facts.notes).toEqual(["The plan already fits that."]);
+    expect(model.purposes().filter((p) => p === "plan").length).toBeLessThanOrEqual(1);
+    // Saturday as facts (stage's answers, owner 20 Dec): its lunch's own egg curry is listed; the dinner and the facts claim none.
+    expect(r.facts.meals.find((m: any) => m.meal === "Dinner").dishes).toBe("Phulka, Paneer bhurji");
+    expect(said(r)).not.toMatch(/still on Saturday dinner/i);
   });
 });
 
@@ -173,13 +162,13 @@ describe("a removal for one named person stays on that plate only (fix round 1)"
     const planned = (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: [], plates: [
       { who: "self", dishes: ["Egg Satti Soru", "Egg curry", "Two boiled eggs"] }, { who: "son", dishes: ["Egg Satti Soru", "Egg curry", "Kheer"] },
       { who: "husband", dishes: ["Egg Satti Soru", "Egg curry", "Four boiled eggs"] }, { who: "father-in-law", dishes: DAD }, { who: "father", dishes: DAD }] })) });
-    const model = fakeModel({ read: [read({ date: SAT, meal: "Lunch", want: "no boiled egg for Yash", remove: [] })], plan: [planned], score: [allPass([])],
+    const model = fakeModel({ read: [read({ date: SAT, meal: "Lunch", want: "no boiled egg for Yash", remove: [] })], plan: [planned],
       reply: [{ message: "No boiled egg for Yash on Saturday.", question: "" }] });
     const k = await familyB(model);
     await tellAndUpdate(k, { lines: [{ text: "no boiled egg for Yash on Saturday lunch", who: "Lata", relation: "self" }] });
     const lunch = meal(k, SAT, "Lunch")!;
     expect(onAnyPlate(lunch, /boiled egg/i).sort()).toEqual(["husband", "self"]);
-    expect(model.purposes()).not.toContain("revise");
+    expect(model.purposes().filter((p) => p === "plan").length).toBeLessThanOrEqual(1);
   });
 
   it("the read is told a removal for a named person goes in want only, never in remove", () => {
@@ -187,32 +176,31 @@ describe("a removal for one named person stays on that plate only (fix round 1)"
   });
 });
 
-describe("the honest words reach the family when nothing changed", () => {
+describe("the honest facts reach the Butler when nothing changed", () => {
   it("the planner gives the meal back as it was (egg curry stays, nothing changed): the family is told it is still there", async () => {
     const asIs = (req: ModelRequest) => {
       const sat = fixture().plans.find((p: any) => p.date === SAT && p.meal === "Lunch");
       return { meals: ids(req).map((id) => ({ id, status: "cook", cook: sat.cook, dishes: sat.dishes, plates: sat.plates })) };
     };
-    const model = fakeModel({ read: [read({ date: SAT, meal: "Lunch", want: "no egg curry", remove: ["Egg curry"] })], plan: [asIs], revise: [asIs], score: [allPass([])],
+    const model = fakeModel({ read: [read({ date: SAT, meal: "Lunch", want: "no egg curry", remove: ["Egg curry"] })], plan: [asIs],
       reply: [{ message: "Removed the egg curry.", question: "" }] });
     const k = await familyB(model);
     const r: any = await tellAndUpdate(k, { lines: [{ text: "no egg curry on saturday lunch", who: "Manish", relation: "husband" }] });
-    const message = told(r?.body ?? r);
+    const message = said(r);
     expect(onAnyPlate(meal(k, SAT, "Lunch"), /egg curry/i).length).toBeGreaterThan(0);
-    expect(r?.body?.changed ?? r?.changed).toEqual([]);
-    expect(message).toContain(rowsWords([], [{ meal: `${SAT} Lunch`, dish: "Egg curry" }]));
+    expect(r.facts?.changed).toBeUndefined();
+    expect(message).toContain("Egg curry is still on Saturday lunch: it could not be taken off this time.");
     expect(message).not.toContain("Removed the egg curry.");
   });
 });
 
 describe("an ask never beats a hard need (fix round 2)", () => {
-  it("the plan and the check are told hard needs still hold on that person's plate", () => {
+  it("the plan is told hard needs hold over what the family asks now", () => {
     const f = fixture();
     const household = { tree: f.tree, routine: f.routine, weights: f.weights, bars: f.bars } as any;
     const p = planPrompt({ household, today: "2026-12-08", targets: [{ date: SAT, meal: "Lunch", want: "egg curry for everyone" }], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 1 });
-    const HARD = "except hard needs (allergy, diet, health, a fast), which still hold on that person's plate";
-    expect(p.user).toContain(HARD);
-    expect(wantText("egg curry for everyone")).toContain(HARD);
+    // Y' (22 Dec): said once, as the order that wins, in the system rather than beside each ask.
+    expect(p.system.replace(/\s+/g, " ")).toContain("this order wins: the family's hard needs, firm rules and slot lists (never broken, also when asked); then what the family asks for now");
   });
 });
 
@@ -232,40 +220,8 @@ describe("a removal is grounded in the family's words (fix round 3)", () => {
   });
 });
 
-describe("round ranking: hard needs first, then removed dishes left, then the score (fix round 3)", () => {
-  const household = { tree: [{ id: "household", kind: "household", name: "Household", about: [], said: [], presence: { usuallyHome: true }, needs: [] },
-    { id: "appa", kind: "person", name: "Appa", parent: "household", about: [], said: [], presence: { usuallyHome: true },
-      needs: [{ id: "no-eggs", text: "No eggs", meals: [], hard: true, said: { quote: "no eggs", by: null } }] },
-    { id: "me", kind: "person", name: "Me", parent: "household", about: [], said: [], presence: { usuallyHome: true }, needs: [] }],
-    routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: {} } as any;
-  const now: PlannedMeal = { date: SAT, meal: "Lunch", status: "cook", dishes: ["Rice", "Egg curry"], plates: [{ who: "appa", dishes: ["Rice", "Dal"] }, { who: "me", dishes: ["Rice", "Egg curry"] }] };
-  const ids2 = (prompt: { user: string }) => [...prompt.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
-  const meal2 = (id: string, plates: { who: string; dishes: string[] }[]) => ({ id, status: "cook", dishes: [], plates });
-  // Plan: clean for Appa but the egg curry left on my plate (0.96). Revise: egg curry gone, but onto Appa's plate (0.82).
-  const clean = [{ who: "appa", dishes: ["Rice", "Dal"] }, { who: "me", dishes: ["Rice", "Egg curry"] }];
-  const allergen = [{ who: "appa", dishes: ["Rice", "Egg bhurji"] }, { who: "me", dishes: ["Rice", "Dal"] }];
-  const run = async () => {
-    let n = 0;
-    const ask = async (purpose: string, prompt: any) => ({ ok: true, json: { meals: ids2(prompt).map((id) => meal2(id, purpose === "plan" ? clean : allergen)) } }) as any;
-    const scorer: Scorer = async (i) => {
-      const plate = i.plan.find((m) => m.date === SAT)!.plates.find((p) => p.who === "appa")!;
-      const bad = plate.dishes.includes("Egg bhurji");
-      n++;
-      return { ok: true, json: { meals: [{ date: SAT, meal: "Lunch", plates: [{ who: "appa", score: bad ? 2 : 10, ok: !bad, why: "" }, { who: "me", score: 10, ok: true, why: "" }] }],
-        sessions: [], variety: { score: 10, ok: true, why: "", meals: [] }, needs: [{ id: "no-eggs", met: !bad, why: bad ? "egg on Appa's plate" : "kept", meals: bad ? [`${SAT} Lunch`] : [] }] } as Scores };
-    };
-    return planLoop(ask as any, scorer, { household, today: "2026-12-08", range: [now], targets: [{ date: SAT, meal: "Lunch", want: "no egg curry", remove: ["Egg curry"] }],
-      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null });
-  };
-  it("the round with Appa's allergen never beats the clean one, though it took the egg curry off", async () => {
-    const r = await run();
-    expect(r.ok).toBe(true);
-    const sat = r.ok ? r.plan.find((m) => m.date === SAT)! : null;
-    expect(sat!.plates.find((p) => p.who === "appa")!.dishes).toEqual(["Rice", "Dal"]);
-  });
-});
-
-describe("a hard no-X need is checked in code (fix round 4)", () => {
+// Owner, 20 Dec: a break code finds is a finding on that plate, never a verdict of its own (5.8.0-beta.9: logged only).
+describe("a hard no-X need is found in code (fix round 4)", () => {
   const person = (id: string, needs: object[] = []) => ({ id, kind: "person", name: id[0].toUpperCase() + id.slice(1), parent: "household", about: [], said: [], presence: { usuallyHome: true }, needs });
   const need = (id: string, text: string, hard: boolean) => ({ id, text, meals: [], hard, said: { quote: text, by: null } });
   const household = { tree: [{ id: "household", kind: "household", name: "Household", about: [], said: [], presence: { usuallyHome: true }, needs: [] },
@@ -291,53 +247,43 @@ describe("a hard no-X need is checked in code (fix round 4)", () => {
     expect(hardNeedBreaks([m], household)).toHaveLength(1);
   });
 
-  it("a scorer that passes egg curry on his plate still gets a revise, and the clean round is kept", async () => {
+  // 5.8.0-beta.9: one plan call; a break code still finds on it goes to the log as unfixed, and code never takes the dish off.
+  it("a break on the planned meal is logged as unfixed, never planned again; the plate is as planned", async () => {
     const ids2 = (prompt: { user: string }) => [...prompt.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
     const purposes: string[] = [];
     const ask = async (purpose: string, prompt: any) => {
       purposes.push(purpose);
-      const plates = purpose === "plan" ? [{ who: "appa", dishes: ["Steamed rice", "Egg curry"] }, { who: "me", dishes: ["Rice", "Egg curry"] }]
-        : [{ who: "appa", dishes: ["Steamed rice", "Dal"] }, { who: "me", dishes: ["Rice", "Egg curry"] }];
+      const plates = [{ who: "appa", dishes: ["Steamed rice", "Egg curry"] }, { who: "me", dishes: ["Rice", "Egg curry"] }];
       return { ok: true, json: { meals: ids2(prompt).map((id) => ({ id, status: "cook", dishes: [], plates })) } } as any;
     };
-    const seen: string[][] = [];
-    // The scorer passes every round, and scores the allergen round higher.
-    const scorer: Scorer = async (i) => {
-      seen.push(i.findings);
-      const egg = i.plan[0].plates.find((p) => p.who === "appa")!.dishes.includes("Egg curry");
-      return { ok: true, json: { meals: [{ date: SAT, meal: "Lunch", plates: [{ who: "appa", score: egg ? 10 : 8, ok: true, why: "" }, { who: "me", score: 10, ok: true, why: "" }] }],
-        sessions: [], variety: { score: 10, ok: true, why: "", meals: [] }, needs: [{ id: "no-eggs", met: true, why: "kept", meals: [] }] } as Scores };
-    };
-    const r = await planLoop(ask as any, scorer, { household, today: "2026-12-08", range: [lunch(["Rice"], ["Rice"])], targets: [{ date: SAT, meal: "Lunch", want: "make egg curry for everyone" }],
-      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null });
-    expect(purposes).toEqual(["plan", "revise"]);
-    expect(seen[0].some((f) => f.includes("Egg curry is on Appa's plate"))).toBe(true);
-    expect(r.ok && r.plan[0].plates.find((p) => p.who === "appa")!.dishes).toEqual(["Steamed rice", "Dal"]);
+    const logs: string[] = [];
+    const r = await planLoop(ask as any, { household, today: "2026-12-08", range: [lunch(["Rice"], ["Rice"])], targets: [{ date: SAT, meal: "Lunch", want: "make egg curry for everyone" }],
+      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1 }, (l) => logs.push(l));
+    expect(purposes).toEqual(["plan"]);
+    expect(r.ok && r.unfixed.some((l) => l.startsWith(`${SAT} Lunch:`) && l.includes("the plate has Egg curry"))).toBe(true);
+    expect(r.ok && r.plan[0].plates.find((p) => p.who === "appa")!.dishes).toEqual(["Steamed rice", "Egg curry"]);
+    expect(logs.some((l) => l.includes("code still finds after the last round") && l.includes("the plate has Egg curry"))).toBe(true);
   });
 
   // A break on a meal not asked is never planned again, and code never takes the dish off (owner, 10 Dec): it stays on Appa's
   // plate and is logged as unfixed.
-  it("a break on a meal not asked is logged, never revised (the dish stays, unfixed names it); the asked meal still is (fix round 5)", async () => {
+  it("a break on a meal not asked is logged, never planned (the dish stays, unfixed names it) (fix round 5)", async () => {
     const SUN = "2026-12-13";
     const sunday: PlannedMeal = { ...lunch(["Rice", "Egg curry"]), date: SUN };
     const ids2 = (prompt: { user: string }) => [...prompt.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
     const planned: string[][] = [];
-    const ask = async (purpose: string, prompt: any) => {
+    const ask = async (_purpose: string, prompt: any) => {
       planned.push(ids2(prompt));
-      const plates = purpose === "plan" ? [{ who: "appa", dishes: ["Steamed rice", "Egg curry"] }, { who: "me", dishes: ["Rice", "Egg curry"] }]
-        : [{ who: "appa", dishes: ["Steamed rice", "Dal"] }, { who: "me", dishes: ["Rice", "Egg curry"] }];
+      const plates = [{ who: "appa", dishes: ["Steamed rice", "Dal"] }, { who: "me", dishes: ["Rice", "Egg curry"] }];
       return { ok: true, json: { meals: ids2(prompt).map((id) => ({ id, status: "cook", dishes: [], plates })) } } as any;
     };
-    const scorer: Scorer = async (i) => ({ ok: true, json: { meals: i.toScore.map((m) => ({ date: m.date, meal: m.meal, plates: [{ who: "appa", score: 10, ok: true, why: "" }, { who: "me", score: 10, ok: true, why: "" }] })),
-      sessions: [], variety: { score: 10, ok: true, why: "", meals: [] }, needs: [{ id: "no-eggs", met: true, why: "kept", meals: [] }] } as Scores });
     const logs: string[] = [];
-    const r = await planLoop(ask as any, scorer, { household, today: "2026-12-08", range: [lunch(["Rice"], ["Rice"]), sunday], targets: [{ date: SAT, meal: "Lunch", want: "make egg curry for everyone" }],
-      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null }, (l) => logs.push(l));
-    expect(planned).toEqual([[`${SAT}|Lunch`], [`${SAT}|Lunch`]]);
+    const r = await planLoop(ask as any, { household, today: "2026-12-08", range: [lunch(["Rice"], ["Rice"]), sunday], targets: [{ date: SAT, meal: "Lunch", want: "make egg curry for everyone" }],
+      locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1 }, (l) => logs.push(l));
+    expect(planned).toEqual([[`${SAT}|Lunch`]]);
     expect(r.ok && r.plan.find((m) => m.date === SUN)).toEqual(sunday);
-    expect(r.ok && r.unfixed).toEqual([`Sunday lunch has Egg curry for Appa: "${household.tree.find((n: any) => n.id === "appa")!.needs[0].text}".`]);
+    expect(r.ok && r.unfixed).toEqual([`2026-12-13 Lunch: Sun 13 Dec Lunch, Appa: the rule says "${household.tree.find((n: any) => n.id === "appa")!.needs[0].text}"; the plate has Egg curry.`]);
     expect(r.ok && r.plan.find((m) => m.date === SAT)!.plates.find((p) => p.who === "appa")!.dishes).toEqual(["Steamed rice", "Dal"]);
-    const sundayLogs = logs.filter((l) => l.includes("not asked") && l.includes(`${SUN} Lunch: Egg curry is on Appa's plate`));
-    expect(sundayLogs).toHaveLength(1);
+    expect(logs.filter((l) => l.includes(`${SUN} Lunch`) && l.includes("the plate has Egg curry")).length).toBeGreaterThan(0);
   });
 });

@@ -7,11 +7,12 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { boot } from "../server/testkit";
 import { appModel, arg, spend } from "./lib/model";
+import { answerText, tellTurn } from "./lib/answer";
 import { loadFamily, seedFamily, type FamilyFixture } from "./live-families";
 
 type Kit = Awaited<ReturnType<typeof boot>>;
 const NOW = new Date("2026-12-08T12:00:00+05:30");
-const UPSTREAM = { fast: "google/gemini-3.1-flash-lite", balanced: "google/gemini-3.5-flash-lite", "balanced-reasoning": "google/gemini-3.5-flash-lite", best: "google/gemini-3.5-flash-lite" };
+import { PROD_UPSTREAM as UPSTREAM } from "./lib/prod";
 /** The fixture's real names out, neutral ones in. */
 const NAMES: [RegExp, string][] = [[/Lata/g, "Meera"], [/Yash/g, "Aarav"], [/Manish/g, "Arun"], [/Appa/g, "Dad"]];
 const neutral = (f: FamilyFixture): FamilyFixture => {
@@ -37,7 +38,7 @@ const out = arg("out") ?? join(import.meta.dir, "results", "e2e-1208");
 mkdirSync(out, { recursive: true });
 const lines: string[] = [];
 const say = (s: string) => { lines.push(s); console.log(s); };
-const msg = (r: any) => String(r?.body?.message ?? r?.message ?? "");
+const msg = (r: any) => answerText(r);
 
 async function home(fn: (k: Kit) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "flock-test-e2e-1208-"));
@@ -47,8 +48,9 @@ async function home(fn: (k: Kit) => Promise<void>): Promise<void> {
     await fn(k);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-async function tell(k: Kit, who: string, relation: string, text: string, title: string) {
-  const r: any = await k.op("tell", { lines: [{ text, who, relation }] });
+/** `meals`: the dated meals the line names; with them the line goes to update_plan, as the Butler sends a change now (owner, 21 Dec 2026). */
+async function tell(k: Kit, who: string, relation: string, text: string, title: string, meals: { date: string; meal: string }[] = []) {
+  const r: any = await tellTurn(k, { lines: [{ text, who, relation }] }, meals);
   say(`\n### ${title}\n${who} (${relation}): ${text}\n--- sent ---\n${msg(r)}\n${r?.question ? `\n--- question ---\n${r.question}${r.options ? ` [${r.options.join(" | ")}]` : ""}` : ""}\n--- end (done=${r?.done}) ---${r?.focus ? `\nfocus for the assistant: ${String(r.focus).slice(0, 500)}` : ""}`);
   return r;
 }
@@ -59,9 +61,9 @@ await home(async (k) => {
   say(`setup.review set: ${!!k.planner.week.households.load().setup.review}`);
 });
 await home(async (k) => {
-  await tell(k, "Arun", "husband", "uh hi, it's Arun, so uh, Aarav doesn't like the bottle gourd, and can we do paneer on Friday dinner, ok thanks", "2. A husband's voice-note line");
-  await tell(k, "Arun", "husband", "Add this rice for Saturday lunch option", "3. Saturday option");
-  await tell(k, "Arun", "husband", "since the satti soru already has egg in it, no egg curry or boiled eggs, and steamed rice for dad", "4. Saturday pairing");
+  await tell(k, "Arun", "husband", "uh hi, it's Arun, so uh, Aarav doesn't like the bottle gourd, and can we do paneer on Friday dinner, ok thanks", "2. A husband's voice-note line", [{ date: "2026-12-11", meal: "Dinner" }]);
+  await tell(k, "Arun", "husband", "Add this rice for Saturday lunch option", "3. Saturday option", [{ date: "2026-12-12", meal: "Lunch" }]);
+  await tell(k, "Arun", "husband", "since the satti soru already has egg in it, no egg curry or boiled eggs, and steamed rice for dad", "4. Saturday pairing", [{ date: "2026-12-12", meal: "Lunch" }]);
   await tell(k, "Arun", "husband", "what have you saved for Saturdays?", "4b. Saved rules listed");
   const p: any = await k.op("plan", { week_start: "2026-12-14" });
   say(`\n### 5. A week plan (14 Dec)\n--- sent ---\n${msg(p)}\n--- end ---`);

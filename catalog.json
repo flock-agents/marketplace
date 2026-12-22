@@ -679,11 +679,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/invoices",
-      "latestVersion": "1.2.0",
-      "latestTag": "invoices-v1.2.0",
-      "minFlockVersion": "0.34.0",
+      "latestVersion": "1.2.1",
+      "latestTag": "invoices-v1.2.1",
+      "minFlockVersion": "0.35.1",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-22T14:00:00Z"
     },
     {
       "slug": "itinerary",
@@ -728,11 +728,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.13.2",
-      "latestTag": "trip-planner-v0.13.2",
-      "minFlockVersion": "0.34.0",
+      "latestVersion": "0.13.3",
+      "latestTag": "trip-planner-v0.13.3",
+      "minFlockVersion": "0.35.1",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-20T00:00:00Z"
+      "updatedAt": "2026-12-22T14:00:00Z"
     },
     {
       "slug": "money",
@@ -803,11 +803,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.6.2",
-      "latestTag": "planner-v5.6.2",
-      "minFlockVersion": "0.35.0",
+      "latestVersion": "5.8.0",
+      "latestTag": "planner-v5.8.0",
+      "minFlockVersion": "0.35.1",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-20T00:00:00Z"
+      "updatedAt": "2026-12-22T14:00:00Z"
     },
     {
       "slug": "tracker",

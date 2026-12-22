@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { attributeQuotes, applyChanges, changesAnything, freshId, nameSpeakers, relationWord } from "./edits";
 import { emptyHousehold } from "./householdStore";
+import { tracked } from "./nutrition";
 import type { Changes } from "./edits";
 
 const TODAY = "2026-12-01";
@@ -29,6 +30,42 @@ describe("applyChanges", () => {
     const appa = two.tree.find((n) => n.id === "appa")!;
     expect(appa).toMatchObject({ kind: "person", name: "Appa", about: ["diabetic", "fasts Thursdays"] });
     expect(appa.said.map((s) => s.quote)).toEqual(["a", "b"]);
+  });
+
+  // Live run 6: "my four year old Anay" was kept only as an about line, so code never knew his life stage.
+  it("a person's age is kept as a number when the read gives one, and stays when a later change gives none", () => {
+    const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "son", kind: "person", name: "Anay", about: ["4 years old"], age: 4 } as never] } }, TODAY);
+    const two = applyChanges(one, { tree: { upsert: [{ id: "son", about: ["goes to playschool"], age: null } as never] } }, TODAY);
+    expect(one.tree.find((n) => n.id === "son")!.age).toBe(4);
+    expect(two.tree.find((n) => n.id === "son")!.age).toBe(4);
+    const bad = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "son", kind: "person", name: "Anay", age: -2 } as never] } }, TODAY);
+    expect(bad.tree.find((n) => n.id === "son")!.age).toBeUndefined();
+  });
+
+  // Owner, 16 Dec (portions by life stage and sex): the read writes who is who; code keeps it.
+  it("a person's sex, adult and appetite words are kept when the read gives them and stay when a later change gives none", () => {
+    const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "wife", kind: "person", name: "Ekta", sex: "woman", adult: true, appetite: "a small eater" } as never] } }, TODAY);
+    const two = applyChanges(one, { tree: { upsert: [{ id: "wife", about: ["works from home"], sex: null, adult: null, appetite: null } as never] } }, TODAY);
+    const three = applyChanges(two, { tree: { upsert: [{ id: "wife", appetite: "eats a lot these days" } as never] } }, TODAY);
+    expect(one.tree.find((n) => n.id === "wife")).toMatchObject({ sex: "woman", adult: true, appetite: "a small eater" });
+    expect(two.tree.find((n) => n.id === "wife")).toMatchObject({ sex: "woman", adult: true, appetite: "a small eater" });
+    expect(three.tree.find((n) => n.id === "wife")!.appetite).toBe("eats a lot these days");
+    const bad = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "x", kind: "person", name: "X", sex: "other", adult: "yes", appetite: "  " } as never] } }, TODAY);
+    const x = bad.tree.find((n) => n.id === "x")!;
+    expect([x.sex, x.adult, x.appetite]).toEqual([undefined, undefined, undefined]);
+    // Elder (upgrade 5.7.6's fill) stays across a later change too.
+    const gran = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "father-in-law", kind: "person", name: "Appa", sex: "man", adult: true, elder: true } as never] } }, TODAY);
+    const later = applyChanges(gran, { tree: { upsert: [{ id: "father-in-law", about: ["walks every morning"] } as never] } }, TODAY);
+    expect(later.tree.find((n) => n.id === "father-in-law")).toMatchObject({ sex: "man", adult: true, elder: true });
+  });
+
+  // Owner, 18 Dec (plates v2): a dish the family added to one meal is theirs; a read's change of the person never drops it.
+  it("a person's added dishes stay across a node upsert", () => {
+    const item = { id: "a1", dish: "Curd", date: "2026-12-04", meal: "Dinner", count: 1, unit: "katori", per: { kcal: 96, protein_g: 5, carbs_g: 7, fat_g: 5, fibre_g: 0 }, by: "Ekta", at: "2026-12-02T10:00:00.000Z" };
+    const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "wife", kind: "person", name: "Ekta" }] } }, TODAY);
+    const withAdded = { ...one, tree: one.tree.map((n) => (n.id === "wife" ? { ...n, added: [item as never] } : n)) };
+    const two = applyChanges(withAdded, { tree: { upsert: [{ id: "wife", about: ["works from home"] } as never] } }, TODAY);
+    expect(two.tree.find((n) => n.id === "wife")!.added).toEqual([item as never]);
   });
 
   it("removes nodes and needs by id, never the household", () => {
@@ -343,5 +380,75 @@ describe("one meal sent as two slots in one change (live 11 Dec)", () => {
     const l = h.routine.meals.filter((m) => m.name.toLowerCase() === "lunch");
     expect(l).toHaveLength(1);
     expect(l[0]).toMatchObject({ usual: "Rajma chawal", weekdays: ["Sat", "Sun"] });
+  });
+});
+
+describe("nutrition: tracking, targets and counts", () => {
+  const withDad = () => applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }] } }, TODAY);
+  const dad = (h: ReturnType<typeof withDad>) => h.tree.find((n) => n.id === "dad")!;
+  // Owner, 16 Dec: tracking is one switch for the family, kept on the household node; every person is tracked while it is on.
+  const home = (h: ReturnType<typeof withDad>) => h.tree.find((n) => n.kind === "household")!;
+  it("track sets the family's switch on the household node, and a node upsert keeps it", () => {
+    const h = applyChanges(withDad(), { nutrition: { track: true } }, TODAY);
+    expect([home(h).nutrition, dad(h).nutrition]).toEqual([{ on: true }, undefined]);
+    expect(tracked(h).map((n) => n.id)).toEqual(["dad"]);
+    const again = applyChanges(h, { tree: { upsert: [{ id: "household", about: ["a joint family"] }] } }, TODAY);
+    expect(home(again).nutrition).toEqual({ on: true });
+    const off = applyChanges(again, { nutrition: { track: false } }, TODAY);
+    expect([home(off).nutrition, tracked(off)]).toEqual([{ on: false }, []]);
+  });
+  it("tracking on covers every person, a person added later too", () => {
+    const h = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "a", kind: "person", name: "A" }, { id: "b", kind: "person", name: "B" }] }, nutrition: { track: true } }, TODAY);
+    expect(tracked(h).map((n) => n.id)).toEqual(["a", "b"]);
+    expect(tracked(applyChanges(h, { tree: { upsert: [{ id: "c", kind: "person", name: "C" }] } }, TODAY)).map((n) => n.id)).toEqual(["a", "b", "c"]);
+  });
+  it("target upsert gets a stable id and no level (any number is firm), and a restated one replaces it whole", () => {
+    let h = applyChanges(withDad(), { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60, max: 90, said: { quote: "doctor says 60 g protein" } }] } } }, TODAY);
+    expect(dad(h).targets).toEqual([{ id: "dad:protein_g", nutrient: "protein_g", min: 60, max: 90, said: { quote: "doctor says 60 g protein", by: null, on: TODAY } }]);
+    h = applyChanges(h, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 70 }] } } }, TODAY);
+    expect(dad(h).targets).toMatchObject([{ id: "dad:protein_g", min: 70 }]);
+    expect(dad(h).targets![0]).not.toHaveProperty("level");
+    expect(dad(h).targets![0]).not.toHaveProperty("max");
+    expect(dad(applyChanges(h, { nutrition: { targets: { remove: ["dad:protein_g"] } } }, TODAY)).targets).toEqual([]);
+  });
+  it("a said count is saved with tracking off", () => {
+    const h = applyChanges(withDad(), { nutrition: { portions: { upsert: [{ node: "dad", dish: "paratha", count: 2, unit: "piece", said: { quote: "Dad has 2 parathas" } }] } } }, TODAY);
+    expect(dad(h).nutrition).toBeUndefined();
+    expect(dad(h).portions).toEqual([{ dish: "paratha", count: 2, unit: "piece", by: "family", said: { quote: "Dad has 2 parathas", by: null, on: TODAY } }]);
+  });
+  it("a family count replaces the same row, not another meal's or an extra", () => {
+    const up = (u: object) => ({ nutrition: { portions: { upsert: [{ node: "dad", ...u }] } } }) as Changes;
+    let h = applyChanges(withDad(), up({ dish: "roti", count: 2 }), TODAY);
+    h = applyChanges(h, up({ dish: "Roti", count: 2, meal: "Dinner" }), TODAY);
+    h = applyChanges(h, up({ dish: "tea", extra: "sugar", count: 2, unit: "tsp" }), TODAY);
+    h = applyChanges(h, up({ dish: "roti", count: 3 }), TODAY);
+    expect(dad(h).portions!.map((r) => [r.dish, r.extra ?? null, r.meal ?? null, r.count])).toEqual([["Roti", null, "Dinner", 2], ["tea", "sugar", null, 2], ["roti", null, null, 3]]);
+    h = applyChanges(h, { nutrition: { portions: { remove: [{ node: "dad", dish: "roti", meal: "Dinner" }] } } }, TODAY);
+    expect(dad(h).portions!.map((r) => r.count)).toEqual([2, 3]);
+  });
+  it("a count that is not above zero is not saved", () => {
+    const h = applyChanges(withDad(), { nutrition: { portions: { upsert: [{ node: "dad", dish: "roti", count: 0 }] } } }, TODAY);
+    expect(dad(h).portions).toBeUndefined();
+  });
+});
+
+describe("nutrition: one target per person and nutrient", () => {
+  const people = () => applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "a", kind: "person", name: "A" }, { id: "b", kind: "person", name: "B" }] } }, TODAY);
+  it("a model-supplied id then a restatement leaves exactly one target", () => {
+    let h = applyChanges(people(), { nutrition: { targets: { upsert: [{ node: "a", id: "made-up", nutrient: "kcal", max: 2000 }] } } }, TODAY);
+    h = applyChanges(h, { nutrition: { targets: { upsert: [{ node: "a", nutrient: "kcal", max: 1800 }] } } }, TODAY);
+    expect(h.tree.find((n) => n.id === "a")!.targets).toMatchObject([{ id: "a:kcal", max: 1800 }]);
+  });
+  it("a group upsert gives each person their own id", () => {
+    const h = applyChanges(people(), { nutrition: { targets: { upsert: [{ node: "household", id: "same", nutrient: "protein_g", min: 50 }] } } }, TODAY);
+    expect(h.tree.filter((n) => n.kind === "person").map((n) => n.targets!.map((t) => t.id))).toEqual([["a:protein_g"], ["b:protein_g"]]);
+  });
+  it("with tracking on, a target or a count counts as a change; with it off, a count does not; the switch as it is changes nothing", () => {
+    const h = applyChanges(people(), { nutrition: { track: true } }, TODAY);
+    expect(changesAnything({ nutrition: { targets: { upsert: [{ node: "a", nutrient: "kcal", max: 1800 }] } } }, h)).toBe(true);
+    expect(changesAnything({ nutrition: { portions: { upsert: [{ node: "b", dish: "roti", count: 2 }] } } }, h)).toBe(true);
+    expect(changesAnything({ nutrition: { portions: { upsert: [{ node: "b", dish: "roti", count: 2 }] } } }, people())).toBe(false);
+    expect(changesAnything({ nutrition: { dishes: [{ dish: "dal", per: { kcal: 1 }, quote: "q" }] } }, h)).toBe(false);
+    expect([changesAnything({ nutrition: { track: true } }, h), changesAnything({ nutrition: { track: false } }, h), changesAnything({ nutrition: { track: true } }, people())]).toEqual([false, true, true]);
   });
 });

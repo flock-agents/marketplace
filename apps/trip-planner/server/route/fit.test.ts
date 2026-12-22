@@ -43,6 +43,9 @@ describe("missesOf: how an option misses the brief, in the family's words", () =
     expect(missesOf({ ...stay(4 * 12000), property_type: "vacation_rental" }, brief, { nights: 4, travellers: 3 })).toEqual(["a holiday rental, not a hotel"]);
     expect(missesOf(stay(4 * 12000, { cancellation: "Non-refundable" }), brief, { nights: 4, travellers: 3 })).toEqual(["no free cancellation"]);
     expect(missesOf(stay(4 * 12000), brief, { nights: 4, travellers: 3 })).toEqual([]);
+    // The budget is in rupees: a price in another currency is not held against it, and the family's budget never gets its label.
+    expect(missesOf(stay(4 * 90, { currency: "EUR" }), brief, { nights: 4, travellers: 3 })).toEqual([]);
+    expect(missesOf({ kind: "flight", name: "LH 763", offer: { site: "air", price_total: 30000, url: "u", currency: "EUR" } } as any, brief, { nights: 4, travellers: 3 })).toEqual([]);
   });
   it("₹26,796 for three against ₹8k a person", () => {
     expect(missesOf({ kind: "flight", name: "IndiGo 6E 101", offer: { site: "air", price_total: 26796, url: "u" } } as any, brief, { nights: 4, travellers: 3 })).toEqual(["₹8,932 per person, over your ₹8,000"]);

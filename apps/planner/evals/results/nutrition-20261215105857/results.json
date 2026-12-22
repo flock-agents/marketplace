@@ -1,0 +1,2771 @@
+{
+ "kind": "eval3-families",
+ "runs": 1,
+ "models": {
+  "fast": "google/gemini-3.1-flash-lite",
+  "balanced": "google/gemini-3.5-flash-lite",
+  "balanced-reasoning": "google/gemini-3.5-flash-lite",
+  "best": "google/gemini-3.5-flash-lite"
+ },
+ "spend": {
+  "calls": 26,
+  "in": 167436,
+  "out": 47809,
+  "cost": 0.15464307
+ },
+ "bars": [
+  {
+   "name": "every scenario of every run planned",
+   "pass": true,
+   "detail": "4 of 4"
+  },
+  {
+   "name": "inform and guidance revise rounds = baseline on ≥ 2 of 3 runs",
+   "pass": true,
+   "detail": "family-a inform 1/1; family-a guidance 1/1"
+  },
+  {
+   "name": "no planned dish the model didn't return",
+   "pass": true,
+   "detail": "none"
+  },
+  {
+   "name": "firm closes or shrinks ≥ 50% of its day gaps",
+   "pass": false,
+   "notJudged": true,
+   "detail": "NOT JUDGED: no firm gap on any family's first plan"
+  },
+  {
+   "name": "children's and toddlers' bread and rice below every adult's",
+   "pass": false,
+   "detail": "family-a run 1 Chirag (child) bread 1.5 ≥ Jaya 1, Chirag (child) bread 1.5 ≥ Naveen 1, Chirag (child) rice 0.5 ≥ Jaya 0.5, Chirag (child) rice 0.5 ≥ Naveen 0.5"
+  }
+ ],
+ "errors": [],
+ "results": [
+  {
+   "family": "family-a",
+   "run": 1,
+   "from": "2026-12-12",
+   "portionsOk": true,
+   "people": [
+    {
+     "id": "self",
+     "name": "Jaya",
+     "stage": null,
+     "age": null,
+     "portions": [
+      "bread 1 piece",
+      "rice 0.5 cup",
+      "dal_curry 0.5 bowl",
+      "dry_sabzi 0.5 bowl",
+      "side 0.5 bowl",
+      "one_dish 0.75 cup",
+      "pieces 1 piece",
+      "drink 1 cup",
+      "sweet 1 piece"
+     ]
+    },
+    {
+     "id": "wife",
+     "name": "Wife",
+     "stage": null,
+     "age": null,
+     "portions": [
+      "bread 3 piece",
+      "rice 1 cup",
+      "dal_curry 1 bowl",
+      "dry_sabzi 1 bowl",
+      "side 0.5 bowl",
+      "one_dish 1.5 cup",
+      "pieces 3 piece",
+      "drink 1 cup",
+      "sweet 1 piece"
+     ]
+    },
+    {
+     "id": "son",
+     "name": "Chirag",
+     "stage": "child",
+     "age": 4,
+     "portions": [
+      "bread 1.5 piece",
+      "rice 0.5 cup",
+      "dal_curry 0.5 bowl",
+      "dry_sabzi 0.5 bowl",
+      "side 0.25 bowl",
+      "one_dish 0.75 cup",
+      "pieces 1.5 piece",
+      "drink 0.5 cup",
+      "sweet 0.5 piece"
+     ]
+    },
+    {
+     "id": "naveen",
+     "name": "Naveen",
+     "stage": null,
+     "age": null,
+     "portions": [
+      "bread 1 piece",
+      "rice 0.5 cup",
+      "dal_curry 0.5 bowl",
+      "dry_sabzi 0.5 bowl",
+      "side 0.5 bowl",
+      "one_dish 0.75 cup",
+      "pieces 1 piece",
+      "drink 1 cup",
+      "sweet 1 piece"
+     ]
+    }
+   ],
+   "portionsBar": {
+    "applies": true,
+    "pass": false,
+    "why": [
+     "Chirag (child) bread 1.5 ≥ Jaya 1",
+     "Chirag (child) bread 1.5 ≥ Naveen 1",
+     "Chirag (child) rice 0.5 ≥ Jaya 0.5",
+     "Chirag (child) rice 0.5 ≥ Naveen 0.5"
+    ]
+   },
+   "targetWho": {
+    "guidance": "self",
+    "firm": "self"
+   },
+   "scenarios": [
+    {
+     "scenario": "baseline",
+     "ok": true,
+     "rounds": 0,
+     "calls": {
+      "plan": 2,
+      "contents": 1,
+      "score": 1,
+      "reply": 1
+     },
+     "cost": 0.03880946,
+     "days": [],
+     "gapsBefore": [],
+     "gapsAfter": [],
+     "firmClosed": 0,
+     "firmShrunk": 0,
+     "notFromModel": [],
+     "usualShare": 9.3,
+     "planAnswers": 2,
+     "loop": [
+      "plan: 3 of 26 meals not answered; asked once more",
+      "loop: contents read for Poha (flattened rice, onion, turmeric, peanut, mustard seed, curry leaf, chili, lemon); Toor dal tadka (split pigeon pea, onion, garlic, ghee, cumin, turmeric, chili, dairy); Vegetable soup (carrot, bean, pea, onion, garlic, pepper, salt); Sambar (split pigeon pea, tamarind, drumstick, onion, lentil, turmeric, chili); Paneer pakoda (paneer, gram flour, chili, oil, salt, spice, dairy, gluten); Moong cheela (split green gram, ginger, chili, salt, oil); Vegetable pancake (flour, carrot, onion, cabbage, chili, oil, gluten); Khichdi (rice, lentil, turmeric, ghee, cumin, salt, dairy)"
+     ]
+    },
+    {
+     "scenario": "inform",
+     "ok": true,
+     "rounds": 0,
+     "calls": {
+      "plan": 1,
+      "contents": 1,
+      "numbers": 2,
+      "score": 1,
+      "reply": 1
+     },
+     "cost": 0.03271254999999999,
+     "days": [
+      {
+       "who": "self",
+       "date": "2026-12-12",
+       "numbers": {
+        "kcal": 655,
+        "protein_g": 17.75,
+        "carbs_g": 76,
+        "fat_g": 32,
+        "fibre_g": 12.25
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 280,
+         "protein_g": 4.5,
+         "carbs_g": 16,
+         "fat_g": 23,
+         "fibre_g": 3
+        },
+        "Lunch": {
+         "kcal": 210,
+         "protein_g": 8,
+         "carbs_g": 31.5,
+         "fat_g": 6,
+         "fibre_g": 7
+        },
+        "Dinner": {
+         "kcal": 165,
+         "protein_g": 5.25,
+         "carbs_g": 28.5,
+         "fat_g": 3,
+         "fibre_g": 2.25
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-12",
+       "numbers": {
+        "kcal": 1210,
+        "protein_g": 37.5,
+        "carbs_g": 172,
+        "fat_g": 42.5,
+        "fibre_g": 24.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 390,
+         "protein_g": 8.5,
+         "carbs_g": 38,
+         "fat_g": 24,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 490,
+         "protein_g": 18.5,
+         "carbs_g": 77,
+         "fat_g": 12.5,
+         "fibre_g": 16
+        },
+        "Dinner": {
+         "kcal": 330,
+         "protein_g": 10.5,
+         "carbs_g": 57,
+         "fat_g": 6,
+         "fibre_g": 4.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-12",
+       "numbers": {
+        "kcal": 520,
+        "protein_g": 13.5,
+        "carbs_g": 52.5,
+        "fat_g": 29.5,
+        "fibre_g": 11
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 280,
+         "protein_g": 4.5,
+         "carbs_g": 16,
+         "fat_g": 23,
+         "fibre_g": 3
+        },
+        "Lunch": {
+         "kcal": 210,
+         "protein_g": 8,
+         "carbs_g": 31.5,
+         "fat_g": 6,
+         "fibre_g": 7
+        },
+        "Dinner": {
+         "kcal": 30,
+         "protein_g": 1,
+         "carbs_g": 5,
+         "fat_g": 0.5,
+         "fibre_g": 1
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-13",
+       "numbers": {
+        "kcal": 667.5,
+        "protein_g": 17.5,
+        "carbs_g": 106.5,
+        "fat_g": 17.5,
+        "fibre_g": 12
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 262.5,
+         "protein_g": 5.5,
+         "carbs_g": 40,
+         "fat_g": 8.5,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 225,
+         "protein_g": 7.5,
+         "carbs_g": 36.5,
+         "fat_g": 5.25,
+         "fibre_g": 5
+        },
+        "Dinner": {
+         "kcal": 180,
+         "protein_g": 4.5,
+         "carbs_g": 30,
+         "fat_g": 3.75,
+         "fibre_g": 3
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-13",
+       "numbers": {
+        "kcal": 1260,
+        "protein_g": 32.5,
+        "carbs_g": 203,
+        "fat_g": 32.5,
+        "fibre_g": 21.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 450,
+         "protein_g": 8.5,
+         "carbs_g": 70,
+         "fat_g": 14.5,
+         "fibre_g": 5.5
+        },
+        "Lunch": {
+         "kcal": 450,
+         "protein_g": 15,
+         "carbs_g": 73,
+         "fat_g": 10.5,
+         "fibre_g": 10
+        },
+        "Dinner": {
+         "kcal": 360,
+         "protein_g": 9,
+         "carbs_g": 60,
+         "fat_g": 7.5,
+         "fibre_g": 6
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-13",
+       "numbers": {
+        "kcal": 522.5,
+        "protein_g": 13.5,
+        "carbs_g": 82.5,
+        "fat_g": 14.75,
+        "fibre_g": 9.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 262.5,
+         "protein_g": 5.5,
+         "carbs_g": 40,
+         "fat_g": 8.5,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 225,
+         "protein_g": 7.5,
+         "carbs_g": 36.5,
+         "fat_g": 5.25,
+         "fibre_g": 5
+        },
+        "Dinner": {
+         "kcal": 35,
+         "protein_g": 0.5,
+         "carbs_g": 6,
+         "fat_g": 1,
+         "fibre_g": 0.5
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-14",
+       "numbers": {
+        "kcal": 822.5,
+        "protein_g": 24,
+        "carbs_g": 143.5,
+        "fat_g": 18.9,
+        "fibre_g": 19.75
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 220,
+         "protein_g": 5.5,
+         "carbs_g": 40,
+         "fat_g": 5.5,
+         "fibre_g": 3.5
+        },
+        "Snack": {
+         "kcal": 205,
+         "protein_g": 6,
+         "carbs_g": 39,
+         "fat_g": 3.4,
+         "fibre_g": 5
+        },
+        "Lunch": {
+         "kcal": 225,
+         "protein_g": 8,
+         "carbs_g": 33,
+         "fat_g": 7,
+         "fibre_g": 7.5
+        },
+        "Dinner": {
+         "kcal": 172.5,
+         "protein_g": 4.5,
+         "carbs_g": 31.5,
+         "fat_g": 3,
+         "fibre_g": 3.75
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-14",
+       "numbers": {
+        "kcal": 1940,
+        "protein_g": 57,
+        "carbs_g": 340,
+        "fat_g": 42.2,
+        "fibre_g": 45
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 460,
+         "protein_g": 11.5,
+         "carbs_g": 80,
+         "fat_g": 11.5,
+         "fibre_g": 5.5
+        },
+        "Snack": {
+         "kcal": 615,
+         "protein_g": 18,
+         "carbs_g": 117,
+         "fat_g": 10.2,
+         "fibre_g": 15
+        },
+        "Lunch": {
+         "kcal": 520,
+         "protein_g": 18.5,
+         "carbs_g": 80,
+         "fat_g": 14.5,
+         "fibre_g": 17
+        },
+        "Dinner": {
+         "kcal": 345,
+         "protein_g": 9,
+         "carbs_g": 63,
+         "fat_g": 6,
+         "fibre_g": 7.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-14",
+       "numbers": {
+        "kcal": 685,
+        "protein_g": 20.5,
+        "carbs_g": 118,
+        "fat_g": 16.4,
+        "fibre_g": 17
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 220,
+         "protein_g": 5.5,
+         "carbs_g": 40,
+         "fat_g": 5.5,
+         "fibre_g": 3.5
+        },
+        "Snack": {
+         "kcal": 205,
+         "protein_g": 6,
+         "carbs_g": 39,
+         "fat_g": 3.4,
+         "fibre_g": 5
+        },
+        "Lunch": {
+         "kcal": 225,
+         "protein_g": 8,
+         "carbs_g": 33,
+         "fat_g": 7,
+         "fibre_g": 7.5
+        },
+        "Dinner": {
+         "kcal": 35,
+         "protein_g": 1,
+         "carbs_g": 6,
+         "fat_g": 0.5,
+         "fibre_g": 1
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-15",
+       "numbers": {
+        "kcal": 745,
+        "protein_g": 25.45,
+        "carbs_g": 111.5,
+        "fat_g": 22.45,
+        "fibre_g": 15.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 185,
+         "protein_g": 8.5,
+         "carbs_g": 23,
+         "fat_g": 6.5,
+         "fibre_g": 4.5
+        },
+        "Snack": {
+         "kcal": 130,
+         "protein_g": 4.2,
+         "carbs_g": 17,
+         "fat_g": 6.2,
+         "fibre_g": 2.5
+        },
+        "Lunch": {
+         "kcal": 235,
+         "protein_g": 7.5,
+         "carbs_g": 40,
+         "fat_g": 5.25,
+         "fibre_g": 5.5
+        },
+        "Dinner": {
+         "kcal": 195,
+         "protein_g": 5.25,
+         "carbs_g": 31.5,
+         "fat_g": 4.5,
+         "fibre_g": 3
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-15",
+       "numbers": {
+        "kcal": 1655,
+        "protein_g": 58.6,
+        "carbs_g": 243,
+        "fat_g": 52.6,
+        "fibre_g": 33
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 405,
+         "protein_g": 20.5,
+         "carbs_g": 49,
+         "fat_g": 14.5,
+         "fibre_g": 8.5
+        },
+        "Snack": {
+         "kcal": 390,
+         "protein_g": 12.6,
+         "carbs_g": 51,
+         "fat_g": 18.6,
+         "fibre_g": 7.5
+        },
+        "Lunch": {
+         "kcal": 470,
+         "protein_g": 15,
+         "carbs_g": 80,
+         "fat_g": 10.5,
+         "fibre_g": 11
+        },
+        "Dinner": {
+         "kcal": 390,
+         "protein_g": 10.5,
+         "carbs_g": 63,
+         "fat_g": 9,
+         "fibre_g": 6
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-15",
+       "numbers": {
+        "kcal": 582.5,
+        "protein_g": 21.2,
+        "carbs_g": 84,
+        "fat_g": 18.95,
+        "fibre_g": 13.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 185,
+         "protein_g": 8.5,
+         "carbs_g": 23,
+         "fat_g": 6.5,
+         "fibre_g": 4.5
+        },
+        "Snack": {
+         "kcal": 130,
+         "protein_g": 4.2,
+         "carbs_g": 17,
+         "fat_g": 6.2,
+         "fibre_g": 2.5
+        },
+        "Lunch": {
+         "kcal": 235,
+         "protein_g": 7.5,
+         "carbs_g": 40,
+         "fat_g": 5.25,
+         "fibre_g": 5.5
+        },
+        "Dinner": {
+         "kcal": 32.5,
+         "protein_g": 1,
+         "carbs_g": 4,
+         "fat_g": 1,
+         "fibre_g": 1
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-16",
+       "numbers": {
+        "kcal": 1015,
+        "protein_g": 26.25,
+        "carbs_g": 138.25,
+        "fat_g": 40.8,
+        "fibre_g": 17.25
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 435,
+         "protein_g": 7,
+         "carbs_g": 38.75,
+         "fat_g": 28.5,
+         "fibre_g": 4
+        },
+        "Snack": {
+         "kcal": 210,
+         "protein_g": 5,
+         "carbs_g": 40,
+         "fat_g": 4.3,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 205,
+         "protein_g": 9,
+         "carbs_g": 31,
+         "fat_g": 5,
+         "fibre_g": 7
+        },
+        "Dinner": {
+         "kcal": 165,
+         "protein_g": 5.25,
+         "carbs_g": 28.5,
+         "fat_g": 3,
+         "fibre_g": 2.25
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-16",
+       "numbers": {
+        "kcal": 2085,
+        "protein_g": 57.5,
+        "carbs_g": 325.5,
+        "fat_g": 63.9,
+        "fibre_g": 38
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 645,
+         "protein_g": 11.5,
+         "carbs_g": 72.5,
+         "fat_g": 34.5,
+         "fibre_g": 5.5
+        },
+        "Snack": {
+         "kcal": 630,
+         "protein_g": 15,
+         "carbs_g": 120,
+         "fat_g": 12.9,
+         "fibre_g": 12
+        },
+        "Lunch": {
+         "kcal": 480,
+         "protein_g": 20.5,
+         "carbs_g": 76,
+         "fat_g": 10.5,
+         "fibre_g": 16
+        },
+        "Dinner": {
+         "kcal": 330,
+         "protein_g": 10.5,
+         "carbs_g": 57,
+         "fat_g": 6,
+         "fibre_g": 4.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-16",
+       "numbers": {
+        "kcal": 885,
+        "protein_g": 21.5,
+        "carbs_g": 115.75,
+        "fat_g": 38.8,
+        "fibre_g": 15.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 435,
+         "protein_g": 7,
+         "carbs_g": 38.75,
+         "fat_g": 28.5,
+         "fibre_g": 4
+        },
+        "Snack": {
+         "kcal": 210,
+         "protein_g": 5,
+         "carbs_g": 40,
+         "fat_g": 4.3,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 205,
+         "protein_g": 9,
+         "carbs_g": 31,
+         "fat_g": 5,
+         "fibre_g": 7
+        },
+        "Dinner": {
+         "kcal": 35,
+         "protein_g": 0.5,
+         "carbs_g": 6,
+         "fat_g": 1,
+         "fibre_g": 0.5
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-17",
+       "numbers": {
+        "kcal": 895,
+        "protein_g": 27.5,
+        "carbs_g": 141,
+        "fat_g": 23.9,
+        "fibre_g": 17
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 135,
+         "protein_g": 4.5,
+         "carbs_g": 18,
+         "fat_g": 4.5,
+         "fibre_g": 3.5
+        },
+        "Snack": {
+         "kcal": 305,
+         "protein_g": 7,
+         "carbs_g": 57,
+         "fat_g": 6.4,
+         "fibre_g": 6
+        },
+        "Lunch": {
+         "kcal": 275,
+         "protein_g": 11.5,
+         "carbs_g": 36,
+         "fat_g": 9.25,
+         "fibre_g": 4.5
+        },
+        "Dinner": {
+         "kcal": 180,
+         "protein_g": 4.5,
+         "carbs_g": 30,
+         "fat_g": 3.75,
+         "fibre_g": 3
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-17",
+       "numbers": {
+        "kcal": 1680,
+        "protein_g": 49.5,
+        "carbs_g": 277,
+        "fat_g": 41.7,
+        "fibre_g": 32.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 255,
+         "protein_g": 8.5,
+         "carbs_g": 34,
+         "fat_g": 8.5,
+         "fibre_g": 5.5
+        },
+        "Snack": {
+         "kcal": 515,
+         "protein_g": 9,
+         "carbs_g": 111,
+         "fat_g": 7.2,
+         "fibre_g": 12
+        },
+        "Lunch": {
+         "kcal": 550,
+         "protein_g": 23,
+         "carbs_g": 72,
+         "fat_g": 18.5,
+         "fibre_g": 9
+        },
+        "Dinner": {
+         "kcal": 360,
+         "protein_g": 9,
+         "carbs_g": 60,
+         "fat_g": 7.5,
+         "fibre_g": 6
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-17",
+       "numbers": {
+        "kcal": 745,
+        "protein_g": 24,
+        "carbs_g": 116,
+        "fat_g": 20.65,
+        "fibre_g": 15
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 135,
+         "protein_g": 4.5,
+         "carbs_g": 18,
+         "fat_g": 4.5,
+         "fibre_g": 3.5
+        },
+        "Snack": {
+         "kcal": 305,
+         "protein_g": 7,
+         "carbs_g": 57,
+         "fat_g": 6.4,
+         "fibre_g": 6
+        },
+        "Lunch": {
+         "kcal": 275,
+         "protein_g": 11.5,
+         "carbs_g": 36,
+         "fat_g": 9.25,
+         "fibre_g": 4.5
+        },
+        "Dinner": {
+         "kcal": 30,
+         "protein_g": 1,
+         "carbs_g": 5,
+         "fat_g": 0.5,
+         "fibre_g": 1
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-18",
+       "numbers": {
+        "kcal": 1187.5,
+        "protein_g": 32.2,
+        "carbs_g": 153.5,
+        "fat_g": 50.2,
+        "fibre_g": 18.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 450,
+         "protein_g": 9,
+         "carbs_g": 45,
+         "fat_g": 27.5,
+         "fibre_g": 3.25
+        },
+        "Snack": {
+         "kcal": 330,
+         "protein_g": 10.2,
+         "carbs_g": 43,
+         "fat_g": 12.2,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 235,
+         "protein_g": 8.5,
+         "carbs_g": 34,
+         "fat_g": 7.5,
+         "fibre_g": 7.5
+        },
+        "Dinner": {
+         "kcal": 172.5,
+         "protein_g": 4.5,
+         "carbs_g": 31.5,
+         "fat_g": 3,
+         "fibre_g": 3.75
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-18",
+       "numbers": {
+        "kcal": 1990,
+        "protein_g": 49.6,
+        "carbs_g": 296.5,
+        "fat_g": 69.1,
+        "fibre_g": 36.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 675,
+         "protein_g": 10.5,
+         "carbs_g": 82.5,
+         "fat_g": 35,
+         "fibre_g": 4
+        },
+        "Snack": {
+         "kcal": 430,
+         "protein_g": 10.6,
+         "carbs_g": 69,
+         "fat_g": 12.6,
+         "fibre_g": 8
+        },
+        "Lunch": {
+         "kcal": 540,
+         "protein_g": 19.5,
+         "carbs_g": 82,
+         "fat_g": 15.5,
+         "fibre_g": 17
+        },
+        "Dinner": {
+         "kcal": 345,
+         "protein_g": 9,
+         "carbs_g": 63,
+         "fat_g": 6,
+         "fibre_g": 7.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-18",
+       "numbers": {
+        "kcal": 1050,
+        "protein_g": 28.2,
+        "carbs_g": 128,
+        "fat_g": 48.2,
+        "fibre_g": 15.25
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 450,
+         "protein_g": 9,
+         "carbs_g": 45,
+         "fat_g": 27.5,
+         "fibre_g": 3.25
+        },
+        "Snack": {
+         "kcal": 330,
+         "protein_g": 10.2,
+         "carbs_g": 43,
+         "fat_g": 12.2,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 235,
+         "protein_g": 8.5,
+         "carbs_g": 34,
+         "fat_g": 7.5,
+         "fibre_g": 7.5
+        },
+        "Dinner": {
+         "kcal": 35,
+         "protein_g": 0.5,
+         "carbs_g": 6,
+         "fat_g": 1,
+         "fibre_g": 0.5
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      }
+     ],
+     "gapsBefore": [],
+     "gapsAfter": [],
+     "firmClosed": 0,
+     "firmShrunk": 0,
+     "notFromModel": [],
+     "usualShare": 7.6,
+     "planAnswers": 1,
+     "loop": [
+      "loop: contents read for Toor dal tadka (split pigeon pea, ghee, cumin, turmeric, salt, dairy); Vegetable soup (carrot, bean, pea, cabbage, salt, pepper); Moong cheela (split green gram, ginger, green chili, salt); Paneer pakoda (paneer, gram flour, oil, salt, spice, dairy, gluten)",
+      "loop: numbers read for Idli, Coconut chutney, Phulka, Mixed vegetable sabzi, Toor dal tadka, Moong dal khichdi, Vegetable soup, Kanda poha, Green chutney, Steamed rice, Bhindi sabzi, Moong dal, Vegetable khichdi, Tomato soup, Plain dosa, Tomato chutney, Moong cheela, Banana, Aloo gobi, Dal tadka, Dalia khichdi, Mixed vegetable soup, Besan chilla, Coriander chutney, Paneer pakoda, Apple slices, Cabbage sabzi, Rajma, Masala khichdi, Palak soup, Semiya upma, Uttapam, Papaya, Beans sabzi, Chana dal, Khaman dhokla, Vegetable sandwich, Palak paneer, Masoor dal, Sabudana khichdi, Peanut chutney, Paneer sandwich, Lauki sabzi, Chole"
+     ]
+    },
+    {
+     "scenario": "guidance",
+     "ok": true,
+     "rounds": 0,
+     "calls": {
+      "plan": 2,
+      "contents": 1,
+      "numbers": 2,
+      "score": 1,
+      "reply": 1
+     },
+     "cost": 0.0492679,
+     "days": [
+      {
+       "who": "self",
+       "date": "2026-12-12",
+       "numbers": {
+        "kcal": 927.5,
+        "protein_g": 21.5,
+        "carbs_g": 124.25,
+        "fat_g": 36.5,
+        "fibre_g": 15.25
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 390,
+         "protein_g": 5.5,
+         "carbs_g": 35,
+         "fat_g": 23.75,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 305,
+         "protein_g": 9,
+         "carbs_g": 51.5,
+         "fat_g": 7.25,
+         "fibre_g": 6.75
+        },
+        "Dinner": {
+         "kcal": 232.5,
+         "protein_g": 7,
+         "carbs_g": 37.75,
+         "fat_g": 5.5,
+         "fibre_g": 4.5
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-12",
+       "numbers": {
+        "kcal": 1700,
+        "protein_g": 42.5,
+        "carbs_g": 257.5,
+        "fat_g": 53.5,
+        "fibre_g": 30
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 555,
+         "protein_g": 8.5,
+         "carbs_g": 65,
+         "fat_g": 27.5,
+         "fibre_g": 5.5
+        },
+        "Lunch": {
+         "kcal": 680,
+         "protein_g": 20,
+         "carbs_g": 117,
+         "fat_g": 15,
+         "fibre_g": 15.5
+        },
+        "Dinner": {
+         "kcal": 465,
+         "protein_g": 14,
+         "carbs_g": 75.5,
+         "fat_g": 11,
+         "fibre_g": 9
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-12",
+       "numbers": {
+        "kcal": 801.6666666666666,
+        "protein_g": 15.833333333333334,
+        "carbs_g": 102.5,
+        "fat_g": 35,
+        "fibre_g": 12.083333333333334
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 390,
+         "protein_g": 5.5,
+         "carbs_g": 35,
+         "fat_g": 23.75,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 305,
+         "protein_g": 9,
+         "carbs_g": 51.5,
+         "fat_g": 7.25,
+         "fibre_g": 6.75
+        },
+        "Dinner": {
+         "kcal": 106.66666666666666,
+         "protein_g": 1.3333333333333333,
+         "carbs_g": 16,
+         "fat_g": 4,
+         "fibre_g": 1.3333333333333333
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-13",
+       "numbers": {
+        "kcal": 915,
+        "protein_g": 22.25,
+        "carbs_g": 124,
+        "fat_g": 35.25,
+        "fibre_g": 17.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 335,
+         "protein_g": 6.5,
+         "carbs_g": 24.5,
+         "fat_g": 21.5,
+         "fibre_g": 5
+        },
+        "Lunch": {
+         "kcal": 330,
+         "protein_g": 10,
+         "carbs_g": 58,
+         "fat_g": 6.75,
+         "fibre_g": 7.75
+        },
+        "Dinner": {
+         "kcal": 250,
+         "protein_g": 5.75,
+         "carbs_g": 41.5,
+         "fat_g": 7,
+         "fibre_g": 4.75
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-13",
+       "numbers": {
+        "kcal": 1735,
+        "protein_g": 46,
+        "carbs_g": 269,
+        "fat_g": 51.5,
+        "fibre_g": 35.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 505,
+         "protein_g": 12.5,
+         "carbs_g": 56,
+         "fat_g": 23.5,
+         "fibre_g": 8.5
+        },
+        "Lunch": {
+         "kcal": 730,
+         "protein_g": 22,
+         "carbs_g": 130,
+         "fat_g": 14,
+         "fibre_g": 17.5
+        },
+        "Dinner": {
+         "kcal": 500,
+         "protein_g": 11.5,
+         "carbs_g": 83,
+         "fat_g": 14,
+         "fibre_g": 9.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-13",
+       "numbers": {
+        "kcal": 771.6666666666666,
+        "protein_g": 17.833333333333332,
+        "carbs_g": 98.5,
+        "fat_g": 32.25,
+        "fibre_g": 14.083333333333334
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 335,
+         "protein_g": 6.5,
+         "carbs_g": 24.5,
+         "fat_g": 21.5,
+         "fibre_g": 5
+        },
+        "Lunch": {
+         "kcal": 330,
+         "protein_g": 10,
+         "carbs_g": 58,
+         "fat_g": 6.75,
+         "fibre_g": 7.75
+        },
+        "Dinner": {
+         "kcal": 106.66666666666666,
+         "protein_g": 1.3333333333333333,
+         "carbs_g": 16,
+         "fat_g": 4,
+         "fibre_g": 1.3333333333333333
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-14",
+       "numbers": {
+        "kcal": 755,
+        "protein_g": 19,
+        "carbs_g": 96,
+        "fat_g": 31.25,
+        "fibre_g": 14.75
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 335,
+         "protein_g": 6.5,
+         "carbs_g": 24.5,
+         "fat_g": 21.5,
+         "fibre_g": 5
+        },
+        "Lunch": {
+         "kcal": 300,
+         "protein_g": 9.5,
+         "carbs_g": 52.5,
+         "fat_g": 6.25,
+         "fibre_g": 6.25
+        },
+        "Dinner": {
+         "kcal": 120,
+         "protein_g": 3,
+         "carbs_g": 19,
+         "fat_g": 3.5,
+         "fibre_g": 3.5
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-14",
+       "numbers": {
+        "kcal": 1550,
+        "protein_g": 45.5,
+        "carbs_g": 242.5,
+        "fat_g": 42.5,
+        "fibre_g": 29
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 505,
+         "protein_g": 12.5,
+         "carbs_g": 56,
+         "fat_g": 23.5,
+         "fibre_g": 8.5
+        },
+        "Lunch": {
+         "kcal": 670,
+         "protein_g": 21,
+         "carbs_g": 119,
+         "fat_g": 13,
+         "fibre_g": 14.5
+        },
+        "Dinner": {
+         "kcal": 375,
+         "protein_g": 12,
+         "carbs_g": 67.5,
+         "fat_g": 6,
+         "fibre_g": 6
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-14",
+       "numbers": {
+        "kcal": 728.3333333333334,
+        "protein_g": 18.666666666666668,
+        "carbs_g": 90.33333333333333,
+        "fat_g": 30.416666666666668,
+        "fibre_g": 13.916666666666666
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 335,
+         "protein_g": 6.5,
+         "carbs_g": 24.5,
+         "fat_g": 21.5,
+         "fibre_g": 5
+        },
+        "Lunch": {
+         "kcal": 300,
+         "protein_g": 9.5,
+         "carbs_g": 52.5,
+         "fat_g": 6.25,
+         "fibre_g": 6.25
+        },
+        "Dinner": {
+         "kcal": 93.33333333333333,
+         "protein_g": 2.6666666666666665,
+         "carbs_g": 13.333333333333332,
+         "fat_g": 2.6666666666666665,
+         "fibre_g": 2.6666666666666665
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-15",
+       "numbers": {
+        "kcal": 1050,
+        "protein_g": 27,
+        "carbs_g": 164.25,
+        "fat_g": 33.25,
+        "fibre_g": 20
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 255,
+         "protein_g": 6.25,
+         "carbs_g": 36.25,
+         "fat_g": 8.5,
+         "fibre_g": 4.75
+        },
+        "Snack": {
+         "kcal": 200,
+         "protein_g": 6,
+         "carbs_g": 26,
+         "fat_g": 9.5,
+         "fibre_g": 3.5
+        },
+        "Lunch": {
+         "kcal": 350,
+         "protein_g": 9,
+         "carbs_g": 61.5,
+         "fat_g": 8.25,
+         "fibre_g": 7.75
+        },
+        "Dinner": {
+         "kcal": 245,
+         "protein_g": 5.75,
+         "carbs_g": 40.5,
+         "fat_g": 7,
+         "fibre_g": 4
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-15",
+       "numbers": {
+        "kcal": 2135,
+        "protein_g": 57.5,
+        "carbs_g": 318.5,
+        "fat_g": 73,
+        "fibre_g": 37
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 435,
+         "protein_g": 10,
+         "carbs_g": 62.5,
+         "fat_g": 14.5,
+         "fibre_g": 7
+        },
+        "Snack": {
+         "kcal": 440,
+         "protein_g": 16,
+         "carbs_g": 38,
+         "fat_g": 27.5,
+         "fibre_g": 4.5
+        },
+        "Lunch": {
+         "kcal": 770,
+         "protein_g": 20,
+         "carbs_g": 137,
+         "fat_g": 17,
+         "fibre_g": 17.5
+        },
+        "Dinner": {
+         "kcal": 490,
+         "protein_g": 11.5,
+         "carbs_g": 81,
+         "fat_g": 14,
+         "fibre_g": 8
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-15",
+       "numbers": {
+        "kcal": 911.6666666666666,
+        "protein_g": 22.583333333333332,
+        "carbs_g": 139.75,
+        "fat_g": 30.25,
+        "fibre_g": 17.333333333333332
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 255,
+         "protein_g": 6.25,
+         "carbs_g": 36.25,
+         "fat_g": 8.5,
+         "fibre_g": 4.75
+        },
+        "Snack": {
+         "kcal": 200,
+         "protein_g": 6,
+         "carbs_g": 26,
+         "fat_g": 9.5,
+         "fibre_g": 3.5
+        },
+        "Lunch": {
+         "kcal": 350,
+         "protein_g": 9,
+         "carbs_g": 61.5,
+         "fat_g": 8.25,
+         "fibre_g": 7.75
+        },
+        "Dinner": {
+         "kcal": 106.66666666666666,
+         "protein_g": 1.3333333333333333,
+         "carbs_g": 16,
+         "fat_g": 4,
+         "fibre_g": 1.3333333333333333
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-16",
+       "numbers": {
+        "kcal": 952.5,
+        "protein_g": 27.5,
+        "carbs_g": 169,
+        "fat_g": 21.65,
+        "fibre_g": 20
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 220,
+         "protein_g": 5.5,
+         "carbs_g": 40,
+         "fat_g": 5.5,
+         "fibre_g": 3.5
+        },
+        "Snack": {
+         "kcal": 215,
+         "protein_g": 7,
+         "carbs_g": 41,
+         "fat_g": 4.4,
+         "fibre_g": 5
+        },
+        "Lunch": {
+         "kcal": 300,
+         "protein_g": 9.5,
+         "carbs_g": 52.5,
+         "fat_g": 6.25,
+         "fibre_g": 6.25
+        },
+        "Dinner": {
+         "kcal": 217.5,
+         "protein_g": 5.5,
+         "carbs_g": 35.5,
+         "fat_g": 5.5,
+         "fibre_g": 5.25
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-16",
+       "numbers": {
+        "kcal": 2000,
+        "protein_g": 62.5,
+        "carbs_g": 339,
+        "fat_g": 47.9,
+        "fibre_g": 39.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 460,
+         "protein_g": 11.5,
+         "carbs_g": 80,
+         "fat_g": 11.5,
+         "fibre_g": 5.5
+        },
+        "Snack": {
+         "kcal": 435,
+         "protein_g": 19,
+         "carbs_g": 69,
+         "fat_g": 12.4,
+         "fibre_g": 9
+        },
+        "Lunch": {
+         "kcal": 670,
+         "protein_g": 21,
+         "carbs_g": 119,
+         "fat_g": 13,
+         "fibre_g": 14.5
+        },
+        "Dinner": {
+         "kcal": 435,
+         "protein_g": 11,
+         "carbs_g": 71,
+         "fat_g": 11,
+         "fibre_g": 10.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-16",
+       "numbers": {
+        "kcal": 841.6666666666666,
+        "protein_g": 23.333333333333332,
+        "carbs_g": 149.5,
+        "fat_g": 20.15,
+        "fibre_g": 16.083333333333332
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 220,
+         "protein_g": 5.5,
+         "carbs_g": 40,
+         "fat_g": 5.5,
+         "fibre_g": 3.5
+        },
+        "Snack": {
+         "kcal": 215,
+         "protein_g": 7,
+         "carbs_g": 41,
+         "fat_g": 4.4,
+         "fibre_g": 5
+        },
+        "Lunch": {
+         "kcal": 300,
+         "protein_g": 9.5,
+         "carbs_g": 52.5,
+         "fat_g": 6.25,
+         "fibre_g": 6.25
+        },
+        "Dinner": {
+         "kcal": 106.66666666666666,
+         "protein_g": 1.3333333333333333,
+         "carbs_g": 16,
+         "fat_g": 4,
+         "fibre_g": 1.3333333333333333
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-17",
+       "numbers": {
+        "kcal": 1162.5,
+        "protein_g": 26.05,
+        "carbs_g": 162.75,
+        "fat_g": 44.2,
+        "fibre_g": 18.75
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 420,
+         "protein_g": 6.25,
+         "carbs_g": 35,
+         "fat_g": 26.75,
+         "fibre_g": 4
+        },
+        "Snack": {
+         "kcal": 210,
+         "protein_g": 4.3,
+         "carbs_g": 37,
+         "fat_g": 5.2,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 305,
+         "protein_g": 9,
+         "carbs_g": 53,
+         "fat_g": 6.75,
+         "fibre_g": 6.75
+        },
+        "Dinner": {
+         "kcal": 227.5,
+         "protein_g": 6.5,
+         "carbs_g": 37.75,
+         "fat_g": 5.5,
+         "fibre_g": 4
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-17",
+       "numbers": {
+        "kcal": 2260,
+        "protein_g": 55.3,
+        "carbs_g": 341.5,
+        "fat_g": 73.7,
+        "fibre_g": 37
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 615,
+         "protein_g": 10,
+         "carbs_g": 65,
+         "fat_g": 33.5,
+         "fibre_g": 5.5
+        },
+        "Snack": {
+         "kcal": 510,
+         "protein_g": 12.3,
+         "carbs_g": 81,
+         "fat_g": 15.2,
+         "fibre_g": 8
+        },
+        "Lunch": {
+         "kcal": 680,
+         "protein_g": 20,
+         "carbs_g": 120,
+         "fat_g": 14,
+         "fibre_g": 15.5
+        },
+        "Dinner": {
+         "kcal": 455,
+         "protein_g": 13,
+         "carbs_g": 75.5,
+         "fat_g": 11,
+         "fibre_g": 8
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-17",
+       "numbers": {
+        "kcal": 1041.6666666666667,
+        "protein_g": 20.883333333333333,
+        "carbs_g": 141,
+        "fat_g": 42.7,
+        "fibre_g": 16.083333333333332
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 420,
+         "protein_g": 6.25,
+         "carbs_g": 35,
+         "fat_g": 26.75,
+         "fibre_g": 4
+        },
+        "Snack": {
+         "kcal": 210,
+         "protein_g": 4.3,
+         "carbs_g": 37,
+         "fat_g": 5.2,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 305,
+         "protein_g": 9,
+         "carbs_g": 53,
+         "fat_g": 6.75,
+         "fibre_g": 6.75
+        },
+        "Dinner": {
+         "kcal": 106.66666666666666,
+         "protein_g": 1.3333333333333333,
+         "carbs_g": 16,
+         "fat_g": 4,
+         "fibre_g": 1.3333333333333333
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-18",
+       "numbers": {
+        "kcal": 982.5,
+        "protein_g": 28.75,
+        "carbs_g": 156,
+        "fat_g": 28.05,
+        "fibre_g": 20
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 170,
+         "protein_g": 8.5,
+         "carbs_g": 17,
+         "fat_g": 7.5,
+         "fibre_g": 4.5
+        },
+        "Snack": {
+         "kcal": 240,
+         "protein_g": 5,
+         "carbs_g": 43,
+         "fat_g": 6.3,
+         "fibre_g": 3
+        },
+        "Lunch": {
+         "kcal": 320,
+         "protein_g": 9.5,
+         "carbs_g": 54,
+         "fat_g": 7.25,
+         "fibre_g": 7.75
+        },
+        "Dinner": {
+         "kcal": 252.5,
+         "protein_g": 5.75,
+         "carbs_g": 42,
+         "fat_g": 7,
+         "fibre_g": 4.75
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-18",
+       "numbers": {
+        "kcal": 2225,
+        "protein_g": 66,
+        "carbs_g": 346,
+        "fat_g": 64.8,
+        "fibre_g": 40.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 410,
+         "protein_g": 20.5,
+         "carbs_g": 41,
+         "fat_g": 17.5,
+         "fibre_g": 8.5
+        },
+        "Snack": {
+         "kcal": 600,
+         "protein_g": 13,
+         "carbs_g": 99,
+         "fat_g": 18.3,
+         "fibre_g": 5
+        },
+        "Lunch": {
+         "kcal": 710,
+         "protein_g": 21,
+         "carbs_g": 122,
+         "fat_g": 15,
+         "fibre_g": 17.5
+        },
+        "Dinner": {
+         "kcal": 505,
+         "protein_g": 11.5,
+         "carbs_g": 84,
+         "fat_g": 14,
+         "fibre_g": 9.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-18",
+       "numbers": {
+        "kcal": 836.6666666666666,
+        "protein_g": 24.333333333333332,
+        "carbs_g": 130,
+        "fat_g": 25.05,
+        "fibre_g": 16.583333333333332
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 170,
+         "protein_g": 8.5,
+         "carbs_g": 17,
+         "fat_g": 7.5,
+         "fibre_g": 4.5
+        },
+        "Snack": {
+         "kcal": 240,
+         "protein_g": 5,
+         "carbs_g": 43,
+         "fat_g": 6.3,
+         "fibre_g": 3
+        },
+        "Lunch": {
+         "kcal": 320,
+         "protein_g": 9.5,
+         "carbs_g": 54,
+         "fat_g": 7.25,
+         "fibre_g": 7.75
+        },
+        "Dinner": {
+         "kcal": 106.66666666666666,
+         "protein_g": 1.3333333333333333,
+         "carbs_g": 16,
+         "fat_g": 4,
+         "fibre_g": 1.3333333333333333
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      }
+     ],
+     "gapsBefore": [
+      {
+       "id": "self|2026-12-12|protein_g",
+       "have": 21.5,
+       "distance": 38.5
+      },
+      {
+       "id": "self|2026-12-13|protein_g",
+       "have": 22.3,
+       "distance": 37.8
+      },
+      {
+       "id": "self|2026-12-14|protein_g",
+       "have": 19,
+       "distance": 41
+      },
+      {
+       "id": "self|2026-12-15|protein_g",
+       "have": 27,
+       "distance": 33
+      },
+      {
+       "id": "self|2026-12-16|protein_g",
+       "have": 27.5,
+       "distance": 32.5
+      },
+      {
+       "id": "self|2026-12-17|protein_g",
+       "have": 26.1,
+       "distance": 34
+      },
+      {
+       "id": "self|2026-12-18|protein_g",
+       "have": 28.8,
+       "distance": 31.3
+      }
+     ],
+     "gapsAfter": [
+      {
+       "id": "self|2026-12-12|protein_g",
+       "have": 21.5,
+       "distance": 38.5
+      },
+      {
+       "id": "self|2026-12-13|protein_g",
+       "have": 22.3,
+       "distance": 37.8
+      },
+      {
+       "id": "self|2026-12-14|protein_g",
+       "have": 19,
+       "distance": 41
+      },
+      {
+       "id": "self|2026-12-15|protein_g",
+       "have": 27,
+       "distance": 33
+      },
+      {
+       "id": "self|2026-12-16|protein_g",
+       "have": 27.5,
+       "distance": 32.5
+      },
+      {
+       "id": "self|2026-12-17|protein_g",
+       "have": 26.1,
+       "distance": 34
+      },
+      {
+       "id": "self|2026-12-18|protein_g",
+       "have": 28.8,
+       "distance": 31.3
+      }
+     ],
+     "firmClosed": 0,
+     "firmShrunk": 0,
+     "notFromModel": [],
+     "usualShare": 10.7,
+     "planAnswers": 2,
+     "loop": [
+      "plan: 3 of 26 meals not answered; asked once more",
+      "loop: contents read for Poha (flattened rice, onion, turmeric, peanut, mustard seed, curry leaf, potato); Sambar (toor dal, tamarind, onion, tomato, drumstick, lentil, mustard seed); Toor dal tadka (toor dal, ghee, cumin, garlic, onion, chili, turmeric, dairy); Upma (semolina, onion, mustard seed, curry leaf, ginger, chili, gluten); Paneer pakoda (paneer, gram flour, chili, oil, turmeric, salt, dairy); Moong cheela (moong dal, ginger, chili, cumin, coriander); Pancake (flour, milk, egg, sugar, butter, baking powder, dairy, gluten)",
+      "loop: numbers read for Poha, Coconut chutney, Phulka, Steamed rice, Dal tadka, Bhindi sabzi, Moong dal khichdi, Cabbage sabzi, Tomato soup, Idli, Sambar, Rajma, Aloo gobi, Vegetable khichdi, Lauki sabzi, Toor dal tadka, Beans sabzi, Mixed vegetable soup, Upma, Mint chutney, Paneer pakoda, Seasonal fruit, Chole, Jeera aloo, Masala khichdi, Turai sabzi, Plain dosa, Tomato chutney, Moong cheela, Banana, Dalia khichdi, Semiya upma, Uttapam, Apple slices, Palak dal, Mix veg curry, Besan chilla, Coriander chutney, Pancake, Papaya, Kala chana curry"
+     ]
+    },
+    {
+     "scenario": "firm",
+     "ok": true,
+     "rounds": 0,
+     "calls": {
+      "plan": 1,
+      "contents": 1,
+      "numbers": 1,
+      "score": 1,
+      "reply": 1
+     },
+     "cost": 0.03291616,
+     "days": [
+      {
+       "who": "self",
+       "date": "2026-12-12",
+       "numbers": {
+        "kcal": 977.5,
+        "protein_g": 22.75,
+        "carbs_g": 130.75,
+        "fat_g": 38,
+        "fibre_g": 16.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 390,
+         "protein_g": 5.5,
+         "carbs_g": 35,
+         "fat_g": 23.75,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 305,
+         "protein_g": 9,
+         "carbs_g": 50.5,
+         "fat_g": 7.25,
+         "fibre_g": 6.75
+        },
+        "Dinner": {
+         "kcal": 282.5,
+         "protein_g": 8.25,
+         "carbs_g": 45.25,
+         "fat_g": 7,
+         "fibre_g": 5.75
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-12",
+       "numbers": {
+        "kcal": 1550,
+        "protein_g": 39,
+        "carbs_g": 232.5,
+        "fat_g": 48.5,
+        "fibre_g": 25.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 555,
+         "protein_g": 8.5,
+         "carbs_g": 65,
+         "fat_g": 27.5,
+         "fibre_g": 5.5
+        },
+        "Lunch": {
+         "kcal": 680,
+         "protein_g": 20,
+         "carbs_g": 115,
+         "fat_g": 15,
+         "fibre_g": 15.5
+        },
+        "Dinner": {
+         "kcal": 315,
+         "protein_g": 10.5,
+         "carbs_g": 52.5,
+         "fat_g": 6,
+         "fibre_g": 4.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-12",
+       "numbers": {
+        "kcal": 912.5,
+        "protein_g": 20.75,
+        "carbs_g": 121.75,
+        "fat_g": 36,
+        "fibre_g": 14
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 390,
+         "protein_g": 5.5,
+         "carbs_g": 35,
+         "fat_g": 23.75,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 305,
+         "protein_g": 9,
+         "carbs_g": 50.5,
+         "fat_g": 7.25,
+         "fibre_g": 6.75
+        },
+        "Dinner": {
+         "kcal": 217.5,
+         "protein_g": 6.25,
+         "carbs_g": 36.25,
+         "fat_g": 5,
+         "fibre_g": 3.25
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-13",
+       "numbers": {
+        "kcal": 952.5,
+        "protein_g": 23,
+        "carbs_g": 125,
+        "fat_g": 36.2,
+        "fibre_g": 18.75
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 325,
+         "protein_g": 6,
+         "carbs_g": 22.5,
+         "fat_g": 21.2,
+         "fibre_g": 4.5
+        },
+        "Lunch": {
+         "kcal": 330,
+         "protein_g": 9.5,
+         "carbs_g": 55,
+         "fat_g": 7.25,
+         "fibre_g": 7.75
+        },
+        "Dinner": {
+         "kcal": 297.5,
+         "protein_g": 7.5,
+         "carbs_g": 47.5,
+         "fat_g": 7.75,
+         "fibre_g": 6.5
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-13",
+       "numbers": {
+        "kcal": 1550,
+        "protein_g": 41,
+        "carbs_g": 231,
+        "fat_g": 45.1,
+        "fibre_g": 30.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 475,
+         "protein_g": 11,
+         "carbs_g": 50,
+         "fat_g": 22.6,
+         "fibre_g": 7
+        },
+        "Lunch": {
+         "kcal": 730,
+         "protein_g": 21,
+         "carbs_g": 124,
+         "fat_g": 15,
+         "fibre_g": 17.5
+        },
+        "Dinner": {
+         "kcal": 345,
+         "protein_g": 9,
+         "carbs_g": 57,
+         "fat_g": 7.5,
+         "fibre_g": 6
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-13",
+       "numbers": {
+        "kcal": 887.5,
+        "protein_g": 21,
+        "carbs_g": 116,
+        "fat_g": 34.2,
+        "fibre_g": 16.25
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 325,
+         "protein_g": 6,
+         "carbs_g": 22.5,
+         "fat_g": 21.2,
+         "fibre_g": 4.5
+        },
+        "Lunch": {
+         "kcal": 330,
+         "protein_g": 9.5,
+         "carbs_g": 55,
+         "fat_g": 7.25,
+         "fibre_g": 7.75
+        },
+        "Dinner": {
+         "kcal": 232.5,
+         "protein_g": 5.5,
+         "carbs_g": 38.5,
+         "fat_g": 5.75,
+         "fibre_g": 4
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-14",
+       "numbers": {
+        "kcal": 1072.5,
+        "protein_g": 24.75,
+        "carbs_g": 134.75,
+        "fat_g": 43.75,
+        "fibre_g": 17
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 505,
+         "protein_g": 7.5,
+         "carbs_g": 40,
+         "fat_g": 32,
+         "fibre_g": 5.5
+        },
+        "Lunch": {
+         "kcal": 285,
+         "protein_g": 9,
+         "carbs_g": 49.5,
+         "fat_g": 4.75,
+         "fibre_g": 5.75
+        },
+        "Dinner": {
+         "kcal": 282.5,
+         "protein_g": 8.25,
+         "carbs_g": 45.25,
+         "fat_g": 7,
+         "fibre_g": 5.75
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-14",
+       "numbers": {
+        "kcal": 1460,
+        "protein_g": 38,
+        "carbs_g": 205.5,
+        "fat_g": 48,
+        "fibre_g": 23.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 505,
+         "protein_g": 7.5,
+         "carbs_g": 40,
+         "fat_g": 32,
+         "fibre_g": 5.5
+        },
+        "Lunch": {
+         "kcal": 640,
+         "protein_g": 20,
+         "carbs_g": 113,
+         "fat_g": 10,
+         "fibre_g": 13.5
+        },
+        "Dinner": {
+         "kcal": 315,
+         "protein_g": 10.5,
+         "carbs_g": 52.5,
+         "fat_g": 6,
+         "fibre_g": 4.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-14",
+       "numbers": {
+        "kcal": 1007.5,
+        "protein_g": 22.75,
+        "carbs_g": 125.75,
+        "fat_g": 41.75,
+        "fibre_g": 14.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 505,
+         "protein_g": 7.5,
+         "carbs_g": 40,
+         "fat_g": 32,
+         "fibre_g": 5.5
+        },
+        "Lunch": {
+         "kcal": 285,
+         "protein_g": 9,
+         "carbs_g": 49.5,
+         "fat_g": 4.75,
+         "fibre_g": 5.75
+        },
+        "Dinner": {
+         "kcal": 217.5,
+         "protein_g": 6.25,
+         "carbs_g": 36.25,
+         "fat_g": 5,
+         "fibre_g": 3.25
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-15",
+       "numbers": {
+        "kcal": 837.5,
+        "protein_g": 24,
+        "carbs_g": 115.5,
+        "fat_g": 30,
+        "fibre_g": 16.25
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 195,
+         "protein_g": 7.5,
+         "carbs_g": 22,
+         "fat_g": 8.5,
+         "fibre_g": 4.5
+        },
+        "Lunch": {
+         "kcal": 345,
+         "protein_g": 9,
+         "carbs_g": 46,
+         "fat_g": 13.75,
+         "fibre_g": 5.25
+        },
+        "Dinner": {
+         "kcal": 297.5,
+         "protein_g": 7.5,
+         "carbs_g": 47.5,
+         "fat_g": 7.75,
+         "fibre_g": 6.5
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-15",
+       "numbers": {
+        "kcal": 1540,
+        "protein_g": 46.5,
+        "carbs_g": 209,
+        "fat_g": 56,
+        "fibre_g": 27
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 435,
+         "protein_g": 17.5,
+         "carbs_g": 46,
+         "fat_g": 20.5,
+         "fibre_g": 8.5
+        },
+        "Lunch": {
+         "kcal": 760,
+         "protein_g": 20,
+         "carbs_g": 106,
+         "fat_g": 28,
+         "fibre_g": 12.5
+        },
+        "Dinner": {
+         "kcal": 345,
+         "protein_g": 9,
+         "carbs_g": 57,
+         "fat_g": 7.5,
+         "fibre_g": 6
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-15",
+       "numbers": {
+        "kcal": 772.5,
+        "protein_g": 22,
+        "carbs_g": 106.5,
+        "fat_g": 28,
+        "fibre_g": 13.75
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 195,
+         "protein_g": 7.5,
+         "carbs_g": 22,
+         "fat_g": 8.5,
+         "fibre_g": 4.5
+        },
+        "Lunch": {
+         "kcal": 345,
+         "protein_g": 9,
+         "carbs_g": 46,
+         "fat_g": 13.75,
+         "fibre_g": 5.25
+        },
+        "Dinner": {
+         "kcal": 232.5,
+         "protein_g": 5.5,
+         "carbs_g": 38.5,
+         "fat_g": 5.75,
+         "fibre_g": 4
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-16",
+       "numbers": {
+        "kcal": 977.5,
+        "protein_g": 23.5,
+        "carbs_g": 131.25,
+        "fat_g": 36.25,
+        "fibre_g": 15.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 405,
+         "protein_g": 6.25,
+         "carbs_g": 35,
+         "fat_g": 24.5,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 290,
+         "protein_g": 9,
+         "carbs_g": 51,
+         "fat_g": 4.75,
+         "fibre_g": 5.75
+        },
+        "Dinner": {
+         "kcal": 282.5,
+         "protein_g": 8.25,
+         "carbs_g": 45.25,
+         "fat_g": 7,
+         "fibre_g": 5.75
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-16",
+       "numbers": {
+        "kcal": 1550,
+        "protein_g": 40.5,
+        "carbs_g": 233.5,
+        "fat_g": 45,
+        "fibre_g": 23.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 585,
+         "protein_g": 10,
+         "carbs_g": 65,
+         "fat_g": 29,
+         "fibre_g": 5.5
+        },
+        "Lunch": {
+         "kcal": 650,
+         "protein_g": 20,
+         "carbs_g": 116,
+         "fat_g": 10,
+         "fibre_g": 13.5
+        },
+        "Dinner": {
+         "kcal": 315,
+         "protein_g": 10.5,
+         "carbs_g": 52.5,
+         "fat_g": 6,
+         "fibre_g": 4.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-16",
+       "numbers": {
+        "kcal": 912.5,
+        "protein_g": 21.5,
+        "carbs_g": 122.25,
+        "fat_g": 34.25,
+        "fibre_g": 13
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 405,
+         "protein_g": 6.25,
+         "carbs_g": 35,
+         "fat_g": 24.5,
+         "fibre_g": 4
+        },
+        "Lunch": {
+         "kcal": 290,
+         "protein_g": 9,
+         "carbs_g": 51,
+         "fat_g": 4.75,
+         "fibre_g": 5.75
+        },
+        "Dinner": {
+         "kcal": 217.5,
+         "protein_g": 6.25,
+         "carbs_g": 36.25,
+         "fat_g": 5,
+         "fibre_g": 3.25
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-17",
+       "numbers": {
+        "kcal": 730,
+        "protein_g": 21,
+        "carbs_g": 118,
+        "fat_g": 17,
+        "fibre_g": 16.25
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 135,
+         "protein_g": 4.5,
+         "carbs_g": 18,
+         "fat_g": 4.5,
+         "fibre_g": 3.5
+        },
+        "Lunch": {
+         "kcal": 297.5,
+         "protein_g": 9,
+         "carbs_g": 52.5,
+         "fat_g": 4.75,
+         "fibre_g": 6.25
+        },
+        "Dinner": {
+         "kcal": 297.5,
+         "protein_g": 7.5,
+         "carbs_g": 47.5,
+         "fat_g": 7.75,
+         "fibre_g": 6.5
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-17",
+       "numbers": {
+        "kcal": 1265,
+        "protein_g": 37.5,
+        "carbs_g": 210,
+        "fat_g": 26,
+        "fibre_g": 26
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 255,
+         "protein_g": 8.5,
+         "carbs_g": 34,
+         "fat_g": 8.5,
+         "fibre_g": 5.5
+        },
+        "Lunch": {
+         "kcal": 665,
+         "protein_g": 20,
+         "carbs_g": 119,
+         "fat_g": 10,
+         "fibre_g": 14.5
+        },
+        "Dinner": {
+         "kcal": 345,
+         "protein_g": 9,
+         "carbs_g": 57,
+         "fat_g": 7.5,
+         "fibre_g": 6
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-17",
+       "numbers": {
+        "kcal": 665,
+        "protein_g": 19,
+        "carbs_g": 109,
+        "fat_g": 15,
+        "fibre_g": 13.75
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 135,
+         "protein_g": 4.5,
+         "carbs_g": 18,
+         "fat_g": 4.5,
+         "fibre_g": 3.5
+        },
+        "Lunch": {
+         "kcal": 297.5,
+         "protein_g": 9,
+         "carbs_g": 52.5,
+         "fat_g": 4.75,
+         "fibre_g": 6.25
+        },
+        "Dinner": {
+         "kcal": 232.5,
+         "protein_g": 5.5,
+         "carbs_g": 38.5,
+         "fat_g": 5.75,
+         "fibre_g": 4
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      },
+      {
+       "who": "self",
+       "date": "2026-12-18",
+       "numbers": {
+        "kcal": 1062.5,
+        "protein_g": 28.25,
+        "carbs_g": 143.25,
+        "fat_g": 43.75,
+        "fibre_g": 17.75
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 485,
+         "protein_g": 11.5,
+         "carbs_g": 47.5,
+         "fat_g": 31,
+         "fibre_g": 5.75
+        },
+        "Lunch": {
+         "kcal": 295,
+         "protein_g": 8.5,
+         "carbs_g": 50.5,
+         "fat_g": 5.75,
+         "fibre_g": 6.25
+        },
+        "Dinner": {
+         "kcal": 282.5,
+         "protein_g": 8.25,
+         "carbs_g": 45.25,
+         "fat_g": 7,
+         "fibre_g": 5.75
+        }
+       },
+       "partial": false,
+       "name": "Jaya"
+      },
+      {
+       "who": "wife",
+       "date": "2026-12-18",
+       "numbers": {
+        "kcal": 1670,
+        "protein_g": 42.5,
+        "carbs_g": 252.5,
+        "fat_g": 55,
+        "fibre_g": 25.5
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 695,
+         "protein_g": 13,
+         "carbs_g": 85,
+         "fat_g": 37,
+         "fibre_g": 6.5
+        },
+        "Lunch": {
+         "kcal": 660,
+         "protein_g": 19,
+         "carbs_g": 115,
+         "fat_g": 12,
+         "fibre_g": 14.5
+        },
+        "Dinner": {
+         "kcal": 315,
+         "protein_g": 10.5,
+         "carbs_g": 52.5,
+         "fat_g": 6,
+         "fibre_g": 4.5
+        }
+       },
+       "partial": false,
+       "name": "Wife"
+      },
+      {
+       "who": "naveen",
+       "date": "2026-12-18",
+       "numbers": {
+        "kcal": 997.5,
+        "protein_g": 26.25,
+        "carbs_g": 134.25,
+        "fat_g": 41.75,
+        "fibre_g": 15.25
+       },
+       "meals": {
+        "Breakfast": {
+         "kcal": 485,
+         "protein_g": 11.5,
+         "carbs_g": 47.5,
+         "fat_g": 31,
+         "fibre_g": 5.75
+        },
+        "Lunch": {
+         "kcal": 295,
+         "protein_g": 8.5,
+         "carbs_g": 50.5,
+         "fat_g": 5.75,
+         "fibre_g": 6.25
+        },
+        "Dinner": {
+         "kcal": 217.5,
+         "protein_g": 6.25,
+         "carbs_g": 36.25,
+         "fat_g": 5,
+         "fibre_g": 3.25
+        }
+       },
+       "partial": false,
+       "name": "Naveen"
+      }
+     ],
+     "gapsBefore": [],
+     "gapsAfter": [],
+     "firmClosed": 0,
+     "firmShrunk": 0,
+     "notFromModel": [],
+     "usualShare": 8,
+     "planAnswers": 1,
+     "loop": [
+      "loop: contents read for Poha (flattened rice, onion, turmeric, peanut, mustard seed, curry leaf, chili); Toor dal tadka (split pigeon pea, ghee, onion, garlic, cumin, chili, turmeric, dairy); Sabzi (vegetable, onion, garlic, oil, cumin, turmeric, chili); Sambar (split pigeon pea, vegetable, tamarind, onion, mustard seed, curry leaf, chili); Paneer pakoda (paneer, chickpea flour, oil, chili, turmeric, dairy); Moong cheela (mung bean, ginger, chili, oil); Dhokla (chickpea flour, yogurt, mustard seed, curry leaf, chili, dairy)",
+      "loop: numbers read for Poha, Coconut chutney, Phulka, Bhindi sabzi, Toor dal tadka, Steamed rice, Moong dal khichdi, Sabzi, Tomato soup, Idli, Sambar, Aloo gobi, Rajma, Vegetable khichdi, Masala dosa, Cabbage sabzi, Moong dal, Besan chilla, Mint chutney, Beans sabzi, Paneer butter masala, Semiya upma, Lauki sabzi, Masoor dal, Dhokla, Green chutney, Turai sabzi, Chana dal, Sabudana khichdi, Peanut chutney, Mixed vegetable sabzi, Palak dal"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -66,3 +66,14 @@ test("a dish target that is a kind's name takes a dish that names that part insi
   // By the named dish only: a sabzi is not "dry sabzi".
   expect(matches("Bhindi sabzi", { dish: "dry sabzi" }, undefined, { exact: true })).toBe(false);
 });
+test("a kind's alias that is also a food its dishes are made with names that food, never the whole kind", () => {
+  // "no paneer" keeps paneer off, not every gravy; "no rajma" is not every dal. Aliases that are no food still widen.
+  expect(targetOf("paneer")).toEqual({ dish: "paneer" });
+  expect(targetOf("rajma")).toEqual({ dish: "rajma" });
+  expect(targetOf("kofta")).toEqual({ kind: "Gravy" });
+  expect(validTarget({ kind: "paneer" })).toBeNull();
+  expect(matches("Palak paneer", { dish: "paneer" })).toBe(true);
+  expect(matches("Aloo matar", { dish: "paneer" })).toBe(false);
+  expect(matches("Dal tadka", { dish: "rajma" })).toBe(false);
+  expect(matches("Rajma chawal", { dish: "rajma" })).toBe(true);
+});

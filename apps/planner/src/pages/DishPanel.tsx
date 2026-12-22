@@ -11,8 +11,13 @@ export const dishesSent = (dishes: DishView[]) => dishes.map((d) => ({ dish: d.n
 /** One dish, open under its row on the Week page: its name, the portions, and what it needs bought. `dish` null is a new dish
  *  for the meal at `at`; `dishes` are the meal's dishes now. Saved as the meal's whole list of dishes through the route the
  *  agent's set_slot_day uses (the same checks; the meal is then the family's own, never planned over). A new dish with no
- *  items listed has them read by the app. */
-export function DishPanel({ dish, dishes, at, onDone }: { dish: DishView | null; dishes: DishView[]; at: { date: string; slot: string }; onDone: () => void }) {
+ *  items listed has them read by the app. Whole-house edits only: each person's portion of a dish is set on their tab of the
+ *  Week page (PersonPanel.tsx, the − n + on each dish's row). */
+export function DishPanel({ dish, dishes, at, onDone, portions = true, edit = null }: { dish: DishView | null; dishes: DishView[]; at: { date: string; slot: string }; onDone: () => void;
+  /** The free-text Portions field: only with nutrition tracking off (live run 11: with it on, portions live on the person tabs). */
+  portions?: boolean;
+  /** The meal editor's session it was opened from (WeekPage.tsx): a dish added here after one was taken off in it is a swap. */
+  edit?: string | null }) {
   const [name, setName] = useState(dish?.name ?? "");
   const [note, setNote] = useState(dish?.portion_note ?? "");
   const [lines, setLines] = useState<Line[]>(() => (dish?.ingredients ?? []).map((i, key) => ({ key, item: i.item, amount: i.amount, unit: i.unit ?? "" })));
@@ -24,7 +29,7 @@ export function DishPanel({ dish, dishes, at, onDone }: { dish: DishView | null;
 
   const run = async (list: object[]) => {
     setBusy(true); setProblem(null);
-    try { await send("slot-days", { date: at.date, slot: at.slot, dishes: list }); onDone(); }
+    try { await send("slot-days", { date: at.date, slot: at.slot, dishes: list, ...(edit ? { edit } : {}) }); onDone(); }
     catch (e) { setProblem(why(e)); setBusy(false); }
   };
   const others = dishesSent(dishes);
@@ -34,15 +39,15 @@ export function DishPanel({ dish, dishes, at, onDone }: { dish: DishView | null;
     if (bad) { setProblem(`The amount of ${bad.item.trim()} must be above 0, or left empty.`); return; }
     const items = lines.filter((l) => l.item.trim()).map((l) => ({ item: l.item.trim(), amount: l.amount, unit: l.unit.trim() || null }));
     const one = { dish: name.trim(), note: note.trim() || null, ...(items.length || dish ? { ingredients: items } : {}) };
-    void run(dish ? dishes.map((d, i) => (d.id === dish.id ? one : others[i])) : [...others, one]);
+    const list = dish ? dishes.map((d, i) => (d.id === dish.id ? one : others[i])) : [...others, one];
+    void run(list);
   };
-
   return (
     <form className="pl-panel" onSubmit={(e) => { e.preventDefault(); save(); }} noValidate>
       <Stack gap="md">
         <Heading level={3}>{dish ? `Edit ${dish.name}` : `Add a dish to ${at.slot}`}</Heading>
         <Field type="text" name="name" label="Dish" required value={name} onChange={(v) => setName(String(v ?? ""))} />
-        <Field type="text" name="portion_note" label="Portions" placeholder="4 for me, 1 for wife" value={note} onChange={(v) => setNote(String(v ?? ""))} />
+        {portions ? <Field type="text" name="portion_note" label="Portions" placeholder="4 for me, 1 for wife" value={note} onChange={(v) => setNote(String(v ?? ""))} /> : null}
         <Stack gap="sm">
           <Heading level={3}>What it needs bought</Heading>
           {lines.map((l) => (

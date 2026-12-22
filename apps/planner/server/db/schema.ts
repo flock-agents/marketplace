@@ -44,6 +44,9 @@ export const house = sqliteTable("house", {
   prep_habits: text("prep_habits"),                            // JSON PrepHabit[] (core/prep.ts): per prep item (batter, sprouts, curd...), made at home or bought, where it was heard and when; newest wins
   roles: text("roles"),                                        // JSON { decides: string[], shops: string[] } (roles.ts): who decides the meals and who buys the groceries, by name
   data_version: text("data_version"),                          // the data model's version (migrations.ts): null = 4.5 or older; each migration sets its own
+  measures_at: text("measures_at"),                            // when upgrades.ts measuresByFood (5.7.7) moved the bowls: it may run ahead of a model step not done yet, and never twice
+  model_tries: text("model_tries"),                            // JSON { [version]: failed runs } (upgrades.ts runModelUpgrades): a model step with `tries` gives up after that many
+  added_numbers: text("added_numbers"),                        // JSON { [dish key]: DishNumbers } (core/added.ts): numbers read for a dish typed in the add sheet, kept apart from the dish book (live run 10: never the planner's dish)
 });
 
 /** One slot on one date: who it is for and the dishes made. A setup seed example (the family's past week) has no date and is
@@ -61,7 +64,7 @@ export const slot_days = sqliteTable("slot_days", {
   edited: integer("edited").default(0),                        // 1: the family changed it; a re-plan never overwrites it
   note: text("note"),
   plates: text("plates"),                                      // JSON Plate[] (core/types.ts): who gets which of the meal's dishes, packed or not
-  scores: text("scores"),                                      // JSON: the last scores of this meal's plates, per person (internal, never shown)
+  scores: text("scores"),                                      // JSON: the plan scorer's last verdict on this meal, written before 5.8.0-beta.9 only (internal, never shown, never read)
   cook: text("cook"),                                          // who cooks this meal, as the plan said
   asked: text("asked"),                                        // JSON string[]: what the family asked for this meal in chat, oldest first, in their words; every later plan of it keeps them (core/loop.ts)
 }, (t) => [uniqueIndex("slot_days_date_slot").on(t.date, t.slot)]);
@@ -205,8 +208,9 @@ export const library = sqliteTable("library", {
   days: text("days"),                                          // JSON weekday[]: only these days; null = any day
   said: text("said"),                                          // the family's own words for how often or which days ("rajma or chole twice a week"); null = none
   contains: text("contains"),                                  // JSON string[]: the tags it has (egg, meat, onion_garlic, white_rice, ...)
+  nutrition: text("nutrition"),                                // JSON DishNumbers (core/nutrition.ts): its unit and numbers per unit; null = none
   contains_read: text("contains_read"),                        // JSON string[]: the tags read for it; a rule's tag not here is unknown
-  origin: text("origin").notNull(),                            // family_added (the dish book makes it); setup_named, planner_suggested on rows from before 5.0
+  origin: text("origin").notNull(),                            // family_added (the dish book makes it); planner_made (a read on a planned dish, not theirs yet); planner_suggested / suggestion_kept (found dishes, written 5.8.0-beta.5 to beta.8 only); setup_named on rows from before 5.0
   suggested: integer("suggested").default(0),                  // 1: a planner suggestion not yet kept: offered only as a new dish
   untried: integer("untried").default(0),                      // 1: the family hasn't eaten it yet
   offers: integer("offers").default(0),                        // times an untried dish was put on a plan; 2 with no "made it" drops it
@@ -257,6 +261,21 @@ export const household_dishes = sqliteTable("household_dishes", {
   reason: text("reason"),                                      // why it is pending, in code's words
   data: text("data"),                                          // JSON: fields this version does not know, kept through every read and write
   said: text("said"),                                          // JSON Said: who named it, when
+});
+
+/** What one ingredient holds per 100 g (core/ingredients.ts), one row per ingredient by its normalised English name: read once by
+ *  the dish numbers and never asked again. Written only by the server. */
+export const ingredient_values = sqliteTable("ingredient_values", {
+  ...kitColumns(),
+  name: text("name").notNull().unique(),                       // normalised (core/ingredients.ts ingredientKey)
+  kcal: real("kcal").notNull(),                                // per 100 g, as the source gives it
+  protein_g: real("protein_g").notNull(),
+  carbs_g: real("carbs_g").notNull(),
+  fat_g: real("fat_g").notNull(),
+  fibre_g: real("fibre_g").notNull(),
+  source: text("source").notNull(),                            // usda:<fdcId> | web:<url> | model (the numbers read's own estimate)
+  food: text("food"),                                          // the USDA food's description or the page's title it was read from; null = none
+  read_at: text("read_at").notNull(),                          // when it was saved (ISO moment)
 });
 
 /** The household model of the 5.0 core (core/householdStore.ts): one row, each part JSON. Written only by the cycle. */

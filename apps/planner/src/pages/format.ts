@@ -274,6 +274,14 @@ export function linkWeek(hash: string): string | null {
   return w && addDays(w, 0) === w && weekdayOf(w) === "Mon" ? w : null;
 }
 
+/** A day's Plates page (owner, 22 Dec): "#/plates?date=2026-12-22". */
+export const platesLink = (date: string): string => `#/plates?date=${date}`;
+/** The day a Plates page link names, or null when it names none (or not a real date). */
+export function platesDate(hash: string): string | null {
+  const d = /^#\/plates\?(?:.*&)?date=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(hash)?.[1];
+  return d && addDays(d, 0) === d ? d : null;
+}
+
 /** The week the Week page opens on: this week, unless nothing is planned in it from today on and the planned week (the link's,
  *  else next week) has meals. Null while either is still loading. */
 export function weekToOpen(o: { thisWeek: string; today: string; planned: string; current: { days: { date: string; meals: unknown[] }[] } | null;
@@ -283,4 +291,21 @@ export function weekToOpen(o: { thisWeek: string; today: string; planned: string
   if (o.current.days.some((d) => d.date >= o.today && d.meals.length)) return o.thisWeek;
   if (!o.other) return null;
   return o.other.days.some((d) => d.meals.length) ? o.planned : o.thisWeek;
+}
+
+/** A slot as the Week page names it (live run 8: a snack for one person read only "Snack"): a slot for one person alone gets their
+ *  name after it, unless its name already says it. */
+export function slotLabel(slot: string, slots: readonly { name: string; for?: readonly string[] }[]): string {
+  const s = slots.find((x) => x.name.trim().toLowerCase() === slot.trim().toLowerCase());
+  const who = s?.for?.length === 1 ? s.for[0]!.trim() : null;
+  if (!who) return slot;
+  return new RegExp(`\\b${who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(slot) ? slot : `${slot} · ${who}`;
+}
+
+/** The slots the Week page shows on one day (live run 6: "Snack box · Nothing planned" on a weekend the box never happens): the
+ *  page's slots that happen that day, and any slot with a meal saved there; every slot when the day says none (no routine yet). */
+export function slotsOnDay(slots: readonly string[], day: { slots?: readonly string[]; meals: readonly { slot: string; dishes: readonly unknown[]; ordered_in?: boolean | null }[] } | undefined): string[] {
+  if (!day?.slots) return [...slots];
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  return slots.filter((s) => day.slots!.some((x) => same(x, s)) || day.meals.some((m) => same(m.slot, s) && (m.ordered_in || m.dishes.length > 0)));
 }

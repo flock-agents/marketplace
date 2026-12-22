@@ -5,6 +5,8 @@
 /** The family's words behind a fact: what was said, by whom, on which day. */
 export type Said = { quote: string; by?: string | null; on?: string | null };
 
+import type { AddedDish, NutritionTarget, Portion, Tracking } from "./nutrition";
+
 /** A stay (visitors) or a time away, with explicit inclusive dates as the model resolved them; meals: [] for every meal. */
 export type DatedPresence = { from: string; to: string; meals?: string[]; words?: string | null };
 
@@ -29,7 +31,15 @@ export type SlotFill = { from?: { meal: string; when?: Target[] }; own?: Target[
  *  kept) or soft. `everyone`: it holds for everyone at the table while this node is there ("while my parents are here, no egg
  *  dishes for anyone"). `scope`: plate (the default) or range. `when`: dish words, one of which must be on the plate for the need
  *  to hold there ("roti", "chapati" for "ghee on her chapati"); none: it holds at every meal of its scope. */
-export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; when?: string[]; said: Said; /** The rule as a checkable shape, when the family's words fit one. */ shape?: Shape };
+export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; when?: string[]; said: Said; /** The rule as a checkable shape, when the family's words fit one. */ shape?: Shape;
+  /** A soft wish about a nutrient on a person (when tracking is on) ("more protein"): their mean per day of it on the plan as it was when the
+   *  need was saved, for the plan scorer (owner, 15 Dec). Saved before 5.8.0-beta.9 only, kept on old rows, never read now. */
+  baseline?: Partial<Record<"kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g", number>>;
+  /** The nutrients a soft wish with no number is about, as the read tagged them: what its baseline is kept for. */
+  nutrients?: ("kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g")[];
+  /** A soft wish to lose weight, and one about being hungry (between meals, by dinner), as the read tagged them (owner, 17 Dec:
+   *  the number follow-up and the snack offer, nutritionAsk.ts). */
+  loseWeight?: true; hungry?: true };
 export const scopeOf = (x: Pick<Need, "scope">): NeedScope => (x.scope === "range" ? "range" : "plate");
 /** Does a need hold for these dishes: it names no dish words, or one of its words is in one of the dishes' names. */
 export const holdsFor = (x: Pick<Need, "when">, dishes: readonly string[]): boolean =>
@@ -46,6 +56,27 @@ export type TreeNode = {
   needs: Need[];
   presence: Presence;
   said: Said[];
+  /** The family's nutrition tracking switch: on the household node only, for every person of the house (core/nutrition.ts
+   *  tracked). A person's own: what they usually have of each dish, and the targets they stated. */
+  nutrition?: Tracking;
+  portions?: Portion[];
+  /** Dishes the family added to this person's meal themselves, each for that one meal only (owner, 18 Dec): never part of the
+   *  plan, so no re-plan drops them; counted in their numbers (nutrition.ts AddedDish). */
+  added?: AddedDish[];
+  targets?: NutritionTarget[];
+  /** A person's age in years, as the read gave it when it was said (live run 6: code knows their life stage from it; the about
+   *  line keeps their words). */
+  age?: number;
+  /** A person's sex as the model read it from the family's words ("my wife Ekta": woman; a boy or a girl too), and `adult`: true
+   *  when no age is said but they are clearly grown up. With the age, code knows their portion stage (stages.ts lifeStage). */
+  sex?: "man" | "woman";
+  adult?: boolean;
+  /** True when no age is said but the model read them as of the grandparents' generation (a grandparent, a parent-in-law;
+   *  owner, 17 Dec): an elder's portions. */
+  elder?: boolean;
+  /** What the family said about this person's build or appetite, in their words ("eats a lot", "small eater", "tall"): their
+   *  portions are then the numbers read's to judge from their stage's usual (owner, 16 Dec). */
+  appetite?: string;
 };
 
 /** A meal not cooked at home on some days of a slot: eaten out, ordered in, or skipped. */
@@ -99,7 +130,13 @@ export type PlannedMeal = {
   /** What a dish needs done the night before, by dish name, as the plan step marked it (plan.ts prep_ahead): kept on the dish's
    *  row for the evening reminder; the catalog's own word wins (planStore.ts). Never shown on a plate. */
   prep?: Record<string, PrepAhead[]>;
+  /** A person's portion of a dish changed at this meal by the plan for a change the family asked (owner, 16 Dec: guided by the
+   *  prompt only, PORTION_RULE): carried while the loop holds the plan, then kept as that person's model row for the dish
+   *  at this date and meal (nutrition.ts withMealPortions). Never stored on the meal. */
+  portions?: PortionChange[];
 };
+/** One person's portion of one dish at one meal, in the dish's own unit, as a plan set it. */
+export type PortionChange = { who: string; dish: string; count: number };
 /** The steps ahead a dish can need (the catalog's words, kinds.json `prep`): soak, batter (ferment_overnight), set curd, marinate,
  *  sprout (two nights), dough (core/prep.ts PREP_RULES). */
 export const PREPS_AHEAD = ["soak_overnight", "ferment_overnight", "set_curd", "marinate", "sprout", "dough"] as const;

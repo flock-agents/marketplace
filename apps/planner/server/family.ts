@@ -11,6 +11,7 @@ import type { HouseholdStore } from "./core/householdStore";
 import { slotsToRead } from "./core/slots";
 import type { Household } from "./core/types";
 import { connectionsOf, OWNER_ID, personOf, SET_UP_UNKNOWN_NEXT, type Connection } from "./core/grocery";
+import { liveShops } from "./liveShops";
 import { joinerByName } from "./core/joinerSetup";
 
 export type Db = BunSQLiteDatabase<any>;
@@ -18,7 +19,7 @@ export type Db = BunSQLiteDatabase<any>;
 export type Emit = (table: string, id: string, op: "insert" | "update" | "delete", by: string) => void;
 
 /** What the pages read of the family: the names of the people and groups, and the meals of the day, in order. */
-export type FamilyView = { people: { name: string }[]; slots: { name: string }[] };
+export type FamilyView = { people: { name: string }[]; slots: { name: string; for?: string[] }[] };
 export type HouseRow = typeof house.$inferSelect;
 /** One visit of the cook: when they come, and the meals that visit makes when the family said. */
 export type CookVisit = { at: string; meals?: string[] };
@@ -86,11 +87,13 @@ export function cookVisits(arrival: string | null): SavedVisit[] {
 export function houseView(row: HouseRow): HouseView {
   // The page's visits are the timed ones (a visit with no time is setup's and the plan's: savedOf, houseCook).
   const all = cookVisits(row.cook_arrival), visits = all.filter((v): v is CookVisit => !!v.at);
+  const live = liveShops();
   // cook_arrival stays one time for whoever reads it as before (the first visit); cook_visits is every timed visit, and
   // cook_meal_visits the meals of each visit with no time.
   return { ...row, cook_arrival: visits[0]?.at ?? null, cook_visits: visits, cook_meal_visits: all.filter((v) => !v.at).map((v) => v.meals ?? []),
     cook_days: list(row.cook_days),
-    connected_apps: list<GroceryApp>(row.connected_apps), connections: connectionsOf(list<string>(row.connected_apps), row.connections ?? null),
+    // Connected, and whose each account is, is asked of Flock (liveShops.ts), never the row's own lists.
+    connected_apps: live.apps, connections: connectionsOf(live.apps, JSON.stringify(live.connections)),
     app_names: appNamesOf(row.app_names),
     history_synced: historySynced(row.history_synced),
     cuisines: row.cuisines == null ? null : list<string>(row.cuisines) };
@@ -302,5 +305,9 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
 
 /** The household model as the pages read it: names and the meals of the day only. */
 export function familyView(h: Household): FamilyView {
-  return { people: h.tree.filter((n) => n.kind !== "household").map((n) => ({ name: n.name })), slots: slotsToRead(h.routine.meals).map((m) => ({ name: m.name })) };
+  return { people: h.tree.filter((n) => n.kind !== "household").map((n) => ({ name: n.name })), slots: slotsToRead(h.routine.meals).map((m) => {
+    // A slot for some people alone names them (the Week page names the person of a one-person slot).
+    const who = (m.for ?? []).map((id) => h.tree.find((n) => n.id === id)?.name).filter((x): x is string => !!x);
+    return { name: m.name, ...(who.length ? { for: who } : {}) };
+  }) };
 }

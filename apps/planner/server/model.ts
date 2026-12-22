@@ -53,7 +53,32 @@ export function sdkModel(platform: unknown): ModelCall {
   };
 }
 
-// ── The decision model (Flock's System One, `platform.model.decide`): typed questions answered with probabilities, no text ──
+// ── Web search (Flock's platform.search, kind "web"; the manifest's top-level `"search": true`) ──
+
+/** One web search: a goal sentence and 1 to 3 short queries; the results' titles, links and snippets. */
+export type WebSearchRequest = { objective?: string; search_queries?: string[]; num?: number };
+export type WebSearchResult = { ok: true; results: { title: string; url: string; snippet: string }[] } | { ok: false; code: string; message: string };
+export type WebSearch = (req: WebSearchRequest) => Promise<WebSearchResult>;
+
+/** A platform with no search (an older Flock's SDK): every search answers unavailable. */
+export const NO_SEARCH: WebSearch = async () => ({ ok: false, code: "unavailable", message: "this Flock gives the app no search" });
+
+/** The SDK's web search on a platform context (`platform.search?.("web", body)`, optional on the SDK's PlatformContext): wired
+ *  here and nowhere else, next to sdkModel. A missing call, a thrown one or an answer that is not a search result is unavailable. */
+export function sdkSearch(platform: unknown): WebSearch {
+  const search = (platform as { search?: (kind: "web", body: WebSearchRequest) => Promise<unknown> } | null | undefined)?.search;
+  if (typeof search !== "function") return NO_SEARCH;
+  return async (req) => {
+    try {
+      const r = (await search.call(platform, "web", req)) as { ok?: boolean; data?: { results?: unknown }; code?: string; message?: string } | null;
+      if (r?.ok === true && Array.isArray(r.data?.results)) return { ok: true, results: (r.data!.results as Record<string, unknown>[]).map((x) => ({ title: String(x?.title ?? ""), url: String(x?.url ?? ""), snippet: String(x?.snippet ?? "") })) };
+      return { ok: false, code: String(r?.code ?? "unavailable"), message: String(r?.message ?? "the platform's answer was not a search result") };
+    } catch (e) { return { ok: false, code: "unavailable", message: e instanceof Error ? e.message : String(e) }; }
+  };
+}
+
+// ── The decision model's types (Flock's System One, `platform.model.decide`): no longer called by the app (5.7.0-beta.8: the plan
+// scorer is one text call; review 2 M6); kept for the offline scripts that replay older runs (scripts/replay-v5.ts). ──
 
 export type ChoiceQuestion = { type: "choice"; instructions: string; criteria: Record<string, string> };
 export type NoulQuestion = { type: "noul"; instructions: string };
@@ -67,36 +92,6 @@ export type DecideRequest = { state: string; questions: Record<string, DecisionQ
 export type DecideResult = { ok: true; answers: Record<string, DecisionAnswer>; model: string } | { ok: false; code: ModelFailure; message: string };
 export type Decide = (req: DecideRequest) => Promise<DecideResult>;
 
-/** A platform with no decision call (an SDK or a Flock before decisions for apps). */
-export const NO_DECIDE: Decide = async () => ({ ok: false, code: "unavailable", message: "this Flock gives the app no decision model" });
-
-/** The same decision call, counted in modelStats under its purpose, as tier "decide". */
-export const countedDecide = (decide: Decide): Decide => (req) => {
-  countCall({ tier: "decide", purpose: `${req.purpose ?? "decide"} (decide)` });
-  return decide(req);
-};
-
-/** The SDK's decision call on a platform context (`platform.model.decide`, optional on the SDK's PlatformContext): wired here
- *  and nowhere else. */
-export function sdkDecide(platform: unknown): Decide {
-  const model = (platform as { model?: { decide?: (req: { state: string; questions: object; task?: string }) => Promise<DecideResult> } } | null | undefined)?.model;
-  if (typeof model?.decide !== "function") return NO_DECIDE;
-  return countedDecide(async ({ state, questions, task }) => {
-    try { return await model.decide!({ state, questions, task }); } catch (e) { return { ok: false, code: "unavailable", message: e instanceof Error ? e.message : String(e) }; }
-  });
-}
-
 /** Does this platform give the app a model call at all (an older Flock's SDK does not). */
 export const hasModel = (platform: unknown): boolean =>
   typeof (platform as { model?: { json?: unknown } } | null | undefined)?.model?.json === "function";
-
-/** The line the family reads when a stop leaves the week unplanned. */
-export function stopSaid(code: ModelFailure): string {
-  switch (code) {
-    case "out_of_credits": return "I couldn't plan next week's meals: your Flock credits have run out. Top them up and tell me \"plan the week\".";
-    case "daily_budget": return "I couldn't plan next week's meals: today's spending limit is reached. Tell me \"plan the week\" tomorrow, or raise the limit.";
-    case "rate_limited": return "I couldn't plan next week's meals just now: too many requests at once. Tell me \"plan the week\" in a little while.";
-    case "not_declared": return "I couldn't plan next week's meals: this version of Flock can't plan them yet. Update Flock and tell me \"plan the week\".";
-    default: return "I couldn't plan next week's meals just now. Tell me \"plan the week\" in a little while.";
-  }
-}

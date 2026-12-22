@@ -20,12 +20,14 @@ import { weekLink } from "./messages";
 import { routines } from "./routines";
 import { kitStarts } from "./routines/starts";
 import { routineEnv } from "./routines/ctx";
-import { sdkDecide, sdkModel } from "./model";
+import { sdkSearch, sdkModel } from "./model";
 import { appJobs, householdOf, shopPlatform } from "./platform";
 import { mountShopReads, shopReadJobs } from "./shopReads";
 import { afterRead, mountRefillRoutes } from "./refill";
+import { mountQuestionRoutes } from "./questions";
 import { mountOrderJobs, orderJobHandlers, ORDER_CLOCK } from "./orderJobs";
 import { mountPlanner } from "./core/app";
+import { connectorList, readConnectedShops } from "./liveShops";
 
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
 // initialize (each boot when paired, and when the owner switches a routine): whether the order clock is on, and every
@@ -44,6 +46,13 @@ const jobs = { ...shopReadJobs(() => reads), ...orderJobHandlers(() => orderJobs
 // the other options. The variable can go once the dev kit is 0.29.
 const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts: kitStarts, jobs };
 const kit = await mountKit(flock, kitOpts);
+// Which grocery apps are connected, and whose, is asked of Flock (liveShops.ts): once now, before each request, before each
+// reminder run (routineEnv.shops), and after each change, ahead of the kit's start rules (checked 2 s after it).
+const shopsList = connectorList(flock.platform);
+const readShops = () => readConnectedShops(kit.db, shopsList);
+await readShops();
+flock.hono.use("*", async (_c, next) => { await readShops(); await next(); });
+kit.ctx.events.subscribe(() => { void readShops(); });
 // The data upgrades after the kit (upgrades.ts): each once, silent.
 try { runUpgrades(kit.db, kit.emitChange); } catch (e) { console.warn("[planner] a data upgrade did not run", e); }
 const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => appJobs(flock.platform), now: () => new Date(), holdBusy: () => flock.holdBusy(),
@@ -51,11 +60,16 @@ const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => appJobs(f
   start: async () => (await flock.platform.routines.start?.(ORDER_CLOCK)) ?? { ok: false, reason: "this Flock starts no routines" } });
 orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
 
+/** The planner's paired agent as a caller. */
+const attached = () => (flock.env.agent?.id ? `agent:${flock.env.agent.id}` : null);
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).
 const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath,
-  household: () => householdOf(flock.platform), now: () => new Date(), decide: (req) => sdkDecide(flock.platform)(req), learn: (key, value) => { kit.settings.learn(key, value); },
-  attached: () => (flock.env.agent?.id ? `agent:${flock.env.agent.id}` : null) });
+  household: () => householdOf(flock.platform), now: () => new Date(), search: (req) => sdkSearch(flock.platform)(req), learn: (key, value) => { kit.settings.learn(key, value); },
+  attached });
+// The data upgrades that need the model (upgrades.ts runModelUpgrades), after the boot's; each turn tries again while one is due.
+void planner.upgrade();
 routineEnv.basePath = flock.env.basePath;
+routineEnv.shops = async () => { await readShops(); };
 routineEnv.week = planner.week;
 routineEnv.cycle = planner.cycle;
 routineEnv.orderJobs = orderJobs;
@@ -79,11 +93,12 @@ mountCartRoutes(flock.hono, kit.db, kit.emitChange, { askAgent: (name, p) => flo
 // The planner's own reads of a shop's past orders (shopReads.ts): Flock's shop_connected starts one; a restart marks a read stopped.
 const reads = mountShopReads(flock.hono, kit.db, kit.emitChange, { platform: () => shopPlatform(flock.platform), model: (req) => sdkModel(flock.platform)(req),
   now: () => new Date(), hono: () => flock.hono, holdBusy: () => flock.holdBusy(),
-  // When a read ends: the main app learned, and the refill question once per home (refill.ts).
-  readDone: afterRead({ db: kit.db, households: planner.week.households, household: () => householdOf(flock.platform), learn: (key, value) => { kit.settings.learn(key, value); },
-    wake: (routine, message, data) => shopPlatform(flock.platform).wake(routine, message, data), log: (l) => console.log(`[planner] ${l}`) }) });
+  // When a read ends: the main app learned, and the refill question due once per home, for the next morning message (refill.ts).
+  readDone: afterRead({ db: kit.db, households: planner.week.households, learn: (key, value) => { kit.settings.learn(key, value); }, log: (l) => console.log(`[planner] ${l}`) }) });
 mountRefillRoutes(flock.hono, planner.week.households);
-mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true, reads, link: (w) => weekLink(flock.env.basePath, w) });
+mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true, reads, idle: () => planner.cycle.idle(), link: (w) => weekLink(flock.env.basePath, w),
+  household: () => householdOf(flock.platform), attached });
+mountQuestionRoutes(flock.hono, kit.db, kit.emitChange, { households: planner.week.households, now: () => new Date() });
 mountReminderTimeRoute(flock.hono, kit.db, kit.emitChange, { platform: () => flock.platform });
 
 flock.listen();

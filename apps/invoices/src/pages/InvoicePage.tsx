@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Callout, Card, Confirm, Empty, ErrorCard, InlinePanel, LineItems, Page, Skeleton, Value, formatINR, kitFetch, useToast } from "../flock/ui";
+import { Button, Callout, Card, Confirm, Empty, ErrorCard, InlinePanel, LineItems, Page, Skeleton, Value, formatINR, kitFetch, useBackClose, useToast } from "../flock/ui";
 import { NAME_PLACEHOLDER } from "../../server/db/constants";
 import { InvoiceEditor } from "./InvoiceEditor";
 import { PaymentForm } from "./PaymentForm";
@@ -19,6 +19,7 @@ function InvoiceBody({ id, onClose, onOpen, retry }: { id: string | null; onClos
   const toast = useToast();
   const { data, loading, error, reload } = useApi<InvoiceDetail>(id ? `invoice/${id}?today=${localToday()}` : null, ["invoices", "invoice_lines", "payments", "customers", "_settings"]);   // a draft shows the business settings as they are now
   const [editing, setEditing] = useState(false);
+  useBackClose(editing, () => setEditing(false));   // Back leaves the editor before the invoice
   const [paying, setPaying] = useState<false | "top" | "card">(false);   // where the payment form opens: under the button pressed
   const [asking, setAsking] = useState<null | "delete" | "void" | "payment">(null);
   const [payToDelete, setPayToDelete] = useState<string | null>(null);

@@ -37,14 +37,6 @@ export function keepLine(k: { keep: Keep | undefined; weekday: string; meal: str
   return k.saved ? `Saved for this ${k.weekday} only.` : `Changed this ${k.weekday} only.`;
 }
 
-export function choiceFor(_t: Pick<Touch, "date" | "meal">, weekday: string): PendingChoice["options"] {
-  return [`Just this ${weekday}`, `Every ${weekday}`];
-}
-export const choiceQuestion = (weekday: string) => `Just this ${weekday}, or every ${weekday}?`;
-/** The question and its two options for what goes with a dish: "Just this Saturday, or every time Egg Satti Soru is made?". */
-export const pairingChoice = (weekday: string, dish: string): { question: string; options: [string, string] } =>
-  ({ question: `Just this ${weekday}, or every time ${dish} is made?`, options: [`Just this ${weekday}`, "Every time"] });
-
 /** Their reply to a pending choice: "always" only when a family line starts with the "Every …" option (a button, or the words
  *  typed); any other reply leaves the change as this time only. */
 export function settleChoice(c: PendingChoice, fresh: readonly ChatLine[], _read: ReadResult): "always" | "once" {
@@ -73,29 +65,6 @@ export function pairsAt(n: NeedUpsert, t: { meal: string; dishes?: readonly stri
   const meals = Array.isArray(n.meals) ? n.meals : [];
   if (meals.length && !meals.some((m) => String(m).trim().toLowerCase() === t.meal.trim().toLowerCase())) return null;
   return t.dishes.find((d) => holdsFor({ when }, [d])) ?? null;
-}
-
-/** The needs a touch that is not "from now on" must not save: each need upsert at that touch's meal and weekday comes off the
- *  changes. `held`: the first one taken off for an unclear touch, with that touch and its weekday (asked about, saved on "Every").
- *  What goes with a dish on that meal (pairsAt; `dishes`: the planned meal's) is a standing need of the dish, not of the day: at a
- *  this-time or unclear touch it is never saved unasked, and is held and asked about ("every time <dish> is made"), `dish` named. */
-export function holdBack(changes: Changes, touches: readonly (Touch & { weekday: string; dishes?: readonly string[] })[]): { changes: Changes; dropped: NeedUpsert[]; held: { need: NeedUpsert; touch: Touch; weekday: string; dish?: string } | null } {
-  const upsert = changes.needs?.upsert ?? [];
-  const dropped: NeedUpsert[] = [];
-  let held: { need: NeedUpsert; touch: Touch; weekday: string; dish?: string } | null = null;
-  const kept = upsert.filter((n) => {
-    // A hard need (a fast, an allergy, a diet) is never held back: it is said for its own sake, not as this meal's wish.
-    if (n.hard === true) return true;
-    const kind = (x: Touch) => x.keep ?? "this_time";
-    const p = touches.map((x) => ({ x, dish: kind(x) === "this_time" || kind(x) === "unclear" ? pairsAt(n, x) : null })).find((y) => y.dish);
-    const t = p?.x ?? touches.find((x) => kind(x) !== "from_now" && needAt(n, x.weekday, x.meal));
-    if (!t) return true;
-    dropped.push(n);
-    if ((p || t.keep === "unclear") && !held) held = { need: n, touch: t, weekday: t.weekday, ...(p?.dish ? { dish: p.dish } : {}) };
-    return false;
-  });
-  if (!dropped.length) return { changes, dropped, held: null };
-  return { changes: { ...changes, needs: { ...changes.needs, upsert: kept } }, dropped, held };
 }
 
 /** The one weekday a need's days name ("Fridays": Friday), or null when they name none or several. */
@@ -154,6 +123,26 @@ export function speakerRelation(tree: readonly TreeNode[], who: { name?: string 
   if (rel) return rel;
   const n = who.name ? tree.find((x) => x.kind === "person" && x.name.trim().toLowerCase() === who.name!.trim().toLowerCase()) : undefined;
   return n ? relationWord(n.id) : "";
+}
+/** The person the family's lines of one message are from (owner, 15 Dec: a read-back to that person says "you"): one speaker
+ *  only, their node by name (or, when no name matches, the one person whose first name is the speaker's first word), else by
+ *  the relation Flock gave ("self"/"owner" the owner's node). A speaker it cannot place is nobody: never "you" by a guess,
+ *  never the owner by default. Null when the lines have several speakers or the speaker is no person in the tree. */
+export function speakerId(tree: readonly TreeNode[], lines: readonly { who: string; relation?: string | null }[]): string | null {
+  const whos = [...new Set(lines.map((l) => l.who.trim().toLowerCase()).filter(Boolean))];
+  if (whos.length !== 1) return null;
+  const line = lines.find((l) => l.who.trim())!;
+  const people = tree.filter((n) => n.kind === "person");
+  const low = (s: string) => s.trim().toLowerCase();
+  const byName = people.find((n) => low(n.name) === whos[0]);
+  if (byName) return byName.id;
+  const first = whos[0].split(/\s+/)[0];
+  const byFirst = people.filter((n) => low(n.name).split(/\s+/)[0] === first);
+  if (byFirst.length === 1) return byFirst[0].id;
+  const said = low(line.relation ?? "");
+  if (["self", "owner", "me"].includes(said)) return people.find((n) => ["self", "owner", "me"].includes(low(n.id)))?.id ?? null;
+  const rel = relationWord(line.relation);
+  return rel ? people.find((n) => n.id === rel)?.id ?? null : null;
 }
 /** The people a need's words name by a parent word ("Appa"), each with the tree's person it is (resolved from whoever said it:
  *  Manish's "Appa" is the owner's father-in-law) and the word the family is told ("dad"). Code's words, never the model's. */
@@ -351,8 +340,10 @@ export function rulesText(items: readonly RuleItem[], q: RulesAsked): string {
   const meal = q.meal?.trim().toLowerCase() ?? "";
   const what = day && meal ? `${day} ${meal}` : day ? `${day}s` : meal;
   if (!items.length) return what ? `Nothing is saved for ${what}.` : "Nothing is saved yet.";
-  return [what ? `Your rules for ${what}:` : "Your rules and options:", ...items.map((x, n) => `${n + 1}. ${x.label}`), "Say which to remove."].join("\n");
+  return [what ? `Your rules for ${what}:` : "Your rules and options:", ...items.map((x, n) => `${n + 1}. ${x.label}`), RULES_REMOVE_ASK].join("\n");
 }
+/** The last line of a listed set of saved rules: their next line can pick one to remove. */
+export const RULES_REMOVE_ASK = "Say which to remove.";
 
 /** A line that is only a pick from a listed set of rules (fix round 1: "drop 2 rotis from dinner" deleted rule 2, and "cancel
  *  saturday lunch, we're eating out" was asked "which one?", neither read): the whole line is a number ("2", "no. 2", "number 2",
@@ -429,6 +420,19 @@ export function contentsLine(dish: string, has: readonly string[], not: readonly
   const parts = [has.length ? join(has, "and") : "", not.length ? `no ${join(not, "or")}` : ""].filter(Boolean);
   return parts.length ? `Saved: ${dish.trim()} has ${parts.join(" and ")} in it.` : "";
 }
+
+/** A correction that fits several of the family's dishes (owner, 15 Dec): nothing is kept, and they are asked which, never told
+ *  it was noted. "Which dal do you mean: Moong dal or Toor dal? Nothing is changed until you say." */
+export function whichDishLine(said: string, dishes: readonly string[]): string {
+  const list = dishes.length <= 2 ? dishes.join(" or ") : `${dishes.slice(0, -1).join(", ")} or ${dishes[dishes.length - 1]}`;
+  return `Which ${plainSaid(said)} do you mean: ${list}? Nothing is changed until you say.`;
+}
+/** A correction that fits none of the family's dishes: nothing is kept, said plainly. */
+/** A correction about a dish the planner could not read anything from ("our dal is too watery"): nothing is kept, said so. */
+export const notReadLine = (dish: string): string => `I couldn't tell what's in ${dish} from that, so nothing is changed.`;
+export const noDishLine = (said: string): string => `I couldn't find ${plainSaid(said)} in your plan or your dishes, so nothing is changed.`;
+/** The dish as they said it, without "our" or "the": "our dal" is "dal". */
+const plainSaid = (said: string): string => said.trim().replace(/^(?:our|the|my|your|this|that)\s+/i, "").toLowerCase();
 
 /** The line for a slot saved or changed with a fill or as not planned; "" for a slot with neither. */
 export function slotLine(slot: RoutineMeal, tree: readonly TreeNode[]): string {

@@ -12,8 +12,6 @@ import { appModel, arg, spend } from "./lib/model";
 import { checkPlan } from "../server/core/check";
 import { targetOf as t } from "../server/core/shapes";
 import { loadFamily, seedFamily, type FamilyFixture } from "./live-families";
-import { openRouterDecide } from "../scripts/replay-v5";
-import type { CallRow } from "./lib/model";
 
 type Rule = { id: string; family: "family-a" | "family-b" | "family-c"; about: string;
   need?: { node: string; meals: string[]; shape: any }; fill?: { slot: string; fill: any } };
@@ -53,7 +51,6 @@ function withRules(f: FamilyFixture, rules: Rule[]): FamilyFixture {
 }
 
 const DECIDE = arg("decide") ?? "typesafe/jev-1.14";
-const decideRows: CallRow[] = [];
 const WEEK = { from: "2026-12-14", to: "2026-12-20" };
 const NOW = "2026-12-08T12:00:00+05:30";
 
@@ -62,9 +59,7 @@ async function runFamily(family: Rule["family"], upstream: { balanced: string; f
   const dir = mkdtempSync(join(tmpdir(), "flock-test-plan-rules-"));
   const rules = RULES.filter((r) => r.family === family && (!process.env.PR_ONLY || process.env.PR_ONLY === family));
   try {
-    const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), model: appModel({ upstream: { ...upstream, "balanced-reasoning": upstream.reasoning ?? upstream.balanced, best: upstream.best ?? upstream.balanced }, prodTiers: true, onFail: (req, r) => console.log(`  [call failed] ${family} ${req.purpose}: ${r.code} ${String((r as any).message ?? "").slice(0, 400)}`) }), now: () => new Date(NOW),
-      // Scored as prod scores (tiers.ts SCORER "decide"): the decision model, on OpenRouter's decisions API here.
-      scorer: "decide", decide: openRouterDecide(DECIDE, decideRows) });
+    const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), model: appModel({ upstream: { ...upstream, "balanced-reasoning": upstream.reasoning ?? upstream.balanced, best: upstream.best ?? upstream.balanced }, prodTiers: true, onFail: (req, r) => console.log(`  [call failed] ${family} ${req.purpose}: ${r.code} ${String((r as any).message ?? "").slice(0, 400)}`) }), now: () => new Date(NOW) });
     seedFamily(k, withRules(loadFamily(family), rules));
     const ans: any = await k.op("plan", { week_start: WEEK.from });
     if (process.env.PR_DEBUG) console.log(family, JSON.stringify(ans).slice(0, 600));
@@ -107,6 +102,6 @@ if (import.meta.main) {
   console.log("\n| rule | family | kept |\n|---|---|---|");
   for (const r of RULES) console.log(`| ${r.about} | ${r.family} | ${passes[r.id]}/${runs} |`);
   console.log(`\nmodel ${upstream.balanced} (fast ${upstream.fast}, plan/revise ${upstream.reasoning ?? upstream.balanced}), prod tiers; rules kept per run: ${totals.join(", ")} of ${RULES.length}; mean ${(totals.reduce((a, b) => a + b, 0) / runs).toFixed(1)}`);
-  console.log(`spend: $${(spend.cost + decideRows.reduce((a, r) => a + r.cost, 0)).toFixed(3)} over ${spend.calls} calls + ${decideRows.length} decisions (${decideRows.filter((r) => !r.ok).length} failed)`);
+  console.log(`spend: $${spend.cost.toFixed(3)} over ${spend.calls} calls`);
   if (arg("out")) writeFileSync(arg("out")!, JSON.stringify({ upstream, runs, passes, totals, log }, null, 1));
 }

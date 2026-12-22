@@ -63,6 +63,7 @@ const boot = async (o: Opts = {}) => {
   };
   const deps: RouteDeps = {
     intent: async (name, payload) => { sent.push({ name, payload }); return { ok: true }; },
+    tell: async (...news) => { for (const n of news) sent.push({ name: "news", payload: n }); },
     search, model, ...(o.geocode && { geocode: o.geocode }),
     household: o.household ?? (async () => ({ ok: true, data: { household: { "household.people": [{ name: "Shiva", age: 40 }, { name: "Agastya", age: 6, secret: "x" }] } } })),
     memory: o.memory ?? (async () => ({ ok: true, data: { facts: ["The family loves beach stays with a pool"] } })),
@@ -485,7 +486,7 @@ describe("the setup's end", () => {
     return t;
   };
 
-  it("the save that closes the last item starts find for the whole trip exactly once; the group hears one plain line", async () => {
+  it("the save that closes the last item starts find for the whole trip exactly once; the agent gets the options as news once", async () => {
     const t = await open();
     expect(((await t.ops.status({}, t.ctx)) as any).done).toBe(false);
     expect(t.searches).toEqual([]);
@@ -503,13 +504,20 @@ describe("the setup's end", () => {
     await t.ops.setup_skip({ key: "musts" }, t.ctx);
     await t.settled();
     expect(t.searches).toHaveLength(5);
-    const told = t.sent.filter((x) => x.name === "tell-person");
+    const told = t.sent.filter((x) => x.name === "news");
     // (d, batch live 35895) each row with its top picks and prices; (a) a stay that misses says how.
-    expect(told).toEqual([{ name: "tell-person", payload: { text: "Options are on the trip now. Bengaluru → Goa, 28 Oct: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person. Stay in Goa, 28–31 Oct: nothing fits what you asked; nearest: Palm Homestay Goa, a holiday rental, not a hotel; Sea View Goa, ₹10,333 a night, over your ₹8,000. Goa → Kochi, 31 Oct: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person. Stay in Kochi, 31 Oct–2 Nov: nothing fits what you asked; nearest: Palm Homestay Kochi, ₹9,000 a night, over your ₹8,000, a holiday rental, not a hotel; Sea View Kochi, ₹15,500 a night, over your ₹8,000. Kochi → Bengaluru, 2 Nov: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person." } }]);
+    expect(told).toHaveLength(1);
+    const parts = told[0].payload.for_each_part;
+    expect(told[0].payload.kind).toBe("options");
+    expect(parts.map((p: any) => p.stay_in ?? p.travel)).toEqual(["Bengaluru → Goa", "Goa", "Goa → Kochi", "Kochi", "Kochi → Bengaluru"]);
+    expect(parts[0].options).toEqual([{ name: "IndiGo 6E 101", leaves: "2026-10-28 06:00", price: "₹3,000 per person" }, { name: "Air India AI 505", leaves: "2026-10-28 21:00", price: "₹2,333 per person" }]);
+    expect(parts[1]).toMatchObject({ check_in: "2026-10-28", check_out: "2026-10-31", options: [
+      { name: "Palm Homestay Goa", misses_what_they_asked: ["a holiday rental, not a hotel"] },
+      { name: "Sea View Goa", misses_what_they_asked: ["₹10,333 a night, over your ₹8,000"] }] });
     // C1: the stays it counts show cards (pool not listed, never dropped for it).
     const { rows, options } = await t.route();
     for (const st of rows.filter((r) => r.type === "stop")) expect((options[st.id] ?? []).length).toBeGreaterThan(0);
-    expect(told[0].payload.text).not.toMatch(/https?:|open the app/i);
+    expect(JSON.stringify(told[0].payload)).not.toMatch(/https?:/);
   });
 
   it("6b: a setup's find with nothing to find tells nobody, and a later find (a cancelled leg's) never says the setup's line", async () => {
@@ -529,7 +537,7 @@ describe("the setup's end", () => {
       trip: { number: "16345", carrier: "IR", from: "SBC", to: "MAO", depart_at: "2026-10-28T06:00", arrive_at: "2026-10-28T17:00", stops: 5, duration_min: 660 } };
     const r = await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-28", items: [train] }, t.ctx) as any;
     expect(r.ok).toBe(true);
-    expect(t.sent.filter((x) => x.name === "tell-person")).toEqual([]);
+    expect(t.sent.filter((x) => x.name === "news")).toEqual([]);
   });
 
   it("6b: a setup that closes with no route set builds it from the brief, and never finds for the sample trip", async () => {
@@ -553,12 +561,12 @@ describe("the setup's end", () => {
     expect(t.sent.filter((x) => x.name === "find-options")).toHaveLength(2);
   });
 
-  it("(d, live 35895) the options message waits until every row has landed, trains included, then lists them all", async () => {
+  it("(d, live 35895) the options news waits until every row has landed, trains included, then lists them all", async () => {
     const t = await open();
     await t.ops.set_brief({ travel_modes: ["train"] }, t.ctx);
     await t.ops.setup_confirm({ keys: ["where", "when", "who", "from", "stay", "fare", "musts", "sites"] }, t.ctx);
     await t.settled();
-    expect(t.sent.filter((x) => x.name === "tell-person")).toEqual([]); // the trains' jobs are still out
+    expect(t.sent.filter((x) => x.name === "news")).toEqual([]); // the trains' jobs are still out
     const jobs = t.sent.filter((x) => x.name === "find-options");
     expect(jobs).toHaveLength(3);
     for (const j of jobs) {
@@ -567,23 +575,23 @@ describe("the setup's end", () => {
         trip: { number: "1", carrier: "IR", from: "A", to: "B", depart_at: `${d}T07:00`, arrive_at: `${d}T15:00`, stops: 2, duration_min: 480 } }] }, t.ctx);
     }
     await t.settled();
-    const told = t.sent.filter((x) => x.name === "tell-person").map((x) => x.payload.text);
+    const told = t.sent.filter((x) => x.name === "news").map((x) => x.payload.for_each_part);
     expect(told).toHaveLength(1);
-    expect(told[0]).toContain("Bengaluru → Goa, 28 Oct: Express 2026-10-28 at 07:00, ₹1,000 per person, availability not checked");
-    expect(told[0]).toContain("Kochi → Bengaluru, 2 Nov: Express 2026-11-02 at 07:00");
+    expect(told[0][0]).toEqual({ travel: "Bengaluru → Goa", options_in_all: 1, options: [{ name: "Express 2026-10-28", leaves: "2026-10-28 07:00", price: "₹1,000 per person", seats: "availability not checked" }] });
+    expect(told[0].at(-1)).toMatchObject({ travel: "Kochi → Bengaluru", options: [{ name: "Express 2026-11-02" }] });
   });
 
-  it("C1: the group's count is the rows with cards: a stay whose every option was dropped is not counted", async () => {
+  it("C1: the news has the rows with cards: a stay whose every option was dropped is not in it", async () => {
     const t = await boot({ hotels: (b: any) => ({ options: [{ name: `Dull Inn ${b.location}`, rating_tier: b.location === "Goa" ? "fair" : "great", offers: [{ seller: "Booking.com", total_price: 9000, url: `https://booking.example/${b.location}` }] }] }) });
     await t.ops.set_route({ ...EUROPE, travellers: { adults: 2, children_ages: [6] } } as any, t.ctx);
     await t.ops.set_brief({ place: "Goa", from_place: "Bengaluru", travel_modes: ["flight"], stay_kinds: ["hotel"], stay_budget_per_night: 8000, flight_budget_per_person: 6000,
       must_haves: ["pool"], stay_sites: ["Booking.com"], travel_sites: ["MakeMyTrip"], known: ["stay_sites", "travel_sites"] }, t.ctx);
     await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx);
     await t.settled();
-    expect(t.sent.filter((x) => x.name === "tell-person").map((x) => x.payload.text)).toEqual(["Options are on the trip now. Bengaluru → Goa, 28 Oct: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person. Goa → Kochi, 31 Oct: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person. Stay in Kochi, 31 Oct–2 Nov: Dull Inn Kochi, ₹4,500 a night. Kochi → Bengaluru, 2 Nov: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person."]);
+    expect(t.sent.filter((x) => x.name === "news").map((x) => x.payload.for_each_part.map((p: any) => p.stay_in ?? p.travel))).toEqual([["Bengaluru → Goa", "Goa → Kochi", "Kochi", "Kochi → Bengaluru"]]);
   });
 
-  it("I3: a restart between the setup's find and its answer still ends with options and exactly one group line", async () => {
+  it("I3: a restart between the setup's find and its answer still ends with options and exactly one piece of news", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "trip-find-restart-"));
     // Before the restart: the search never answers.
     const a = await boot({ dataDir, dbFile: "app.db", search: () => new Promise(() => {}) });
@@ -601,11 +609,11 @@ describe("the setup's end", () => {
       expect(r.status).toBe("options");
       expect((options[r.id] ?? []).length).toBeGreaterThan(0);
     }
-    expect(b.sent.filter((x) => x.name === "tell-person")).toHaveLength(1);
+    expect(b.sent.filter((x) => x.name === "news")).toHaveLength(1);
     // A third boot sends nothing again.
     const c = await boot({ dataDir, dbFile: "app.db" });
     await c.settled();
-    expect(c.sent.filter((x) => x.name === "tell-person")).toHaveLength(0);
+    expect(c.sent.filter((x) => x.name === "news")).toHaveLength(0);
     expect(c.searches).toEqual([]);
   });
 

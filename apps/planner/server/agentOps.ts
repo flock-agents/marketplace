@@ -15,11 +15,17 @@ export const ROUTES: Record<string, Route> = {
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
   // A joiner's own grocery apps, kept per person (core/joinerSetup.ts): joiner ctx only, never the household's apps.
   joiner_apps: (p) => ({ method: "POST", path: "/api/setup/joiner-apps", body: p }),
-  // The meals: everything the family says about food or the plan goes to tell; plan plans some days or a week (core/routes.ts).
+  // The meals (core/routes.ts): tell reads the setup's chat lines, or saves one lasting preference as given (or removes one);
+  // plan plans some days or a week; update_plan changes the meals a request names; get_plan reads the plan and what is saved.
   tell: (p) => ({ method: "POST", path: "/api/tell", body: p }),
   plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
-  // Re-plans what tell saved and left owed (tell's plan_update: its meals, else everything owed): core/owed.ts.
   update_plan: (p) => ({ method: "POST", path: "/api/update-plan", body: p }),
+  get_plan: (p) => ({ method: "POST", path: "/api/get-plan", body: p }),
+  // New dishes for a need, checked and with numbers; saves nothing until a keep (core/find.ts).
+  search_meal_options: (p) => ({ method: "POST", path: "/api/search-meal-options", body: p }),
+  // Nutrition tracking on or off for the whole family (round 4: no read, no plan; turned on, portions are assumed and read back):
+  // core/cycle.ts setTracking.
+  set_tracking: (p) => ({ method: "POST", path: "/api/tracking", body: p }),
   import_order_history: (p) => ({ method: "POST", path: "/api/order-history", body: p }),
   read_until: (p) => ({ method: "POST", path: "/api/order-history/read-until", body: p }),
   record_bought_outside: (p) => ({ method: "POST", path: "/api/items/outside", body: p }),
@@ -31,6 +37,8 @@ export const ROUTES: Record<string, Route> = {
   get_reminder: (p) => typeof p.which === "string"
     ? { method: "POST", path: `/api/reminders/${encodeURIComponent(p.which)}`, body: p.date === undefined ? {} : { date: p.date } }
     : { error: "which is required: morning or prep", code: "APP_REFUSED", status: 400 },
+  // The agent asked the open question a daily message gave it (questions.ts).
+  question_asked: (p) => ({ method: "POST", path: "/api/questions/asked", body: p }),
   set_reminder_time: (p) => ({ method: "POST", path: "/api/reminder-time", body: p }),
   get_cart: (p) => ({ method: "GET", path: p.app == null ? "/api/carts" : `/api/carts?app=${encodeURIComponent(String(p.app))}` }),
   set_cart_line: (p) => ({ method: "POST", path: "/api/carts/line", body: p }),
@@ -63,10 +71,13 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   set_shopping_apps: { fields: ["main", "fallback", "connected", "signed_in", "disconnected"] },
   status: { fields: ["person"] },
   joiner_apps: { fields: ["apps", "connect_offered"] },
-  plan: { fields: ["from", "days", "week_start"] },
-  update_plan: { fields: ["meals"] },
+  plan: { fields: ["from", "days", "week_start", "replan"] },
+  update_plan: { fields: ["change", "meals"], need: ["change", "meals"] },
+  get_plan: { fields: ["from", "days"] },
+  search_meal_options: { fields: ["who", "need", "meals", "keep"] },
+  set_tracking: { fields: ["on", "who"], need: ["on"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
-  tell: { fields: ["lines", "butler"], flock: ["chat"] },
+  tell: { fields: ["lines", "butler", "who", "meals", "what", "kind", "target", "remove"], flock: ["chat"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
   read_until: { fields: ["app", "account"], need: ["app"] },
   record_bought_outside: { fields: ["item", "date"], need: ["item"] },
@@ -74,6 +85,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   merge_items: { fields: ["items", "into"], need: ["items"] },
   set_subscription: { fields: ["item", "source", "active"], need: ["item", "active"] },
   get_reminder: { fields: ["which", "date"], need: ["which"] },
+  question_asked: { fields: ["id"], need: ["id"] },
   set_reminder_time: { fields: ["time", "which"], need: ["time"] },
   set_refill_reminders: { fields: ["on"], need: ["on"] },
   get_cart: { fields: ["app"] },
@@ -147,7 +159,7 @@ export function checkFields(op: string, p: Record<string, unknown>): { error: st
 }
 
 /** The operations that answer `timing` { ms, model_calls }: the ones that may plan or read with a model. */
-const TIMED = new Set(["tell", "plan", "update_plan"]);
+const TIMED = new Set(["tell", "plan", "update_plan", "search_meal_options"]);
 
 /** The headers Flock set on the op, passed on to the app's own route as a direct call would carry them: the agent, and for a
  *  joiner's setup who is asking (x-flock-person-id, x-flock-setup-role, x-flock-private-setup, from the SDK ctx; read loosely,

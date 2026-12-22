@@ -37,7 +37,7 @@ const PLAIN = `urad dal; toor dal; moong dal; masoor dal; chana dal; whole moong
   parwal; pumpkin; drumstick; drumstick leaves; spinach; methi; dill; amaranth; cucumber; raw mango; mango; lemon; tamarind; gongura;
   chow chow; snake gourd; ivy gourd; raw banana; banana flower; jackfruit; mustard greens; collard greens; papaya; pineapple; apple; banana;
   seasonal fruit; ker; sangri; sev; boondi; papad; mint; coriander; curry leaves; green chilli; red chilli; mustard paste; poppy seeds; sesame;
-  vadi; pepper; cumin; dal vada; gond; raisins; bamboo shoot; dosa batter; idli batter; podi; urad papad; rice papad dough; tea; saffron;
+  vadi; pepper; cumin; dal vada; gond; raisins; bamboo shoot; dosa batter; idli batter; podi; urad papad; rice papad dough; tea; coffee; saffron;
   kokum; raw papaya; brown rice; matta rice; bell pepper; basil; mixed vegetables; mango pulp; cucumber seeds; jowar; pulses; fruit; amla; lime; garlic chives; bajra; vinegar; mustard oil`;
 
 // Kind by kind, in the catalog's order.
@@ -772,6 +772,9 @@ Neer mor: buttermilk | curry leaves
 Sweet lassi: curd, sugar
 Salted lassi: curd
 Sol kadhi: coconut milk, kokum | garlic
+Milk: milk
+Masala chai: milk, tea | sugar, ginger
+Filter coffee: milk, coffee | sugar
 
 ## Fruit
 Seasonal fruit: seasonal fruit

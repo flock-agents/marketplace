@@ -3,7 +3,7 @@
 // once every question is asked the first plan is the whole week.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
+import { fakeModel, tellAndUpdate, said } from "./fakeModel.fixture";
 import { carriesAsk, closeHandedOut, offerAnswer } from "./cycle";
 import { emptySetup } from "./householdStore";
 import { SETUP_OFFER } from "./setup";
@@ -11,7 +11,7 @@ import { FIRST_PLAN_CLOSE } from "./keep";
 import type { ModelRequest } from "../model";
 
 const NOW = () => new Date("2026-12-07T10:00:00"); // Monday 10:00: the first plan starts with today's dinner (before 16:00)
-const ALL = ["familyBreakfast", "familyLunch", "familyDinner", "special", "differently"];
+const ALL = ["familyBreakfast", "familyLunch", "familyDinner"];
 /** Every asked meal planned as poha. */
 const asked = (req: ModelRequest) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
 const read = (extra: object = {}) => ({ touches: [], answered: [], saved: [], plan_ok: false, ...extra });
@@ -27,13 +27,13 @@ const targets = (model: ReturnType<typeof fakeModel>) => [...model.calls.find((c
 
 describe("a plan asked for during the setup questions", () => {
   it("plans what they asked, is not the first plan, and ends with the offer to go on; the status waits for their answer", async () => {
-    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Today: light poha.", question: "Anything else today?" }] });
+    const model = fakeModel({ plan: [asked], reply: [{ message: "Today: light poha.", question: "Anything else today?" }] });
     const k = await home(model);
     const r = await k.op("plan", { from: "2026-12-07", days: 1 });
     expect(r.ok).toBe(true);
     expect(targets(model)).toEqual(["2026-12-07"]);
-    expect(r.message.endsWith(SETUP_OFFER)).toBe(true);
-    expect(r.message).not.toContain("Anything else today?");
+    expect(said(r).endsWith(SETUP_OFFER)).toBe(true);
+    expect(said(r)).not.toContain("Anything else today?");
     expect(setup(k).firstPlan ?? null).toBeNull();
     expect(setup(k).offer).toBeTruthy();
     const status = await k.op("status", {});
@@ -42,7 +42,7 @@ describe("a plan asked for during the setup questions", () => {
   });
 
   it("a yes goes on with the next question; feedback on the quick plan is not the first plan's", async () => {
-    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Today: poha.", question: "" }], read: [read({ setup_continue: true })] });
+    const model = fakeModel({ plan: [asked], reply: [{ message: "Today: poha.", question: "" }], read: [read({ setup_continue: true })] });
     const k = await home(model);
     await k.op("plan", { from: "2026-12-07", days: 1 });
     const r = await tellAndUpdate(k, { lines: [{ text: "yes go on", who: "Jaya" }] });
@@ -53,7 +53,7 @@ describe("a plan asked for during the setup questions", () => {
   });
 
   it("a no pauses the questions; the next plan asked for offers them again", async () => {
-    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Poha.", question: "" }], read: [read({ setup_continue: false })] });
+    const model = fakeModel({ plan: [asked], reply: [{ message: "Poha.", question: "" }], read: [read({ setup_continue: false })] });
     const k = await home(model);
     await k.op("plan", { from: "2026-12-07", days: 1 });
     const r = await tellAndUpdate(k, { lines: [{ text: "not now", who: "Jaya" }] });
@@ -61,7 +61,7 @@ describe("a plan asked for during the setup questions", () => {
     expect(r.focus).toContain("The setup questions are paused");
     expect(r.focus).not.toContain("(id whoCooks)");
     const again = await k.op("plan", { from: "2026-12-08", days: 1 });
-    expect(again.message.endsWith(SETUP_OFFER)).toBe(true);
+    expect(said(again).endsWith(SETUP_OFFER)).toBe(true);
     expect(setup(k).paused).toBe(false);
     expect(setup(k).offer).toBeTruthy();
     expect(setup(k).firstPlan ?? null).toBeNull();
@@ -84,11 +84,11 @@ describe("a plan asked for during the setup questions", () => {
   });
 
   it("days asked for through tell during the questions: the same quick answer and offer, never the first plan", async () => {
-    const model = fakeModel({ read: [read({ plan_range: { from: "2026-12-07", to: "2026-12-07" } })], plan: [asked], score: [allPass([])], reply: [{ message: "Today: light khichdi.", question: "Shall I add a sweet?" }] });
+    const model = fakeModel({ read: [read({ plan_range: { from: "2026-12-07", to: "2026-12-07" } })], plan: [asked], reply: [{ message: "Today: light khichdi.", question: "Shall I add a sweet?" }] });
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "Tell me what should we make today. Keep it light", who: "Jaya" }] });
-    expect(r.message.endsWith(SETUP_OFFER)).toBe(true);
-    expect(r.message).not.toContain("Shall I add a sweet?");
+    expect(said(r).endsWith(SETUP_OFFER)).toBe(true);
+    expect(said(r)).not.toContain("Shall I add a sweet?");
     expect(setup(k).firstPlan ?? null).toBeNull();
     expect(setup(k).offer).toBeTruthy();
   });
@@ -101,23 +101,25 @@ describe("a plan asked for during the setup questions", () => {
 
 describe("the first plan once every question is asked", () => {
   it("is 3 days from today's dinner (before 16:00), also when only today was asked for, and is kept as the first plan", async () => {
-    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Your week.", question: "" }] });
+    const model = fakeModel({ plan: [asked], reply: [{ message: "Your week.", question: "" }] });
     const k = await home(model, ALL);
     const r = await k.op("plan", { from: "2026-12-07", days: 1 });
     expect(r.ok).toBe(true);
     expect(targets(model)).toEqual(["2026-12-07", "2026-12-08", "2026-12-09"]);
-    expect(r.message).not.toContain(SETUP_OFFER);
+    expect(said(r)).not.toContain(SETUP_OFFER);
     // The plan only, closed by code's one short line: no reply words, no saved lines before it.
-    expect(r.message).toStartWith("Monday to Wednesday is planned.");
-    expect(r.message).not.toContain("Your week.");
+    expect(said(r)).toStartWith("Monday to Wednesday is planned.");
+    expect(said(r)).not.toContain("Your week.");
     // No Week page link on the first plan (owner, 10 Dec): it goes with the rest of the week.
-    expect(r.message).toEndWith(`\n\n${FIRST_PLAN_CLOSE}`);
-    expect(r.message).not.toContain("Week page");
-    expect(setup(k).firstPlan).toMatchObject({ from: "2026-12-07", to: "2026-12-09" });
+    expect(said(r)).toEndWith(`\n\n${FIRST_PLAN_CLOSE}`);
+    expect(said(r)).not.toContain("Week page");
+    // Kept with the day and time it went (stage 5.6.2: firstPlan.sent/sentAt).
+    expect(setup(k).firstPlan).toMatchObject({ from: "2026-12-07", to: "2026-12-09", sent: "2026-12-07" });
+    expect(setup(k).firstPlan?.sentAt).toBeTruthy();
   });
 
   it("a later day asked for widens the first plan", async () => {
-    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Your week.", question: "" }] });
+    const model = fakeModel({ plan: [asked], reply: [{ message: "Your week.", question: "" }] });
     const k = await home(model, ALL);
     await k.op("plan", { from: "2026-12-07", days: 7 });
     expect(targets(model)).toEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
@@ -125,7 +127,7 @@ describe("the first plan once every question is asked", () => {
   });
 
   it("plan {} plans 3 days from today's dinner, keeping a quick plan's day as it is", async () => {
-    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Your week.", question: "" }] });
+    const model = fakeModel({ plan: [asked], reply: [{ message: "Your week.", question: "" }] });
     const k = await home(model, ALL);
     k.planner.week.plans.save([{ date: "2026-12-08", meal: "Dinner", status: "cook", dishes: ["Khichdi"], plates: [{ who: "household", dishes: ["Khichdi"] }] }], "app");
     await k.op("plan", {});
@@ -188,7 +190,7 @@ describe("a setup question closes only when it was asked", () => {
   });
 
   it("a quick plan during the questions takes back what was handed out: it was not asked", async () => {
-    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Poha.", question: "" }] });
+    const model = fakeModel({ plan: [asked], reply: [{ message: "Poha.", question: "" }] });
     const k = await home(model, ["whoCooks"]);
     const st = k.planner.week.households.load();
     k.planner.week.households.save({ ...st, setup: { ...st.setup, handedOut: ["cook", "connectLater"], handedAt: { cook: "2026-12-07T09:00:00Z", connectLater: "2026-12-07T09:00:00Z" }, handedAsk: { cook: RECALL } } }, "test");
@@ -217,7 +219,7 @@ describe("a skipped meal (owner, 7 Dec, Esha)", () => {
   });
 
   it("a skipped meal is not planned; the read sees it as skipped, and asking for it brings it back", async () => {
-    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Your week.", question: "" }], read: [read({ answered: ["familyBreakfast"] })] });
+    const model = fakeModel({ plan: [asked], reply: [{ message: "Your week.", question: "" }], read: [read({ answered: ["familyBreakfast"] })] });
     const k = await esha(model, [...ALL.filter((id) => id !== "familyBreakfast")]);
     const st = k.planner.week.households.load();
     k.planner.week.households.save({ ...st, setup: { ...st.setup, skipped: ["familyBreakfast"] } }, "test");
@@ -232,7 +234,7 @@ describe("a skipped meal (owner, 7 Dec, Esha)", () => {
 
   it("skipping a meal takes it off the plan from today on: an earlier quick plan's breakfast is not shown again (e2e, 7 Dec)", async () => {
     const light = (req: ModelRequest) => ({ meals: (asked(req).meals).map((m) => ({ ...m, dishes: ["Moong dal khichdi"], plates: [{ who: "household", dishes: ["Moong dal khichdi"] }] })) });
-    const model = fakeModel({ plan: [asked, light], score: [allPass([])], reply: [{ message: "Today.", question: "" }, { message: "Lunch is lighter now.", question: "" }],
+    const model = fakeModel({ plan: [asked, light], reply: [{ message: "Today.", question: "" }, { message: "Lunch is lighter now.", question: "" }],
       read: [read({ skipped: ["familyBreakfast"], answered: ["familyLunch", "familyDinner"], touches: [{ date: "2026-12-07", meal: "Lunch", want: "something light" }] })] });
     const k = await esha(model);
     const plans = k.planner.week.plans;
@@ -242,8 +244,8 @@ describe("a skipped meal (owner, 7 Dec, Esha)", () => {
     expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal)).toContain("Breakfast");
     const r = await tellAndUpdate(k, { lines: [{ text: "Leave breakfast, decide later. Plan lunch and dinner", who: "Esha" }] });
     expect(setup(k).skipped).toContain("familyBreakfast");
-    expect(r.message).toContain("Updated the plan:");
-    expect(r.message).not.toMatch(/breakfast/i);
+    expect(r.message).toContain("*Monday*");
+    expect(said(r)).not.toMatch(/breakfast/i);
     expect(plans.list("2026-12-07", "2026-12-31").some((m) => m.meal === "Breakfast")).toBe(false);
     expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal).sort()).toEqual(["Dinner", "Lunch"]);
     expect(plans.list("2026-12-06", "2026-12-06").map((m) => m.dishes)).toEqual([["Upma"]]);

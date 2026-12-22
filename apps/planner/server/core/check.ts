@@ -119,6 +119,23 @@ export function hardNeedBreakList(meals: readonly PlannedMeal[], h: Household, l
   return out;
 }
 
+/** Whether the family's rules keep a dish off this person's plate at this meal: checkPlan on that one plate, as the revise's list
+ *  reads them (a food kept off, theirs or the meal's). `has`: what a dish contains. `own`: only the person's own rules (on them or
+ *  a group of theirs), never a household's or the meal's: the Week page's menu edit is the family's meal-wide decision itself
+ *  (re-review 7 R7-1). */
+export const keptOffPlate = (h: Household, who: string, date: string, meal: string, has?: (dish: string) => string[] | null, o: { own?: boolean } = {}) => (dish: string): boolean => {
+  const m: PlannedMeal = { date, meal, status: "cook", dishes: [dish], plates: [{ who, dishes: [dish] }], cook: null, note: null };
+  const holder = (need: string) => h.tree.find((n) => n.needs?.some((x) => x.id === need));
+  return checkPlan([m], h, { locked: new Set(), ...(has ? { has } : {}) }).some((p) => p.exclude
+    && (o.own ? p.who === who && (holder(p.need)?.kind ?? "household") !== "household" : p.who === null || p.who === who));
+};
+
+/** Whether this person said something of their own for this meal: a need of theirs or a group's (never the household's) naming
+ *  the meal, holding on that date ("I mostly have soup for dinner"). The Week page's menu edit keeps a dish it only adds off a
+ *  plate of that person's own at this meal (owner, 19 Dec: cook once, "unless it breaks someone's rule"). Code reads no words. */
+export const ownNeedAt = (h: Household, who: string, date: string, meal: string): boolean =>
+  needsFor(h.tree, who, [], date, meal).some((n) => n.meals.length > 0 && (h.tree.find((x) => x.id === n.node)?.kind ?? "household") !== "household");
+
 const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DAY = "(mon|tue|wed|thu|fri|sat|sun)[a-z]*";
 /** Does a need's `days` (the family's words) hold on this weekday ("Tue" or "Tuesday"): true for no days or every day, true or

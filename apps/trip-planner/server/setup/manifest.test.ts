@@ -88,19 +88,12 @@ describe("the trip-setup skill", () => {
     expect(skill).toContain("### While the app is being made");
     expect(skill).toContain("Ask none of its questions yet");
   });
-  it("asks the spec's questions word for word, and their ask-back forms", () => {
-    for (const q of [
-      "Where would you like to go?",
-      "When would you like to go, and for how many nights?",
-      "Who's going? If children are coming, how old are they?",
-      "Where will you leave from, and do you prefer flights or trains?",
-      "What kind of place do you like (hotel, homestay, Airbnb, resort), and about how much a night?",
-      "About how much per person for the flights?",
-      "Anything you must have, like kid-friendly, a pool, breakfast or free cancellation? Anything you want to do there?",
-      "Which sites do you usually book on? I'll look there first.",
-      "Going to {{heard}}. Right?", "Going: {{heard}}. Anyone else?", "From {{heard}}. Right?", "{{heard}}, like last time?",
-      "Up to {{heard}} each. Right?", "{{heard}}. Anything else?", "{{heard}}, as usual?",
-    ]) expect(skill).toContain(q);
+  it("lists what each key needs, for the agent to ask in its own words (owner 2026-12-21)", () => {
+    // What each key needs is written once, in status (items.ts NEEDS).
+    expect(skill).not.toContain("| Key |");
+    expect(skill).toContain("`status` names each item by\nits key and says what it needs");
+    expect(skill).toContain("The words are yours; a known answer is asked back with what was saved, for a yes or a correction");
+    expect(skill).not.toMatch(/word for word|\{\{heard\}\}/);
   });
   it("says how known and confirmed work, and what is never asked", () => {
     expect(skill).toContain("Save what the Family Calendar offer and your memory say with `known` naming those fields; what the person typed, save without `known`");
@@ -147,7 +140,7 @@ describe("the trip-setup skill", () => {
   // 0.10.11 (Butler 1.13.0: its SOUL is personality only): the Trips lines the skill lacked move here from the SOUL.
   it("another destination: unclear is asked once; a second plan asks only what is new; plans side by side; pick one, ask about the other", () => {
     const s = skill.replace(/\s+/g, " ");
-    expect(s).toContain('When it is unclear which, ask once: "Switch this trip to Kerala, or keep Europe and make a second plan to compare?"');
+    expect(s).toContain("When it is unclear which, ask once whether to switch this trip to the new place, or keep it and make a second plan to compare.");
     expect(s).toContain("A second plan never asks the whole setup again: fill it from what you know, and ask only what is new for the new place.");
     expect(s).toContain("put the plans side by side: dates, total so far, travel time, what is still open");
     expect(s).toContain("When they pick one, ask whether to remove the other.");
@@ -162,13 +155,13 @@ describe("the trip-setup skill", () => {
   it("(live 35871) the trip's setup is never handed to another agent", () => {
     expect(skill).toContain("Never hand this setup to the Personal Assistant or any other agent");
   });
-  it("(f, live 35895; Flock 7a15ad144) the setup's end: say at once, then the intro once, in the group or a DM alike", () => {
-    expect(skill).toContain("the save that closes it answers `say` and `intro`: send `say` at once, then `intro` right after it, word for word");
-    expect(skill).toContain("in the family group or a person's own chat alike, and the intro only once");
-    expect(skill).not.toContain("never in the family group");
+  it("(f, live 35895) the setup's end: the save that closes it answers the facts, told once in the agent's own words, the link as given", () => {
+    const t = skill.replace(/\s+/g, " ");
+    expect(t).toContain("The save that closes the setup answers `setup_closed`");
+    expect(t).toContain("where the trip stands, and in its `note` what to do with it");   // how to tell it is said once, in the note
   });
   it("(b, live 35895) the mix of trains and flights is the family's call: their answer is saved and found again", () => {
-    expect(skill).toContain("Fly both ways, or go by train both ways?");
+    expect(skill).toContain("flights both ways or trains both ways is the family's to settle");
     expect(skill).toContain("save their answer with `set_brief { travel_modes }`, then `find` for the legs");
   });
 });

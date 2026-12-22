@@ -59,7 +59,7 @@ const boot = async (api: FakeApi | undefined = fakeApi()) => {
   const deps = { api, intent: async (name: string, payload: any) => {
     if (name === "look-closer") return { ok: false, reason: "no look in these tests" };
     woken.push({ name, payload }); return { ok: true };
-  }, now: () => clock };
+  }, tell: async (...news: any[]) => { for (const n of news) woken.push({ name: "news", payload: n }); }, now: () => clock };
   searchRoutes(hono, kit, deps);
   const run = (id: string) => kit.db.select().from(schema.search_runs).where(eq(schema.search_runs.id, id)).get() as any;
   const cands = (id: string) => kit.db.select().from(schema.candidates).where(eq(schema.candidates.run_id, id)).all() as any[];
@@ -513,8 +513,9 @@ describe("ranking a finished run", () => {
   });
 });
 
-// Task 8: the one-line message when a run is done, and the family's "Not this".
-const told = (woken: { name: string; payload: any }[]) => woken.filter((w) => w.name === "tell-person").map((w) => w.payload.text);
+// Task 8: the news when a run is done, and the family's "Not this".
+const told = (woken: { name: string; payload: any }[]) => woken.filter((w) => w.name === "news").map((w) => w.payload);
+const done = (stays: number, flights = 0, missed?: string[]) => ({ kind: "search_done", place: "Munnar", stays_found: stays, travel_options_found: flights, ...(missed && { sites_not_searched: missed }) });
 const post = (hono: Hono, path: string, body: unknown, method = "POST") =>
   hono.request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -523,22 +524,22 @@ describe("telling the person and the shortlist", () => {
     const { kit, deps, woken, run } = await boot(stayApi());
     brief(kit, { stay_sites: ["google"] });
     const { run_id } = await startSearch(kit, deps, "stay") as any;
-    expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look."]);
-    expect(run(run_id).said).toBe("Found 5 stays for Munnar, take a look.");
+    expect(told(woken)).toEqual([done(5)]);
+    expect(run(run_id).said).toBeString();
     // finishIfDone is called often (the deadline job, GET /api/search/:run): never a second message.
     await finishIfDone(kit, deps, run_id);
     await seams.sayRunDone(kit, deps, run(run_id));
-    expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look."]);
+    expect(told(woken)).toEqual([done(5)]);
   });
 
-  it("line names missed sites", async () => {
+  it("the news names missed sites", async () => {
     const { kit, deps, woken } = await boot(stayApi());
     brief(kit, { stay_sites: ["google", "airbnb", "booking"] });
     const { run_id } = await startSearch(kit, deps, "stay") as any;
     await addCandidates(kit, deps, { run_id, site: "airbnb", done: true, items: [], note: "Airbnb asked for a sign-in." }, "agent:a");
     expect(told(woken)).toEqual([]);
     await addCandidates(kit, deps, { run_id, site: "booking", done: true, items: [] }, "agent:a");
-    expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look. (Couldn't search Airbnb and Booking.)"]);
+    expect(told(woken)).toEqual([done(5, 0, ["Airbnb", "Booking"])]);
   });
 
   it("nothing shown: no message, said stays empty", async () => {
@@ -560,8 +561,8 @@ describe("telling the person and the shortlist", () => {
     await startSearch(kit, deps, "stay");
     const { run_id } = await startSearch(kit, deps, "travel") as any;
     await addCandidates(kit, deps, { run_id, site: "makemytrip", done: true, items: [leg("6E 1", "BLR", "COK", "2026-12-20"), leg("6E 9", "COK", "BLR", "2026-12-24")] }, "agent:a");
-    expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look.", "Found 5 stays and 2 flights for Munnar, take a look."]);
-    expect(run(run_id).said).toBe("Found 5 stays and 2 flights for Munnar, take a look.");
+    expect(told(woken)).toEqual([done(5), done(5, 2)]);
+    expect(run(run_id).said).toBeString();
   });
 
   it("a stay run older than 30 minutes is left out of the travel line", async () => {
@@ -574,7 +575,7 @@ describe("telling the person and the shortlist", () => {
       kind: "flight", name: "6E 1", offer: { site: "makemytrip", price_total: 16000, url: "https://m/1" },
       trip: { number: "6E 1", carrier: "IndiGo", from: "BLR", to: "COK", depart_at: "2026-12-20T06:05", arrive_at: "2026-12-20T07:20", stops: 0, duration_min: 75 },
     }] }, "agent:a");
-    expect(told(woken).at(-1)).toBe("Found 1 flight for Munnar, take a look.");
+    expect(told(woken).at(-1)).toEqual(done(0, 1));
   });
 
   it("rejected stays never come back", async () => {
@@ -735,12 +736,12 @@ describe("one shortlist entry per hotel across runs", () => {
     await addCandidates(kit, deps, { run_id: quiet.run_id, site: "goibibo", done: true, items: [flight("2026-12-20")] }, "agent:a");
     expect(run(quiet.run_id).status).toBe("done");
     expect(run(quiet.run_id).said).toBeNull();
-    expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look."]);
+    expect(told(woken)).toEqual([done(5)]);
     // Nothing shown but a site missed: it says so (with the stays found earlier).
     const missed = await startSearch(kit, deps, "travel") as any;
     await addCandidates(kit, deps, { run_id: missed.run_id, site: "makemytrip", done: true, items: [flight("2026-12-20")] }, "agent:a");
     await addCandidates(kit, deps, { run_id: missed.run_id, site: "goibibo", done: true, items: [] }, "agent:a");
-    expect(told(woken).at(-1)).toBe("Found 5 stays for Munnar, take a look. (Couldn't search Goibibo.)");
+    expect(told(woken).at(-1)).toEqual(done(5, 0, ["Goibibo"]));
   });
 });
 

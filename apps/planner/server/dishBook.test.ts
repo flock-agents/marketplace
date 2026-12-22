@@ -3,7 +3,9 @@
 // evening's one question about today's food. Today is Monday 23 Nov 2026, 19:00.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { addOption, bookFor, bookView, dueOptions, listOptions, OPTION_GAP_DAYS, rateDishes, removeOption } from "./dishBook";
+import { addOption, bookFor, bookView, dishNotes, dishNumbers, dueOptions, ingredientStore, keepFoundDishes, keepReadNumbers, libraryNames, listOptions, numbersBook, OPTION_GAP_DAYS, rateDishes, removeOption, setFamilyNumbers } from "./dishBook";
+import { catalogNumbers } from "./core/catalog";
+import { staleNumbers } from "./core/nutrition";
 import { REMINDER_PROMPT } from "./routines/reminders";
 
 const MON = "2026-11-23", TUE = "2026-11-24", NEXT_MON = "2026-11-30";
@@ -121,29 +123,26 @@ describe("the messages", () => {
     await planned(k);
     const r = await k.op("get_reminder", { which: "morning" });
     expect(r.rate_today).toBeUndefined();
-    for (const said of ["How was", "did you", "Did you"]) expect(r.messages.join("\n\n")).not.toContain(said);
+    expect(r.facts.open_questions).toBeUndefined();
+    expect(JSON.stringify(r.facts)).not.toMatch(/how was|did you/i);
     for (const which of ["morning", "prep"] as const) expect(REMINDER_PROMPT(which)).not.toContain("how today's food went");
-    expect((await k.op("get_reminder", { which: "prep" })).messages.join("\n\n")).not.toContain("How was");
+    expect((await k.op("get_reminder", { which: "prep" })).facts.open_questions).toBeUndefined();
     // A day with only today's home food and nothing else to say: nothing to send.
     const k3 = await start();
     k3.plan([meal(MON, "Lunch", "Dal")]);
     expect((await k3.op("get_reminder", { which: "morning" })).empty).toBe(true);
   });
 
-  it("the cook's message carries last time's note and the dish's video for the day's dishes", async () => {
+  it("tomorrow's facts carry last time's note and the dish's video for the day's dishes", async () => {
     const k = await start();
     known(k, "Rajma chawal", "Jeera aloo");
     rate(k, [{ dish: "Rajma chawal", rating: "okay", note: "too salty" }, { dish: "Jeera aloo", rating: "good" }], "2026-11-20");
     await k.op("set_dish_video", { dish: "Rajma chawal", url: RAJMA_VIDEO });
     await planned(k);
     const r = await k.op("get_reminder", { which: "morning" });
-    const plan = r.messages[0].split("\n");
-    expect(plan[0]).toBe("Tomorrow's meal plan:");
-    expect(plan[1]).toMatch(/^[A-Z][a-z]+: Rajma chawal, Jeera aloo$/);
-    // The night-before line is the evening prep message's (owner, 18 Dec): the morning plan is followed by what the cook
-    // should know about a dish.
-    expect(plan[2]).toBe(`Rajma chawal, last time: too salty. Video: ${RAJMA_VIDEO}`);
-    expect(r.messages[0]).not.toContain("Jeera aloo, last time");
+    expect(r.facts.meals).toEqual([{ date: TUE, day: "Tuesday", meal: "Lunch", dishes: "Rajma chawal, Jeera aloo" }]);
+    // What the cook should know about a dish; nothing for one that has nothing to say.
+    expect(r.facts.dish_notes).toEqual([{ dish: "Rajma chawal", last_time: "too salty", video: RAJMA_VIDEO }]);
   });
 
 
@@ -207,5 +206,146 @@ describe("options on the dish list", () => {
     expect(dueOptions(k.kit.db, SAT1, "Lunch", [])).toEqual([]);
     expect(bookFor(k.kit.db, "Egg Satti Soru")?.name).toBe("Egg Satti Soru");
     expect(removeOption(k.kit.db, "egg satti soru", "Manish")).toBe(false);
+  });
+});
+
+describe("dish numbers on the dish book", () => {
+  const per = (protein_g: number) => ({ kcal: 150, protein_g, carbs_g: 20, fat_g: 4, fibre_g: 3 });
+  const read = (dish: string, protein_g: number, unit: "katori" | "piece" = "katori") => ({ dish, meal: "Lunch", unit, per: per(protein_g) });
+
+  it("keepReadNumbers stores and dishNumbers reads back; a row kept with an old kind reads the same (round 6)", async () => {
+    const k = await start();
+    const { library } = await import("./db/schema");
+    k.kit.db.insert(library).values({ key: "nani's paratha", slot: "Breakfast", name: "Nani's paratha", origin: "family_added", contains: "[]", contains_read: "[]", updated_by: "app",
+      nutrition: JSON.stringify({ kind: "bread", unit: "piece", per: per(5), from: "model" }) }).run();
+    expect(dishNumbers(k.kit.db, "Nani's paratha")).toEqual({ unit: "piece", per: per(5), from: "model" });
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toBeNull();
+    keepReadNumbers(k.kit.db, [read("Nani's dal", 9)], "test", k.kit.emitChange);
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toEqual({ unit: "katori", per: per(9), from: "model" });
+  });
+
+  it("a catalog dish with no row in the book reads the catalog's numbers, by its name or, a bare kind name, its kind's dish (live run 5)", async () => {
+    const k = await start();
+    const { catalogNumbers } = await import("./core/catalog");
+    for (const [dish, as] of [["Adai", "Adai"], ["tomato chutney", "Tomato chutney"], ["Dosa", "Plain dosa"], ["Poha", "Kanda poha"]]) {
+      const c = catalogNumbers(as)!;
+      expect(c).not.toBeNull();
+      expect(dishNumbers(k.kit.db, dish)).toEqual({ unit: c.unit, per: c.per, from: "model", ingredients: c.ingredients, catalogOnly: true });
+    }
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toBeNull();
+  });
+
+  it("a dish read from ingredients keeps its grams with its numbers, and writes over an older whole-dish guess (owner, 16 Dec)", async () => {
+    const k = await start();
+    keepReadNumbers(k.kit.db, [read("Nani's dal", 9)], "test");
+    expect(staleNumbers(dishNumbers(k.kit.db, "Nani's dal"))).toBe(true);
+    const ingredients = [{ name: "Pigeon peas", grams: 30, source: "usda:172436" }, { name: "Ghee", grams: 3, source: "usda:171314" }];
+    keepReadNumbers(k.kit.db, [{ ...read("Nani's dal", 7), ingredients }], "test");
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toEqual({ unit: "katori", per: per(7), from: "model", ingredients });
+    expect(staleNumbers(dishNumbers(k.kit.db, "Nani's dal"))).toBe(false);
+  });
+
+  it("an older whole-dish guess of a dish the catalog knows reads as the catalog's numbers; the family's numbers, and numbers read from ingredients, stay (owner, 16 Dec)", async () => {
+    const k = await start();
+    const c = catalogNumbers("Toor dal")!;
+    keepReadNumbers(k.kit.db, [read("Toor dal", 9)], "test");
+    expect(dishNumbers(k.kit.db, "Toor dal")).toEqual({ unit: c.unit, per: c.per, from: "model", ingredients: c.ingredients });
+    expect(staleNumbers(dishNumbers(k.kit.db, "Toor dal"))).toBe(false);
+    const ingredients = [{ name: "Pigeon peas", grams: 30, source: "usda:172436" }];
+    keepReadNumbers(k.kit.db, [{ ...read("Rajma", 7), ingredients }], "test");
+    expect(dishNumbers(k.kit.db, "Rajma")).toEqual({ unit: "katori", per: per(7), from: "model", ingredients });
+    setFamilyNumbers(k.kit.db, { dish: "Dal tadka", meal: "Lunch", numbers: per(11), unit: "katori" }, "test");
+    expect(dishNumbers(k.kit.db, "Dal tadka")).toEqual({ unit: "katori", per: per(11), from: "family" });
+  });
+
+  it("the ingredient table keeps each ingredient once by its normalised name, with its source and when (server only)", async () => {
+    const k = await start();
+    const store = ingredientStore(k.kit.db);
+    expect(store.get(["Semolina"]).size).toBe(0);
+    store.put([{ name: "Semolina ", per: { kcal: 360, protein_g: 12.7, carbs_g: 72.8, fat_g: 1.1, fibre_g: 3.9 }, source: "usda:168933", food: "Semolina, unenriched", at: "2026-12-16T10:00:00.000Z" }]);
+    store.put([{ name: "semolina", per: { kcal: 361, protein_g: 12.7, carbs_g: 72.8, fat_g: 1.1, fibre_g: 3.9 }, source: "usda:168933", food: "Semolina, unenriched", at: "2026-12-16T11:00:00.000Z" }]);
+    expect([...store.get(["SEMOLINA", "ghee"]).values()]).toEqual([{ name: "semolina", per: { kcal: 361, protein_g: 12.7, carbs_g: 72.8, fat_g: 1.1, fibre_g: 3.9 }, source: "usda:168933", food: "Semolina, unenriched", at: "2026-12-16T11:00:00.000Z" }]);
+    expect(k.rows("ingredient_values")).toHaveLength(1);
+    expect((await k.owner("GET", "/api/_data/ingredient_values")).status).not.toBe(200);
+  });
+
+  it("the planner's numbers book reads a catalog dish's numbers from the catalog first (owner, 16 Dec)", () => {
+    expect(numbersBook({} as never).ingredients!.catalog).toBe(catalogNumbers);
+  });
+
+  it("a dish the planner made up is not the family's until they keep it (owner, 15 Dec)", async () => {
+    const k = await start();
+    keepReadNumbers(k.kit.db, [read("Soy paneer dosa", 20)], "test", k.kit.emitChange);
+    expect(dishNumbers(k.kit.db, "Soy paneer dosa")).not.toBeNull();
+    expect(libraryNames(k.kit.db)).not.toContain("Soy paneer dosa");
+    rate(k, [{ dish: "Soy paneer dosa", rating: "good" }], MON);
+    expect(libraryNames(k.kit.db)).toContain("Soy paneer dosa");
+  });
+
+  it("family numbers survive a later model read", async () => {
+    const k = await start();
+    keepReadNumbers(k.kit.db, [read("Toor dal", 7)], "test");
+    setFamilyNumbers(k.kit.db, { dish: "Toor dal", numbers: per(14) }, "test");
+    keepReadNumbers(k.kit.db, [read("Toor dal", 9)], "test");
+    expect(dishNumbers(k.kit.db, "Toor dal")).toMatchObject({ unit: "katori", per: per(14), from: "family" });
+  });
+
+  it("setFamilyNumbers needs a unit when the dish has no numbers, and does nothing without them", async () => {
+    const k = await start();
+    expect(setFamilyNumbers(k.kit.db, { dish: "Nani's dal", meal: "Lunch", numbers: per(14) }, "test")).toBeNull();
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toBeNull();
+    setFamilyNumbers(k.kit.db, { dish: "Nani's dal", meal: "Lunch", numbers: per(14), unit: "katori" }, "test");
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toMatchObject({ unit: "katori", from: "family" });
+  });
+
+  it("setFamilyNumbers on a dish with no row: none without a meal; with one, a library row is added and its writes are emitted", async () => {
+    const k = await start();
+    const seen: [string, string, string, string][] = [];
+    const emit = (table: string, id: string, op: "insert" | "update" | "delete", by: string) => { seen.push([table, id, op, by]); };
+    expect(setFamilyNumbers(k.kit.db, { dish: "Pesarattu", numbers: per(14), unit: "piece" }, "test", emit)).toBeNull();
+    expect(seen).toEqual([]);
+    expect(setFamilyNumbers(k.kit.db, { dish: "Pesarattu", meal: "Breakfast", numbers: per(14), unit: "piece" }, "test", emit))
+      .toEqual({ unit: "piece", per: per(14), from: "family" });
+    expect(dishNumbers(k.kit.db, "Pesarattu")).toMatchObject({ unit: "piece", from: "family" });
+    expect(seen.map(([table, , op]) => `${table} ${op}`)).toContain("library insert");
+    expect(seen.every(([, , , by]) => by === "test")).toBe(true);
+  });
+
+  it("catalog dishes get numbers too", async () => {
+    const k = await start();
+    keepReadNumbers(k.kit.db, [read("Phulka", 3, "bread", "piece")], "test");
+    expect(dishNumbers(k.kit.db, "Phulka")).not.toBeNull();
+  });
+});
+
+// 5.8.0-beta.9 (owner, 22 Dec): nothing finds dishes any more. Rows found dishes left in an older home (5.8.0-beta.5 to beta.8) still
+// read: one never taken up stays out of the family's dishes, one they said yes to is theirs like any row, and neither breaks a read.
+describe("found dishes left by an older version", () => {
+  it("a suggestion never taken up is not the family's; one taken up is theirs; the dish notes read both", async () => {
+    const k = await start();
+    const { library } = await import("./db/schema");
+    k.kit.db.insert(library).values({ key: "moong dal chilla", slot: "Breakfast", name: "Moong dal chilla", origin: "planner_suggested", suggested: 1, untried: 1, contains: "[]", contains_read: "[]", updated_by: "app" }).run();
+    k.kit.db.insert(library).values({ key: "ragi dosa", slot: "Breakfast", name: "Ragi dosa", origin: "suggestion_kept", suggested: 0, contains: "[]", contains_read: "[]", updated_by: "app" }).run();
+    expect(libraryNames(k.kit.db)).not.toContain("Moong dal chilla");
+    expect(libraryNames(k.kit.db)).toContain("Ragi dosa");
+    expect(dishNotes(k.kit.db)).toEqual([]);
+  });
+});
+
+// search_meal_options keep (owner, 22 Dec): a found dish the family said yes to is theirs at once, with its numbers and ingredients
+// (never stale, so never read again); a dish the book has already keeps its row and numbers.
+describe("found dishes kept on a yes", () => {
+  it("theirs with their numbers; a dish the book has keeps its row", async () => {
+    const k = await start();
+    addOption(k.kit.db, { dish: "Dal rice", meal: "Lunch", weekdays: [], everyDays: null, said: "dal rice sometimes" }, "test");
+    const per = { kcal: 120, protein_g: 8, carbs_g: 15, fat_g: 3, fibre_g: 2 };
+    const kept = keepFoundDishes(k.kit.db, [{ dish: "Moong dal chilla", meal: "Breakfast", unit: "piece", per, contains: ["moong dal"], ingredients: [{ name: "moong dal", grams: 30 }] },
+      { dish: "Dal rice", meal: "Lunch", unit: "big bowl", per, contains: [] }], "app", k.kit.emitChange);
+    expect(kept).toEqual(["Moong dal chilla", "Dal rice"]);
+    const n = dishNumbers(k.kit.db, "Moong dal chilla")!;
+    expect(n).toMatchObject({ unit: "piece", per, from: "model", ingredients: [{ name: "moong dal", grams: 30 }] });
+    expect(staleNumbers(n)).toBe(false);
+    expect(libraryNames(k.kit.db)).toContain("Moong dal chilla");
+    expect(libraryNames(k.kit.db).filter((x) => x === "Dal rice")).toHaveLength(1);
   });
 });
