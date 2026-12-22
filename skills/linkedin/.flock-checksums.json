@@ -1,16 +1,16 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-17T09:30:00.000Z",
-  "sourceVersion": "1.2.7",
-  "sourceTag": "linkedin-v1.2.7",
+  "generatedAt": "2026-12-22T00:00:00.000Z",
+  "sourceVersion": "1.2.8-beta.1",
+  "sourceTag": "linkedin-v1.2.8-beta.1",
   "files": {
-    "CHANGELOG.md": "bb47facd508d70af08352c987a827608f35f455bb6ce0ca7497c275e3aae259f",
+    "CHANGELOG.md": "3537351bc92050d8965caf6c359a484a71d13dd749520e5d255c6eed08774093",
     "icon.svg": "6e004c7bf1433180d3f374e267ffa045f376badfe89c7c681afad954d0a13e4e",
     "DISCOVERY.md": "1102d743f59e08aa4407d42935260df8936c796d230c03ef5b1ee48c0575c51a",
-    "scripts/linkedin.ts": "b7784979442d7a1b1efc43e5422d0d3c80d2962c938525164936445c544b4994",
-    "scripts/linkedin-comments-page.ts": "e5e0e4c5e430d2ab129b8c4cb1bb5e449c4765bb93568676b7fd9d50c967a6f5",
+    "scripts/linkedin.ts": "fa9e1b1f85c3d93060c363ebba218205a588e64ec23854758835d8e96ef8b9cc",
+    "scripts/linkedin-comments-page.ts": "705c93dac0444322d1899fd872c06f412313229a5a7fd2700743c21180d97e6f",
     "scripts/linkedin-exec.sh": "ea63f13d18b1f2f011a1813c2ebbcf6a4be6f426d77f7bc37c32152c0d657dec",
-    "flock.skill.json": "99bd0786d86c33d7436e67666a18d6a62791e8e19055d2abc1d3f9e8c51daa13",
+    "flock.skill.json": "2eef20a5662e69de9e39dc39820425edd825f0aca8d15e431c02064337960812",
     "instructions.md": "3c380c9b1ac574cfdce60f86b575f7166fc04a20210f0b5b1eefceaff30802b2"
   }
 }

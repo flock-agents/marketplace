@@ -10,7 +10,7 @@
 // Those are still script-made: every such event carries `isTrusted: false`,
 // which Google can see, and an account driven that way risks being flagged.
 //
-// THE RULE NOW: page script only FINDS an element and MARKS it (_shared/_realInput.ts TARGET_ATTR);
+// THE RULE NOW: page script only FINDS an element and MARKS it (_shared/_realInput.ts: in Flock's own world, never on the page);
 // the click itself is a `click` page action, which Flock performs with real
 // input through the browser. A mark is cleared before it is set again, so a
 // click never lands on an element a previous step marked. The element a
@@ -50,11 +50,12 @@ export function isOnScreen(el: Element | null): boolean {
  * is at best nothing and at worst the wrong action.
  */
 export function markGmailTarget(doc: Document, el: Element | null, name: string, onScreen: ((el: Element) => boolean) | null = isOnScreen): boolean {
-  const attr = "data-flock-target";
-  const stale = doc.querySelectorAll("[" + attr + '="' + name + '"]');
-  for (let i = 0; i < stale.length; i++) stale[i].removeAttribute(attr);
+  // _realInput.ts MARK_JS: marks live on Flock's own window as "target-<name>".
+  const win: any = doc.defaultView;
+  const marks = (win.__flockMarks = win.__flockMarks || {});
+  delete marks["target-" + name];
   if (!el || (onScreen && !onScreen(el))) return false;
-  el.setAttribute(attr, name);
+  marks["target-" + name] = el;
   return true;
 }
 
@@ -64,13 +65,14 @@ export function markGmailTarget(doc: Document, el: Element | null, name: string,
  * many were marked; clickEachMarked(prefix, max) then clicks them in order.
  */
 export function markGmailTargets(doc: Document, els: ArrayLike<Element>, prefix: string, max: number, onScreen: (el: Element) => boolean = isOnScreen): number {
-  const attr = "data-flock-target";
-  const stale = doc.querySelectorAll("[" + attr + '^="' + prefix + '"]');
-  for (let i = 0; i < stale.length; i++) stale[i].removeAttribute(attr);
+  // _realInput.ts MARK_JS: marks live on Flock's own window as "target-<name>".
+  const win: any = doc.defaultView;
+  const marks = (win.__flockMarks = win.__flockMarks || {});
+  for (const k of Object.keys(marks)) if (k.indexOf("target-" + prefix) === 0) delete marks[k];
   let n = 0;
   for (let i = 0; i < els.length && n < max; i++) {
     if (!onScreen(els[i])) continue;
-    els[i].setAttribute(attr, prefix + n);
+    marks["target-" + prefix + n] = els[i];
     n++;
   }
   return n;

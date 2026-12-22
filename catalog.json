@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-21T12:00:00Z",
+  "updatedAt": "2026-12-22T00:00:00Z",
   "items": [
     {
       "slug": "linear",
@@ -162,11 +162,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/gmail",
-      "latestVersion": "1.6.11",
-      "latestTag": "gmail-v1.6.11",
-      "minFlockVersion": "0.25.0",
+      "latestVersion": "1.6.12-beta.1",
+      "latestTag": "gmail-v1.6.12-beta.1",
+      "minFlockVersion": "0.35.1",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-22T00:00:00Z"
     },
     {
       "slug": "google-calendar",
@@ -337,11 +337,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/linkedin",
-      "latestVersion": "1.2.7",
-      "latestTag": "linkedin-v1.2.7",
-      "minFlockVersion": "0.25.0",
+      "latestVersion": "1.2.8-beta.1",
+      "latestTag": "linkedin-v1.2.8-beta.1",
+      "minFlockVersion": "0.35.1",
       "publishedAt": "2026-08-19T05:23:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-22T00:00:00Z"
     },
     {
       "slug": "slack",
