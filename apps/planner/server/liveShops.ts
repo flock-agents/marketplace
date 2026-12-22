@@ -19,10 +19,12 @@ let source: () => GroceryApp[] = () => lastRead;
 export const connectedShops = (): GroceryApp[] => source();
 
 /** Asks Flock which connectors are ready and keeps the answer for this request. A failed ask leaves the last answer: nothing
- *  reads as signed out on a guess. */
+ *  reads as signed out on a guess. The SDK answers a failed list as empty, and Flock lists every shop granted to the app, ready
+ *  or not, so an empty list is no answer. */
 export async function readConnectedShops(db: Db, list: () => Promise<ListedConnector[]>): Promise<GroceryApp[]> {
   let listed: ListedConnector[];
   try { listed = await list(); } catch { return lastRead; }
+  if (!listed.length) return lastRead;
   const named = new Map<string, string>();
   for (const r of db.select({ app: shop_reads.app, skill: shop_reads.skill }).from(shop_reads).all()) if (r.skill) named.set(r.skill, r.app);
   lastRead = [...new Set(listed.filter((c) => c.ready).map((c) => (named.has(c.skillId) ? appOf(named.get(c.skillId)) : knownAppOf(c.skillId))).filter((a): a is GroceryApp => !!a))];

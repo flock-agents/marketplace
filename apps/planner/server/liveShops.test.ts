@@ -35,5 +35,7 @@ describe("connected grocery apps, as Flock says now", () => {
     _connectedShopsFromForTesting(null);
     await readConnectedShops(k.kit.db, async () => [{ skillId: "zepto", ready: true }]);
     expect(await readConnectedShops(k.kit.db, async () => { throw new Error("Flock is restarting"); })).toEqual(["zepto"]);
+    // The SDK's answer to a list it could not get: empty, though Flock lists every shop granted, ready or not.
+    expect(await readConnectedShops(k.kit.db, async () => [])).toEqual(["zepto"]);
   });
 });
