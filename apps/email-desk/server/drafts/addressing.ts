@@ -3,18 +3,20 @@
 // reply reaches (`to`, `cc`) and the set itself (`replyAllRecipients`), never the model's words.
 //
 // The set comes from Gmail's own read of the thread (reply_context's live getThread, the read the reply is written from):
-// the newest message's sender plus everyone on its To and Cc, minus the mailbox. Gmail's Reply all on that message reaches
-// exactly them, and only when nothing points the reply elsewhere: a Reply-To naming anyone but the sender, or a read that
-// could not tell (no verified header rows, a cached read), gives no set. Nor does a newest message the person wrote
+// the newest message's sender plus everyone on its To and Cc, minus the person (own-message.ts). Gmail's Reply all on that
+// message reaches exactly them, and only when nothing points the reply elsewhere: a Reply-To naming anyone but the sender,
+// or a read that could not tell (no verified header rows, a cached read), gives no set. Nor does a newest message the person wrote
 // themselves, a read older than ADDRESSING_FRESH_MS when the draft is written, or a draft Gmail did not open as the reply
 // the set needs (more than one person and not Reply all). No set: the card carries none, and no rule sends it (fail
 // closed). The set is kept on the draft's row, so every publish of its card carries the same.
 //
 // Gmail's Reply all answers whatever message is newest when the draft is composed, which may be newer than the read the
-// set came from. So the set is bound to the read's newest message (newestMessageKey), and create_draft reads the thread
-// again once the draft is written (confirmedAddressing): only when that read's newest message is the same one, reaching
-// the same people, does the draft keep the set. A message that came in between, or a read that fails, gives none.
-import { extractEmailAddress } from "../lib/draft-eligibility";
+// set came from, and a plain Reply reaches the sender alone. So a rule gets the set only when createReplyDraft reports whom
+// the reply it composed really goes to, and they are exactly the set (confirmedByWrite). Not reported, or anyone more or
+// fewer: no set, and the draft waits for the person's Send.
+import { extractEmailAddress } from "../lib/email-address";
+import { parseGmailDateTime } from "../lib/gmail-date";
+import { isOwnAddress, isOwnMessage, type OwnAddresses } from "../lib/own-message";
 
 export interface ReplyAddressing {
   /** The newest message's sender, as Gmail shows it ("Name <addr>"). */
@@ -35,63 +37,67 @@ const address = (raw: unknown): string | null => {
 };
 
 /** Who Gmail's Reply all on the read's newest message reaches, or null when the read cannot say (see the file header). */
-export function replyAddressingOf(read: unknown, mailbox: string): ReplyAddressing | null {
-  const own = (mailbox || "").trim().toLowerCase();
-  if (!own) return null;
+export function replyAddressingOf(read: unknown, own: OwnAddresses): ReplyAddressing | null {
+  if (own.size === 0) return null;
   const messages = Array.isArray((read as { messages?: unknown })?.messages) ? (read as { messages: any[] }).messages : [];
   const last = messages[messages.length - 1];
   if (!last || typeof last !== "object") return null;
   const from = address(last.from);
-  if (!from || from === own) return null;
+  if (!from || isOwnMessage(last, own)) return null;
   if (last.replyToKnown !== true || !Array.isArray(last.replyTo)) return null;
   if (!last.replyTo.every((r: unknown) => address(r) === from)) return null;
   if (!Array.isArray(last.to) || !Array.isArray(last.cc)) return null;
   const others: string[] = [];
   for (const raw of [...last.to, ...last.cc]) {
     const a = address(raw);
-    if (!a || a === own || a === from || others.includes(a)) continue;
+    if (!a) return null; // someone the read names with no address: whom the reply reaches is not known
+    if (isOwnAddress(a, own) || a === from || others.includes(a)) continue;
     others.push(a);
   }
   return { to: String(last.from).trim(), cc: others.join(", "), recipients: [from, ...others] };
 }
 
 /**
- * Who Gmail's Reply all on the person's OWN newest message reaches: its To and Cc, minus the mailbox (owner decision
+ * Who Gmail's Reply all on the person's OWN newest message reaches: its To and Cc, minus the person (owner decision
  * 2026-11-23: an "always follow up" rule's draft is a reply to the person's own unanswered message). Null when the newest
  * message is anyone else's, or when the read cannot say (no verified header rows, a Reply-To naming anyone else, no To or
  * Cc list). `to` is the first To as shown, `cc` everyone else.
  */
-export function followUpAddressingOf(read: unknown, mailbox: string): ReplyAddressing | null {
-  const own = (mailbox || "").trim().toLowerCase();
-  if (!own) return null;
+export function followUpAddressingOf(read: unknown, own: OwnAddresses): ReplyAddressing | null {
+  if (own.size === 0) return null;
   const messages = Array.isArray((read as { messages?: unknown })?.messages) ? (read as { messages: any[] }).messages : [];
   const last = messages[messages.length - 1];
   if (!last || typeof last !== "object") return null;
-  if (address(last.from) !== own) return null;
+  if (!isOwnMessage(last, own)) return null;
   if (last.replyToKnown !== true || !Array.isArray(last.replyTo)) return null;
-  if (!last.replyTo.every((r: unknown) => address(r) === own)) return null;
+  if (!last.replyTo.every((r: unknown) => isOwnAddress(r, own))) return null;
   if (!Array.isArray(last.to) || !Array.isArray(last.cc)) return null;
-  const firstTo = last.to.find((raw: unknown) => { const a = address(raw); return !!a && a !== own; });
+  const firstTo = last.to.find((raw: unknown) => { const a = address(raw); return !!a && !isOwnAddress(a, own); });
   if (typeof firstTo !== "string") return null;
   const recipients: string[] = [];
   for (const raw of [...last.to, ...last.cc]) {
     const a = address(raw);
-    if (!a || a === own || recipients.includes(a)) continue;
+    if (!a) return null; // as in replyAddressingOf
+    if (isOwnAddress(a, own) || recipients.includes(a)) continue;
     recipients.push(a);
   }
   return { to: firstTo.trim(), cc: recipients.slice(1).join(", "), recipients };
 }
 
-/** Which message is the read's newest: its sender, date and the start of its text. Null when the read holds none. */
+/** A message as both Gmail's read and its compose name it: sender and minute. The two views write one time differently
+ *  ("Mon, Nov 23, 2026, 9:00 AM", "Nov 23, 2026, 9:00 AM"); a time that does not parse is compared as written. */
+function messageKey(m: { from?: unknown; date?: unknown } | null | undefined): string | null {
+  const from = address(m?.from);
+  const date = typeof m?.date === "string" ? m.date.replace(/\s+/g, " ").trim() : "";
+  if (!from || !date) return null;
+  const at = parseGmailDateTime(date);
+  return `${from}|${at === null ? date : Math.floor(at / 60_000)}`;
+}
+
+/** Which message is the read's newest. Null when the read holds none, or not its sender and time. */
 export function newestMessageKey(read: unknown): string | null {
   const messages = Array.isArray((read as { messages?: unknown })?.messages) ? (read as { messages: any[] }).messages : [];
-  const last = messages[messages.length - 1];
-  if (!last || typeof last !== "object") return null;
-  const from = address(last.from);
-  if (!from) return null;
-  const date = typeof last.date === "string" ? last.date.trim() : "";
-  const body = typeof last.body === "string" ? last.body.replace(/\s+/g, " ").trim().slice(0, 200) : "";
-  return `${from}|${date}|${body}`;
+  return messageKey(messages[messages.length - 1]);
 }
 
 /** What a draft written from a read reaches, bound to the read's newest message. */
@@ -114,7 +120,7 @@ export function noteThreadRead(
 }
 
 /** Who the draft just written on the thread may reach: the thread's last live read, while fresh, when Gmail opened the reply
- *  that reaches them (`replyMode` from createReplyDraft). Null otherwise. Still to be confirmed (confirmedAddressing).
+ *  that reaches them (`replyMode` from createReplyDraft). Null otherwise. Still to be confirmed (confirmedByWrite).
  *  `followUp`: the draft is an "always" rule's follow-up, so the set is the person's own newest message's (and only it). */
 export function addressingForDraft(accountId: string, threadId: string, replyMode: unknown, followUp = false): DraftAddressing | null {
   const read = reads.get(keyOf(accountId, threadId));
@@ -125,45 +131,39 @@ export function addressingForDraft(accountId: string, threadId: string, replyMod
   return fits ? { addressing: set, newestKey: read.newestKey } : null;
 }
 
-/** The set, when Gmail's read of the thread taken after the draft was written (`reread`, null when it failed) shows the
- *  same newest message reaching the same people; else null. */
-export function confirmedAddressing(candidate: DraftAddressing, reread: unknown, mailbox: string, followUp = false): ReplyAddressing | null {
-  if (!reread || newestMessageKey(reread) !== candidate.newestKey) return null;
-  const now = followUp ? followUpAddressingOf(reread, mailbox) : replyAddressingOf(reread, mailbox);
-  if (!now || now.to !== candidate.addressing.to || now.cc !== candidate.addressing.cc
-    || now.recipients.join(",") !== candidate.addressing.recipients.join(",")) return null;
-  return candidate.addressing;
-}
-
-const oneSpace = (s: string) => s.replace(/\s+/g, " ").trim();
-
 /**
- * The set, confirmed by what createReplyDraft read from the reply it had just composed (gmail 1.6.8+, 2026-11-24): the
- * compose's own recipients (`reply`, what Gmail's Reply all put on it) and the thread's newest message (`newestMessage`,
- * the one Reply all answered). Holds only when that message is the read's newest (same sender, same time) and the compose
- * reaches exactly the set, no one more, no one less, no Bcc. Null is not "no set": it means the write cannot prove it, and
- * the caller reads the thread again as before (confirmedAddressing).
+ * The set, confirmed by what createReplyDraft read from the reply it had just composed (gmail 1.6.8+): the compose's own
+ * recipients (`reply`) and the thread's newest message (`newestMessage`, the one it answers). Holds only when that message is
+ * the read's newest (same sender, same minute) and the compose reaches exactly the set, the person's own addresses aside (their
+ * other mailbox can be on the thread): no one more, no one less, no Bcc. Null otherwise.
  */
-export function confirmedByWrite(candidate: DraftAddressing, written: unknown): ReplyAddressing | null {
+export function confirmedByWrite(candidate: DraftAddressing, written: unknown, own: OwnAddresses): ReplyAddressing | null {
   const w = (written ?? {}) as { reply?: { to?: unknown; cc?: unknown; bcc?: unknown }; newestMessage?: { from?: unknown; date?: unknown } };
-  const newest = w.newestMessage;
   const reply = w.reply;
-  if (!newest || typeof newest !== "object" || !reply || typeof reply !== "object") return null;
-  const from = address(newest.from);
-  const date = typeof newest.date === "string" ? oneSpace(newest.date) : "";
-  const [keyFrom, keyDate] = candidate.newestKey.split("|");
-  if (!from || !date || from !== keyFrom || date !== oneSpace(keyDate ?? "")) return null;
+  if (!reply || typeof reply !== "object" || messageKey(w.newestMessage) !== candidate.newestKey) return null;
   const lists = [reply.to, reply.cc, reply.bcc ?? []];
   if (!lists.every(Array.isArray) || (reply.to as unknown[]).length === 0) return null;
   const reached: string[] = [];
   for (const raw of (lists as unknown[][]).flat()) {
     const a = address(raw);
     if (!a) return null;
-    if (!reached.includes(a)) reached.push(a);
+    if (!isOwnAddress(a, own) && !reached.includes(a)) reached.push(a);
   }
   const want = candidate.addressing.recipients;
   if (reached.length !== want.length || !want.every((a) => reached.includes(a))) return null;
   return candidate.addressing;
+}
+
+/** Who Gmail put on the reply it composed (createReplyDraft's `reply`, gmail 1.6.8+): what the card shows. It proves nothing
+ *  to a standing rule; that is ReplyAddressing's. */
+export interface ComposedReply { to: string[]; cc: string[] }
+
+/** Null when the write could not read its own compose (an older skill). */
+export function composedReplyOf(written: unknown): ComposedReply | null {
+  const reply = (written as { reply?: { to?: unknown; cc?: unknown } } | null)?.reply;
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(address).filter((a): a is string => !!a) : []);
+  const to = list(reply?.to);
+  return to.length > 0 ? { to, cc: list(reply?.cc) } : null;
 }
 
 /** Tests: forget every read, and set the clock (null: the real one). */

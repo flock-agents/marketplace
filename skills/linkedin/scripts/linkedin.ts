@@ -1,5 +1,5 @@
 import { FLOCK_API, signInAgainAsk } from "../../_shared/_helpers";
-import { targetSelector } from "../../_shared/_realInput";
+import { MARK_JS } from "../../_shared/_realInput";
 import {
   LOAD_MORE_PROBE_JS, MAX_LOAD_ROUNDS, MAX_COMMENTS, REPLY_TARGET, REPLY_BOX,
   firstLookActions, loadMoreRoundActions, parseProbe, targetProbeScript, openReplyActions, replyBoxScript, sendReplyActions,
@@ -561,12 +561,13 @@ async function cmdReplyComment(
   // Step 2 — type into the MARKED reply editor and click the MARKED reply-submit button ONLY.
   // Both marks were set in Step 1 and scoped to the target comment; we never use a page-wide
   // selector here, so a submit can only ever land on this comment's inline reply. Same persistent
-  // session, so the Step-1 marks are still on the DOM. Close the session on this call.
+  // session, so the Step-1 marks are still there. Close the session on this call.
   const needle = replyText.slice(0, 60);
   const verifyScript = `(() => {
+    ${MARK_JS}
     const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
-    const target = document.querySelector(${JSON.stringify(targetSelector(REPLY_TARGET))});
-    const ed = document.querySelector(${JSON.stringify(targetSelector(REPLY_BOX))});
+    const target = flockMarked(${JSON.stringify(REPLY_TARGET)});
+    const ed = flockMarked(${JSON.stringify(REPLY_BOX)});
     const needle = norm(${JSON.stringify(needle)});
     const stillTyped = !!ed && needle.length > 0 && norm(ed.innerText).indexOf(needle) >= 0;
     // The posted reply should now appear WITHIN the target comment's subtree (nested), proving it

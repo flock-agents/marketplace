@@ -28,11 +28,8 @@ function fakeFlock() {
   const scheduled = new Map<string, { handler: string; at?: string; payload?: unknown }>();
   const cancelled: string[] = [], subscribed: [string, string][] = [], started: string[] = [];
   const wakes: { routine: string; message: string; data: any }[] = [];
-  const said: string[] = [];
-  let sayAnswer: unknown = { ok: true, delivered: true };
   return {
-    scheduled, cancelled, subscribed, started, wakes, said,
-    sayAnswers: (a: unknown) => { sayAnswer = a; },
+    scheduled, cancelled, subscribed, started, wakes,
     jobs: {
       schedule: async (key: string, job: { handler: string; at?: string; payload?: unknown }) => { scheduled.set(key, job); return ok({ nextAt: job.at ?? "" }); },
       cancel: async (key: string) => { cancelled.push(key); return ok({ cancelled: scheduled.delete(key) }); },
@@ -43,16 +40,15 @@ function fakeFlock() {
       start: async (id: string) => { started.push(id); return ok({ started: 1, already: 0 }); },
       wake: async (routine: string, message: string, data?: unknown) => { wakes.push({ routine, message, data }); return ok({}); },
     },
-    chat: { say: async (t: string) => { if ((sayAnswer as { ok?: boolean }).ok) said.push(t); return sayAnswer; } },
   };
 }
 
-/** The app as testkit boots it, with Flock's jobs, routine wakes and chat on its platform. */
+/** The app as testkit boots it, with Flock's jobs and routine wakes on its platform. */
 async function start() {
   const store = fakeStore();
   const k = await boot({ now: () => NOW, store });
   const flock = fakeFlock();
-  const platform = Object.assign(Object.create(k.tasks.platform), { jobs: flock.jobs, routines: flock.routines, chat: flock.chat });
+  const platform = Object.assign(Object.create(k.tasks.platform), { jobs: flock.jobs, routines: flock.routines });
   const ctx = { kit: k.kit, platform };
   const saved = (...ids: string[]): JobItem => ({ kind: "event", payloads: [{ ids }], overflow: false });
   return Object.assign(k, { store, flock, platform, ctx, saved });
@@ -142,7 +138,7 @@ describe("the nudge job", () => {
     const item: JobItem = { kind: "job", key: nudgeKey(id) };
     await nudge(k.ctx, item, minutesOn(31));
     await nudge(k.ctx, item, minutesOn(32));
-    expect(k.flock.wakes.filter((w) => w.routine === "due-reminders")).toEqual([{ routine: "due-reminders", message: DUE_PROMPT, data: { reminders: [{ who: "Aarav", text: "Dentist: today, 4 pm" }] } }]);
+    expect(k.flock.wakes.filter((w) => w.routine === "due-reminders")).toEqual([{ routine: "due-reminders", message: DUE_PROMPT, data: { today: "2026-11-23", reminders: [{ who: "Aarav", title: "Dentist", kind: "event", date: "2026-11-23", day: "today", end_date: null, start_time: "16:00", end_time: null, location: null, notes: null }] } }]);
     expect(k.flock.cancelled).toContain(nudgeKey(id));
   });
 
@@ -197,19 +193,17 @@ describe("the daily runs", () => {
 });
 
 describe("trip offers", () => {
-  it("plan_done arms the trip-offers job now; it posts the offer, and a rate-limited line goes again an hour on", async () => {
+  it("plan_done arms the trip-offers job now; it wakes the agent as the trip-offer routine, with the facts", async () => {
     const k = await start();
     const train = (k.store.as("email:mail", { ref: "PNR1", title: "Train to Chennai", date: "2026-11-28", startTime: "06:00" }) as any).data.id;
     await storeChanged(k.ctx, k.saved(train), NOW);
     const plan = k.flock.wakes[0].data;
     await k.op("plan_done", { planId: plan.planId, events: [{ event: "e1", type: "journey", steps: [] }] }, { platform: k.platform });
     expect(k.flock.scheduled.get("trip-offers")).toMatchObject({ handler: "tripOffers" });
-    k.flock.sayAnswers({ ok: false, code: "rate_limited", message: "later" });
     await tripOffers(k.ctx, { kind: "job", key: "trip-offers" }, NOW);
-    expect(k.flock.scheduled.get("trip-offers")).toEqual({ handler: "tripOffers", at: minutesOn(60).toISOString() });
-    k.flock.sayAnswers({ ok: true, delivered: true });
-    await tripOffers(k.ctx, { kind: "job", key: "trip-offers" }, minutesOn(60));
-    expect(k.flock.said).toEqual(["Your train to Chennai on 28 Nov is on the calendar. Want a trip dashboard for it?"]);
+    const woken = k.flock.wakes.filter((w) => w.routine === "trip-offer");
+    expect(woken.map((w) => w.data.offers)).toEqual([[{ offer_id: expect.any(String), first_date: "2026-11-28", last_date: "2026-11-28",
+      events: [{ title: "Train to Chennai", date: "2026-11-28", end_date: null, start_time: "06:00", location: null }] }]]);
     // Asked once: nothing more is due, so no offer is armed.
     k.flock.scheduled.clear();
     await afterPlanDone(k.ctx, NOW);
@@ -371,7 +365,7 @@ describe("review round: reminders that come late or fail to set up", () => {
     const id = (k.store.as("email:mail", dentist) as any).data.id;
     await storeChanged(k.ctx, k.saved(id), NOW);
     await nudge(k.ctx, { kind: "job", key: nudgeKey(id), dueAt: minutesOn(30).toISOString() }, minutesOn(120));
-    expect(k.flock.wakes.filter((w) => w.routine === "due-reminders").map((w) => w.data.reminders)).toEqual([[{ who: "Aarav", text: "Dentist: today, 4 pm" }]]);
+    expect(k.flock.wakes.filter((w) => w.routine === "due-reminders").map((w) => w.data.reminders)).toMatchObject([[{ who: "Aarav", title: "Dentist", day: "today", start_time: "16:00" }]]);
   });
 
   it("a daily arming the store did not answer goes again in 15 minutes, at most three times", async () => {

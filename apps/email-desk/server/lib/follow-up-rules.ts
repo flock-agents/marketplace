@@ -7,7 +7,9 @@
 //   - the statuses are three: `waiting` (the person spoke last but not long enough ago), `offered` (the TODO is raised) and
 //     `replied` (they answered, the TODO is withdrawn). The built-in desk's `considered`, `nudged` and `not_needed` belonged
 //     to waking the Inbox Assistant and judging its turn; the person is the judge now, on the TODO.
-import { extractEmailAddress, type Eligibility } from "./draft-eligibility";
+import type { Eligibility } from "./draft-eligibility";
+import { extractEmailAddress } from "./email-address";
+import { isOwnAddress, isOwnMessage, type OwnAddresses } from "./own-message";
 import { isBusinessDaysElapsed } from "./business-days";
 import { parseGmailDateTime } from "./gmail-date";
 
@@ -25,18 +27,17 @@ export function ownerMsgKey(m: { date: string }): string {
 }
 
 export function decideNudgeEligibility(
-  ownerEmail: string, thread: NudgeThread | null | undefined, nowMs: number, businessDays: number, timeZone: string,
+  own: OwnAddresses, thread: NudgeThread | null | undefined, nowMs: number, businessDays: number, timeZone: string,
 ): Eligibility {
   const refuse = (reason: string, code: string): Eligibility => ({ ok: false, reason, code });
-  const owner = (ownerEmail || "").trim().toLowerCase();
-  if (!owner) return refuse("No mailbox address on record. Not following up.", "draft_recipient_unverifiable");
+  if (own.size === 0) return refuse("No mailbox address on record. Not following up.", "draft_recipient_unverifiable");
   if (!thread || thread.incomplete === true) return refuse("The thread did not read completely. Not following up.", "draft_recipient_unverifiable");
   const messages = Array.isArray(thread.messages) ? thread.messages : [];
   const last = messages[messages.length - 1];
   if (!last) return refuse("The thread returned no messages. Not following up.", "draft_recipient_unverifiable");
-  if (extractEmailAddress(last.from) !== owner) return refuse("Someone else spoke last. Nothing to follow up.", "draft_not_owner_last");
-  const others = [...(last.to || []), ...(last.cc || [])].map((a) => extractEmailAddress(a)).filter((a) => a && a !== owner);
-  if (others.length === 0) return refuse("Your last message went only to yourself. No follow-up.", "draft_nudge_self");
+  if (!isOwnMessage(last, own)) return refuse("Someone else spoke last. Nothing to follow up.", "draft_not_owner_last");
+  const toOthers = [...(last.to || []), ...(last.cc || [])].some((a) => extractEmailAddress(a) && !isOwnAddress(a, own));
+  if (!toOthers) return refuse("Your last message went only to yourself. No follow-up.", "draft_nudge_self");
   const sentAt = parseGmailDateTime(last.date);
   if (sentAt === null) return refuse("Could not read when your last message was sent. Not following up.", "draft_nudge_undated");
   if (!isBusinessDaysElapsed(sentAt, nowMs, businessDays, timeZone)) return refuse(`Less than ${businessDays} business days since your last message.`, "draft_nudge_too_soon");

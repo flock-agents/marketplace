@@ -1,15 +1,21 @@
 /**
  * WhatsApp: the chats the connector has seen, kept in store.json in the connection's own data folder.
  * Filled from what WhatsApp sends a linked device: the chat list and a few recent messages when it is
- * linked, then the new messages each time it connects. Capped: the newest chats, and the last messages
- * of each. Reads answer from here.
+ * linked, then the new messages each time it connects. Capped: the newest chats, and the last messages of
+ * each. A chat's messages are kept in the order they came (each batch by its
+ * sent times), so a reader can go on from the last one it had, even when an older one comes late.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "fs";
 import { join } from "path";
-import { clean, isGroupJid, isIgnoredJid, numberOf, toNumber, toStored, chatJidOf, type StoredMessage } from "./_messages";
+import { logFailure } from "./_log";
+import { changeOf, clean, flockMark, isAuthor, isDeleted, isGroupJid, isIgnoredJid, numberOf, toNumber, toStored, chatJidOf, type StoredMessage } from "./_messages";
 
 export const MAX_CHATS = 300;
-export const MESSAGES_PER_CHAT = 60;
+/** A full day of the busiest group seen (prod 2026-12-21: 60 messages in 14 hours, about 100 a day), and half again: what
+ *  came is still here when a reader that missed a day comes. */
+export const MESSAGES_PER_CHAT = 150;
+/** What came is on disk this soon: WhatsApp never sends it again. */
+const SAVE_DELAY_MS = 2_000;
 const STORE_FILE = "store.json";
 
 export interface StoredChat {
@@ -27,7 +33,6 @@ export interface StoreData {
   names: Record<string, string>;
   /** The name each person gave themselves on WhatsApp (their profile name), by jid. */
   profiles: Record<string, string>;
-  syncedAt: number;
   /** When the groups the person is in last came across from WhatsApp (0: never). */
   groupsFetchedAt: number;
 }
@@ -46,7 +51,7 @@ export interface ChatRow {
   community?: string;
 }
 
-const empty = (): StoreData => ({ chats: {}, names: {}, profiles: {}, syncedAt: 0, groupsFetchedAt: 0 });
+const empty = (): StoreData => ({ chats: {}, names: {}, profiles: {}, groupsFetchedAt: 0 });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isStoredChat = (jid: string, c: any): boolean => isRecord(c) && c.jid === jid && typeof c.name === "string" && (c.kind === "group" || c.kind === "person")
   && typeof c.lastAt === "number" && typeof c.unread === "number" && Array.isArray(c.messages);
@@ -59,12 +64,16 @@ export function sameName(a: string, b: string): boolean {
   return key(a) === key(b);
 }
 
+/** When a chat's newest message was sent (0: none). */
+export const newestIn = (c: StoredChat): number => c.messages.reduce((max, m) => (isDeleted(m) ? max : Math.max(max, m.at)), 0);
+
 const fold = (s: string) => s.normalize("NFKC").toLowerCase();
 const iso = (at: number): string | null => (at > 0 ? new Date(at).toISOString() : null);
 
 export class Store {
   private data: StoreData;
   private readonly file: string;
+  private saving: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly dir: string) {
     this.file = join(dir, STORE_FILE);
@@ -78,25 +87,40 @@ export class Store {
     if (!isRecord(v?.chats) || !isRecord(v?.names)) return empty();
     const chats = Object.fromEntries(Object.entries(v.chats).filter(([jid, c]) => isStoredChat(jid, c)).map(([jid, c]) => [jid, { ...(c as StoredChat), messages: (c as StoredChat).messages.filter(isStoredMessage) }]));
     const strings = (r: unknown): Record<string, string> => (isRecord(r) ? Object.fromEntries(Object.entries(r).filter(([, n]) => typeof n === "string")) as Record<string, string> : {});
-    return { chats: chats as Record<string, StoredChat>, names: strings(v.names), profiles: strings(v.profiles), syncedAt: Number(v.syncedAt) || 0, groupsFetchedAt: Number(v.groupsFetchedAt) || 0 };
+    return { chats: chats as Record<string, StoredChat>, names: strings(v.names), profiles: strings(v.profiles), groupsFetchedAt: Number(v.groupsFetchedAt) || 0 };
   }
 
   /** Saves it, dropping what is past the caps. */
   save(): void {
+    this.cancelSave();
     this.trim();
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     writeFileSync(`${this.file}.tmp`, JSON.stringify(this.data), { mode: 0o600 });
     renameSync(`${this.file}.tmp`, this.file);
   }
 
+  /** Saves it shortly, once for all that comes meanwhile. */
+  saveSoon(): void {
+    if (this.saving) return;
+    this.saving = setTimeout(() => {
+      this.saving = null;
+      try { this.save(); } catch (e) { logFailure("saving the chats failed", e); }
+    }, SAVE_DELAY_MS);
+    (this.saving as any)?.unref?.();
+  }
+
+  private cancelSave(): void {
+    if (this.saving) clearTimeout(this.saving);
+    this.saving = null;
+  }
+
   /** Forgets everything (unlink). */
   clear(): void {
+    this.cancelSave();
     this.data = empty();
     if (existsSync(this.file)) unlinkSync(this.file);
   }
 
-  get syncedAt(): number { return this.data.syncedAt; }
-  markSynced(at: number): void { this.data.syncedAt = at; }
   get groupsFetchedAt(): number { return this.data.groupsFetchedAt; }
   markGroupsFetched(at: number): void { this.data.groupsFetchedAt = at; }
   get chatCount(): number { return Object.keys(this.data.chats).length; }
@@ -236,10 +260,16 @@ export class Store {
     return community ? this.groupsIn(community.jid).map((c) => c.name) : [];
   }
 
+  /** The last `max` messages of a chat, by when they were sent. */
+  latest(c: StoredChat, max: number): StoredMessage[] {
+    return c.messages.filter((m) => !isDeleted(m)).sort((a, b) => a.at - b.at).slice(-max);
+  }
+
   /** Messages, from the history on linking or as they arrive. `live`: new ones, counted as unread. */
   addMessages(messages: any[], live = false): number {
     let added = 0;
-    for (const m of messages ?? []) {
+    const bySentTime = [...(messages ?? [])].sort((a, b) => (toNumber(a?.messageTimestamp) ?? 0) - (toNumber(b?.messageTimestamp) ?? 0));
+    for (const m of bySentTime) {
       const jid = chatJidOf(m?.key);
       if (isIgnoredJid(jid)) continue;
       if (!m?.key?.fromMe) this.setProfile(String(m?.key?.participantAlt ?? m?.key?.participant ?? jid), m?.pushName);
@@ -248,12 +278,24 @@ export class Store {
       const chat = this.chat(jid);
       if (chat.messages.some((x) => x.id === stored.id)) continue;
       chat.messages.push(stored);
-      chat.messages.sort((a, b) => a.at - b.at);
       if (stored.at > chat.lastAt) chat.lastAt = stored.at;
       if (live && !stored.mine) chat.unread += 1;
       added++;
     }
     return added;
+  }
+
+  /** Messages edited by their sender, or deleted (by an admin too), after they came. One not kept here, or already deleted,
+   *  changes nothing. */
+  applyChanges(updates: any[]): void {
+    for (const { key, update } of updates ?? []) {
+      const m = this.data.chats[chatJidOf(key)]?.messages.find((x) => x.id === key.id);
+      if (!m || isDeleted(m)) continue;
+      const change = changeOf(update, m);
+      if (!change || (change.text && !isAuthor(key, m))) continue;
+      m.markBefore ??= flockMark({ from: this.senderOf(m), time: new Date(m.at).toISOString(), text: m.text });
+      Object.assign(m, change);
+    }
   }
 
   private trim(): void {
@@ -264,7 +306,7 @@ export class Store {
   }
 
   private row(c: StoredChat): ChatRow {
-    const last = c.messages[c.messages.length - 1];
+    const [last] = this.latest(c, 1);
     const row: ChatRow = { id: c.jid, name: c.name, kind: c.kind, unread: c.unread, lastMessageAt: iso(c.lastAt), preview: last ? `${last.mine ? "You: " : c.kind === "group" ? `${this.senderOf(last)}: ` : ""}${last.text}`.slice(0, 120) : "" };
     const profileName = this.profileNameOf(c);
     if (profileName) row.profileName = profileName;
