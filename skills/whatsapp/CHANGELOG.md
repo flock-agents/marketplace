@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.6
+- Release of the betas below as a plain version.
+
 ## 2.3.6-beta.1
 
 - The WhatsApp library is Baileys 7.0.2 (was 7.0.0-rc14), upstream's security release of December 2026, with libsignal 6.0.1. It refuses a server whose certificate WhatsApp did not sign, never sends a received message again as the person's own when a forged receipt asks for it, and a malformed message no longer ends the process. The saved link is read and written as before, so a linked account stays linked, also when going back to 2.3.5.

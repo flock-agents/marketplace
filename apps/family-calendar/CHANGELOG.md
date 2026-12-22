@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.4.3
+- Release of the betas below as a plain version.
+
 ## 4.4.3-beta.3
 
 The setup hands the agent what it needs to know, never words to send (owner 2026-12-21).

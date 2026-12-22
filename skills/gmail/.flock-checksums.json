@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-22T00:00:00.000Z",
-  "sourceVersion": "1.6.12-beta.1",
-  "sourceTag": "gmail-v1.6.12-beta.1",
+  "generatedAt": "2026-12-22T14:00:00.000Z",
+  "sourceVersion": "1.6.12",
+  "sourceTag": "gmail-v1.6.12",
   "files": {
-    "CHANGELOG.md": "9152aaec683161f0e7712d5c3cc165b4d6f67c4a7574c73984a3c7a13447f1b0",
+    "CHANGELOG.md": "28626a49ba8df15b82d8524d9c72c3c51455a85d81723c96e262734c44358e9a",
     "icon.svg": "40c228f85eadb886954e48734e43fcaccd895af7633e3ff3f4ec88b993f55184",
     "scripts/_unreadState.ts": "81b9c965418022310b23bc94f7180fd1e265dae285f724a965ee516714c9bb36",
     "scripts/gmail-exec.ts": "263d996127591a2a1e13b10b4ba1c52a315a0a6e1c2c601c22522a9c724f4ce6",
@@ -52,7 +52,7 @@
     "scripts/_printView.ts": "00fe791777037f4f603b0892162a2d8fac372f1ba869116d90088cd26ad6b3ba",
     "scripts/markUnread.ts": "f8f0790e49de1d0a86c714c02aced4a93957a0c757729e3d1617b45f4ee1a2eb",
     "scripts/markRead.ts": "61c01d8e9488d816aba2986519365dbc15d6fa70e0758eaa97d895d44a63a5e0",
-    "flock.skill.json": "43bccefe4eb2a32c253931fc066a085e18b6020c33cfa05e48fa77fe7617b43a",
+    "flock.skill.json": "bcd04867f770286d6df337d9da6a4e296178f75866ee82c673cd3f9a9fb53be5",
     "instructions.md": "e91243da83311660e8024923fffabfbd6084f27ab2df855f2993e2298ec74772"
   }
 }

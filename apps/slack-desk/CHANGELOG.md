@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.3
+- Release of the betas below as a plain version.
+
 ## 1.5.3-beta.1
 
 - **Morning digest:** the agent decides whether, what and how to tell you. A morning with nothing worth telling is quiet; it no longer has to say so in a line.
