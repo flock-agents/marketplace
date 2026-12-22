@@ -1,6 +1,7 @@
-// search_meal_options (owner, 22 Dec; brief search-tool-brief.md): new dishes for a need, the top 3 for it (richest in the nutrient
-// for an at-least target, lightest for an at-most one, else the first 3), any a saved hard rule keeps off the people it is for left
-// out, numbers on each, and nothing saved until the family says yes (keep). Written from the brief; the model and search are fakes.
+// search_meal_options (owner, 22 Dec; brief search-tool-brief.md): new dishes for a need, up to 6 for it and at most 2 per meal
+// (beta.15, search6-brief.md; taken richest in the nutrient first for an at-least target, lightest first for an at-most one, else as
+// found), any a saved hard rule keeps off the people it is for left out, numbers on each, and nothing saved until the family says yes
+// (keep). Written from the brief; the model and search are fakes.
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -62,13 +63,23 @@ describe("findDishes: checked dishes with numbers", () => {
   });
 });
 
-describe("the top 3 for the need", () => {
-  const f = (d: string, protein: number, kcal: number): FoundDish => ({ dish: d, meal: "Dinner", unit: "piece", man: 2, contains: [], ingredients: [],
+describe("up to 6 for the need, at most 2 per meal", () => {
+  const f = (d: string, protein: number, kcal: number, meal = "Dinner"): FoundDish => ({ dish: d, meal, unit: "piece", man: 2, contains: [], ingredients: [],
     per: { kcal, protein_g: protein, carbs_g: 0, fat_g: 0, fibre_g: 0 } });
-  const all = [f("A", 5, 300), f("B", 20, 100), f("C", 12, 500), f("D", 30, 250), f("E", 1, 50)];
-  it("an at-least target: the richest in its nutrient", () => expect(offeredFound(all, { nutrient: "protein_g", min: 80 }).map((x) => x.dish)).toEqual(["D", "B", "C"]));
-  it("an at-most limit: the lightest in it", () => expect(offeredFound(all, { nutrient: "kcal", max: 1800 }).map((x) => x.dish)).toEqual(["E", "B", "D"]));
-  it("no target: the first 3", () => expect(offeredFound(all, null).map((x) => x.dish)).toEqual(["A", "B", "C"]));
+  const all = [f("A", 5, 300, "Breakfast"), f("B", 20, 100, "Lunch"), f("C", 12, 500, "Dinner"), f("D", 30, 250, "Breakfast"), f("E", 1, 50, "Lunch"),
+    f("F", 25, 400, "Dinner"), f("G", 28, 200, "Breakfast"), f("H", 15, 150, "Lunch"), f("I", 9, 120, "Dinner")];
+  it("an at-least target: the richest first, at most 2 per meal, 6 in all", () =>
+    expect(offeredFound(all, { nutrient: "protein_g", min: 80 }).map((x) => x.dish)).toEqual(["D", "G", "F", "B", "H", "C"]));
+  it("an at-most limit: the lightest first, at most 2 per meal", () =>
+    expect(offeredFound(all, { nutrient: "kcal", max: 1800 }).map((x) => x.dish)).toEqual(["E", "B", "I", "G", "D", "F"]));
+  it("no target: as found, at most 2 per meal", () =>
+    expect(offeredFound(all, null).map((x) => x.dish)).toEqual(["A", "B", "C", "D", "E", "F"]));
+  it("one meal only: 2 of it, never more, even with fewer than 6", () =>
+    expect(offeredFound(all.filter((x) => x.meal === "Breakfast"), { nutrient: "protein_g", min: 80 }).map((x) => x.dish)).toEqual(["D", "G"]));
+  it("the meal is matched in any case", () =>
+    expect(offeredFound([f("X", 10, 100, "dinner"), f("Y", 9, 100, "Dinner "), f("Z", 8, 100, "DINNER")], null).map((x) => x.dish)).toEqual(["X", "Y"]));
+  it("fewer than 6 found, each meal under its cap: all of them, in order", () =>
+    expect(offeredFound(all.slice(0, 3), { nutrient: "protein_g", min: 80 }).map((x) => x.dish)).toEqual(["B", "C", "A"]));
   it("the target is the person's own whose nutrient the need names", () => {
     expect(targetOfNeed(H, ["ekta"], "more protein to reach 80 g a day")).toMatchObject({ nutrient: "protein_g", min: 80 });
     expect(targetOfNeed(H, ["ekta"], "more variety at breakfast")).toBeNull();
@@ -84,7 +95,7 @@ describe("the top 3 for the need", () => {
 // Through the operation, on the family-b fixture: nothing is saved or changed by a search; keep makes the chosen dishes theirs.
 const fixture = () => JSON.parse(readFileSync(join(import.meta.dir, "../../evals/families/family-b.json"), "utf8"));
 describe("search_meal_options, the operation", () => {
-  it("answers 3 options with numbers and saves nothing; keep saves the chosen; a name not offered is refused", async () => {
+  it("answers its options (at most 2 per meal) with numbers and saves nothing; keep saves the chosen; a name not offered is refused", async () => {
     const model = fakeModel({ find: [{ dishes: [dish("Sprouts chaat", "Breakfast", "moong dal", 60), dish("Paneer paratha", "Dinner", "paneer", 80),
       dish("Soya chunk curry", "Dinner", "tofu", 120), dish("Besan cheela", "Breakfast", "moong dal", 30)] }] });
     const k = await boot({ model, now: () => new Date("2026-12-08T12:00:00+05:30") });
@@ -95,7 +106,7 @@ describe("search_meal_options, the operation", () => {
     const before = libraryNames(k.kit.db), plan = JSON.stringify(k.planner.week.plans.list("2026-12-01", "2026-12-31"));
     const r = await k.op("search_meal_options", { who: "Lata", need: "more protein to reach 80 g a day" });
     expect(r.ok).toBe(true);
-    expect(r.options).toHaveLength(3);
+    expect(r.options.map((o: { dish: string }) => o.dish).sort()).toEqual(["Besan cheela", "Paneer paratha", "Soya chunk curry", "Sprouts chaat"]);
     for (const o of r.options) expect(o.one).toMatch(/g protein/);
     expect(typeof r.say).toBe("string");
     expect(libraryNames(k.kit.db)).toEqual(before);

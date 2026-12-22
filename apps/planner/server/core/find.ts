@@ -4,7 +4,7 @@
 // that are not the family's dishes, each with its main ingredients in raw grams for one unit. Code leaves out any a saved hard rule
 // keeps off the people it is for (check.ts checkPlan, by name and by what it contains), works out one unit's numbers from the
 // ingredients (ingredients.ts ingredientValues: the app's table, USDA, IFCT/INDB, the web, an estimate) and each person's portion by
-// life stage (stages.ts), and answers the top 3 for the need. It saves nothing and changes no meal: on a yes the Butler keeps the
+// life stage (stages.ts), and answers up to 6 for the need, at most 2 per meal. It saves nothing and changes no meal: on a yes the Butler keeps the
 // chosen ones (dishBook.ts keepFoundDishes) and calls update_plan. Restored from beta.5/6 (find.ts, offeredFound) as a tool.
 import type { Ask } from "./ask";
 import { norm } from "./catalog";
@@ -24,8 +24,8 @@ import type { WebSearch } from "../model";
  *  grown man's portion in that unit (each person's portion is their stage's share of it). */
 export type FoundDish = { dish: string; meal: string; unit: Measure; per: Numbers; contains: string[]; ingredients: IngredientGrams[]; man: number };
 
-export const FIND_SYSTEM = `You name real home dishes for a family's meal planner, for what they need. Name about 8 dishes this family
-would cook and eat: of their own cuisine and diet, never a food their rules keep off, never a dish they already have, each one specific
+export const FIND_SYSTEM = `You name real home dishes for a family's meal planner, for what they need. Name about 3 dishes for each meal given
+that this family would cook and eat: of their own cuisine and diet, never a food their rules keep off, never a dish they already have, each one specific
 dish someone can cook from its name. Use the search results and what you know. For each: dish (its usual name), meal (one of the meals
 given), unit (how one portion of it is counted: one of ${MEASURES.join(", ")}), man (how many of that unit a grown man usually eats),
 contains (its main ingredients and what it is cooked with, a word or two each) and ingredients (for one unit: each main ingredient raw,
@@ -105,14 +105,24 @@ export async function findDishes(ask: Ask, i: FindInput): Promise<FoundDish[]> {
   return out;
 }
 
-/** The most found dishes offered (owner, 22 Dec: a long offer reads badly). */
-export const FOUND_OFFERED = 3;
-/** The dishes offered: at most FOUND_OFFERED. For a target, the richest in its nutrient per unit (a target with only a limit: the
- *  lightest in it); otherwise the first as found. */
+/** The most found dishes offered, and the most for one meal (owner, 22 Dec: 3 were too few to rotate, live 33 put the one new
+ *  breakfast at 4 breakfasts; now up to 6, at most 2 per meal). */
+export const FOUND_OFFERED = 6;
+export const FOUND_PER_MEAL = 2;
+/** The dishes offered: at most FOUND_OFFERED, at most FOUND_PER_MEAL for one meal. Taken in order: for a target, the richest in its
+ *  nutrient per unit (a target with only a limit: the lightest in it); otherwise as found. */
 export function offeredFound(found: readonly FoundDish[], target?: Pick<NutritionTarget, "nutrient" | "min" | "max"> | null): FoundDish[] {
-  if (!target) return found.slice(0, FOUND_OFFERED);
-  const k = target.nutrient, more = target.min != null || target.max == null;
-  return [...found].sort((a, b) => (more ? b.per[k] - a.per[k] : a.per[k] - b.per[k])).slice(0, FOUND_OFFERED);
+  const k = target?.nutrient, more = target ? target.min != null || target.max == null : true;
+  const ordered = k ? [...found].sort((a, b) => (more ? b.per[k] - a.per[k] : a.per[k] - b.per[k])) : [...found];
+  const out: FoundDish[] = [], perMeal = new Map<string, number>();
+  for (const f of ordered) {
+    if (out.length >= FOUND_OFFERED) break;
+    const m = f.meal.trim().toLowerCase(), n = perMeal.get(m) ?? 0;
+    if (n >= FOUND_PER_MEAL) continue;
+    perMeal.set(m, n + 1);
+    out.push(f);
+  }
+  return out;
 }
 
 /** The target a need is about: the first of the people's targets whose nutrient the need names ("protein", "calories"); none. */

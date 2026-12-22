@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.15
+
+- search_meal_options offers up to 6 dishes, at most 2 per meal, richest in the nutrient first (lightest for an at-most limit, as found with no target); the find call names about 3 dishes for each meal asked (live 33: 3 dishes, one per meal, and the plan put the one new breakfast at 4 breakfasts).
+
 ## 5.8.0-beta.14
 
 - The first time the planner's answer says a person's target is short (never said before), facts_say tells the Butler to call search_meal_options for that person and need now, offer its dishes in the same reply, and on a yes keep them and update that person's planned meals ahead (live 32 t4, t5: told "not reachable", the Butler never searched). Nothing when the shortfall was said before, or when it already searched for that person this turn.
