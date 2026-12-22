@@ -588,7 +588,23 @@ export function cycle(d: CycleDeps) {
     // The meals the family set on the Week page on those days: never planned over, said when a day is short (live run 11).
     const dates = gaps.map((g) => g.date).sort();
     const held = new Set(d.plans.list(dates[0]!, dates.at(-1)!).filter((m) => m.edited).map(mealKey));
-    return fresh.flatMap(([, gs]) => shortOf(gs, names, speaker, held, checked)).sort((a, b) => a.date.localeCompare(b.date));
+    // Owner, 22 Dec (live 32 t4, t5: told "not reachable", the Butler never searched): the first time a target is said short (never
+    // said before), the answer tells the Butler to search for it, unless it already searched for that person this turn.
+    const first = (k: string, who: string) => !had[k] && !searchedThisTurn(cur, who);
+    return fresh.flatMap(([k, gs]) => {
+      const s = shortOf(gs, names, speaker, held, checked);
+      const name = h.tree.find((n) => n.id === gs[0]!.who)?.name?.trim() || gs[0]!.who;
+      return first(k, gs[0]!.who) ? s.map((x) => ({ ...x, search: name })) : s;
+    }).sort((a, b) => a.date.localeCompare(b.date));
+  };
+  /** When search_meal_options was last called for a person (by id), in memory: a turn's first shortfall says nothing more for them. */
+  const searchedAt = new Map<string, number>();
+  /** Searched for this person since the family's last line was read (this turn), or in the last half hour with no line. */
+  const searchedThisTurn = (stored: Stored, who: string): boolean => {
+    const at = searchedAt.get(who);
+    if (at === undefined) return false;
+    const line = Date.parse(stored.setup.chat.filter((l) => l.who !== ASSISTANT).at(-1)?.at ?? "");
+    return Number.isNaN(line) ? Date.now() - at < 30 * 60_000 : at >= line;
   };
   /** The setup's first plan as it was sent (owner, 10 Dec), from its saved rows: its days in full under its title, no link. */
   const firstPlanAgain = (stored: Stored): { text: string; days: ReadonlySet<string> } | null => {
@@ -979,6 +995,7 @@ export function cycle(d: CycleDeps) {
     const src = d.numbers?.ingredients;
     const found = await findDishes(d.ask, { household: h, need: o.need, who, meals, plan, familyDishes, ...(src?.search ? { search: src.search } : {}),
       ...(src ? { src } : {}), ...(d.contents ? { has: (x: string) => d.contents!.of(x) } : {}), log: d.log });
+    if (node) searchedAt.set(node.id, Date.now());
     const target = targetOfNeed(h, who, o.need), offered = offeredFound(found, target);
     lastFound.clear();
     for (const f of offered) lastFound.set(norm(f.dish), f);

@@ -25,7 +25,10 @@ export type Short = { person: string; what: string; day: string; date: string; h
   why?: string;
   /** How many whole days of this person's the answer checked against the target, when known (owner, 19 Dec: "let it say it's not
    *  possible": short on every one of them is said as not reachable with the current meals). */
-  of?: number };
+  of?: number;
+  /** The first time this target is said short (cycle.ts gapFacts, owner 22 Dec): the person's name, for the Butler's search line
+   *  (routes.ts searchSay). */
+  search?: string };
 /** A target still missed, as the Butler reads it (owner, 19 Dec: "Keep it as it is. Let it say it's not possible."): one entry a
  *  person and target, never one a day. `have`: their range on the short days ("58–78 g"); `days`: how many days are short, `of`:
  *  of how many checked (when known), `dates` the short days; `fact`: the one plain line said once. */
@@ -210,9 +213,16 @@ export function shortFacts(short: readonly Short[]): ShortFact[] {
     const fact = all
       ? `${target} is not reachable with the family's current meals: ${have} a day, ${s.length === 1 ? "short on the one day checked" : s.length === 2 ? "short on both days" : `short on all ${s.length} days`}.`
       : `${target} is not reachable on ${of !== undefined ? `${s.length} of ${of} days` : s.length === 1 ? "one day" : `${s.length} days`} with the family's current meals (${andList(s.map((x) => x.day))}): ${have} ${s.length === 1 ? "that day" : "on those days"}.`;
-    return { person: first.person, what: first.what, aim: first.aim, have, days: s.length, ...(of !== undefined ? { of } : {}), dates: s.map((x) => x.date), fact };
+    const out: ShortFact = { person: first.person, what: first.what, aim: first.aim, have, days: s.length, ...(of !== undefined ? { of } : {}), dates: s.map((x) => x.date), fact };
+    // Said the first time (owner, 22 Dec): who to search for and the need, for the answer's own line, never in `facts` itself.
+    const by = s.find((x) => x.search)?.search;
+    if (by) Object.defineProperty(out, SEARCH, { value: { who: by, need: `${first.aim}${kcal ? "" : ` ${first.what}`} a day` }, enumerable: false });
+    return out;
   });
 }
+const SEARCH = Symbol("search");
+/** A still_short said for the first time: whom search_meal_options is called for and the need (shortFacts), else null. */
+export const searchOf = (f: ShortFact): { who: string; need: string } | null => (f as { [SEARCH]?: { who: string; need: string } })[SEARCH] ?? null;
 
 const said = (id: string, speaker: string | null, tree: readonly TreeNode[]) => (speaker === id ? "you" : tree.find((n) => n.id === id)?.name?.trim() || id);
 const aimText = (t: { nutrient: string; min?: number | null; max?: number | null }) => {

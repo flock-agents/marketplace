@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.14
+
+- The first time the planner's answer says a person's target is short (never said before), facts_say tells the Butler to call search_meal_options for that person and need now, offer its dishes in the same reply, and on a yes keep them and update that person's planned meals ahead (live 32 t4, t5: told "not reachable", the Butler never searched). Nothing when the shortfall was said before, or when it already searched for that person this turn.
+
 ## 5.8.0-beta.13
 
 - New Butler tool search_meal_options { who, need, meals? }: a web search and one model call name new dishes for a need; code drops any a saved rule keeps off the people it is for, works out their numbers from the ingredient path and answers the top 3 (richest for an at-least target, lightest for an at-most one). It saves nothing; on a yes, `keep` makes the chosen ones the family's own dishes and the Butler calls update_plan.

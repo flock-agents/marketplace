@@ -8,7 +8,7 @@ import { houseAppNames, isObject, namedApps, refuse, shoppingApps, writeRoutes, 
 import { joinerFocus, setupFocus } from "../setupFocus";
 import { joinerStep, nextJoinerState, readJoinerApps, type Who } from "./joinerSetup";
 import { afterFirstPlan, FIRST_PLAN_ID, SAVED_LINE, type Cycle, type MessageResult, type Preference } from "./cycle";
-import { changedFact, hasFacts, shortFacts, type Facts, type PlanFacts, type Short } from "./facts";
+import { changedFact, hasFacts, searchOf, shortFacts, type Facts, type PlanFacts, type Short } from "./facts";
 import { FIRST_PLAN_CLOSE, firstPlanMessage, keptFacts } from "./keep";
 import { linkLast } from "./render";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
@@ -55,9 +55,15 @@ export function withShortLines(view: string | null, short: readonly Short[], dat
 export const SEND_PLAN = "Send message to the family word for word as one message, only to the people in send_to; it holds the only link they need. Then end your turn.";
 /** What an answer's facts carry beyond the plan's (factsSay): each tracked person's day totals, a target still missed, and what
  *  the plan left out. */
-export type FactsExtra = { numbers?: boolean; short?: boolean; leftOut?: boolean };
-export const factsExtra = (f: PlanFacts): FactsExtra => ({ ...(f.nutrition?.length ? { numbers: true } : {}), ...(f.still_short?.length ? { short: true } : {}),
-  ...(f.left_out?.length ? { leftOut: true } : {}) });
+export type FactsExtra = { numbers?: boolean; short?: boolean; leftOut?: boolean; search?: { who: string; need: string }[] };
+export const factsExtra = (f: PlanFacts): FactsExtra => {
+  const search = (f.still_short ?? []).flatMap((x) => { const s = searchOf(x); return s ? [s] : []; });
+  return { ...(f.nutrition?.length ? { numbers: true } : {}), ...(f.still_short?.length ? { short: true } : {}),
+    ...(f.left_out?.length ? { leftOut: true } : {}), ...(search.length ? { search } : {}) };
+};
+/** A target said short for the first time (owner, 22 Dec; live 32: told "not reachable", the Butler never searched): one line. */
+export const searchSay = (who: string, need: string): string =>
+  ` ${who}'s ${need} is short for the first time: call search_meal_options { who: "${who}", need: "${need}" } now, offer its dishes to the family in this same reply, and on a yes keep them and update ${who}'s planned meals ahead.`;
 /** After the first plan (owner 19 Dec: "After the first plan is made, everything is dynamic"): how the Butler answers `facts`.
  *  `withAsk`: the answer's `message` is the Meal Planner's own question (the grocery question), posted as written. `extra`: the
  *  nutrition facts it carries (owner 20 Dec: plain numbers; the plates and numbers stay on the Week page). */
@@ -74,6 +80,7 @@ export const factsSay = (withAsk: boolean, extra: FactsExtra = {}): string =>
   (extra.numbers ? " `nutrition` is each tracked person's whole-day totals for each date in `meals` (every meal of that day): give a number only as given there, never one of your own." : "") +
   (extra.short ? " `still_short` is a target still missed: say its `fact` once, plainly, keeping its numbers and days; never per day, never as progress." : "") +
   // Owner, 21 Dec: what the planner left out, as it wrote it, with code's numbers; how to put it to the family is the Butler's own.
+  (extra.search ?? []).map((x) => searchSay(x.who, x.need)).join("") +
   (extra.leftOut ? " `left_out` is what the planner could not fit and why, with code's day totals where given: tell them plainly; nothing changes unless they ask." : "") +
   (withAsk ? " `message` is the Meal Planner's own question, not part of these facts: it goes exactly as written, as its own message; never repeat or reword it in your answer." : "");
 /** The planner's own question (the grocery question) when it rides with an answer after the first plan: alone in `message`. */

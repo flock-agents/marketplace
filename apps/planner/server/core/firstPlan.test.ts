@@ -11,6 +11,7 @@ import { PLAN_NOT_READY } from "./cycle";
 import { catalogNumbers } from "./catalog";
 import { weekdayLong } from "../dates";
 import { keptFacts } from "./keep";
+import { searchSay } from "./routes";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const FROM = "2026-12-02"; // Wednesday
@@ -523,6 +524,27 @@ describe("the nutrition offer and the read-back", () => {
       const r = await k.op("update_plan", { change: "papad with Friday lunch", meals: [{ date: "2026-12-04", meal: "Lunch" }] });
       expect(r.facts.changed.map((m: { date: string }) => m.date)).toEqual(["2026-12-04"]);
       expect(short(r).flatMap((x: { dates: string[] }) => x.dates)).toEqual(["2026-12-02", "2026-12-03", "2026-12-04"]);
+    });
+
+    // Owner, 22 Dec (live 32 t4, t5: told "not reachable", the Butler never called search_meal_options): the first time a target
+    // is said short, the answer's facts_say tells the Butler to search for it; said again (numbers changed) or not said, nothing.
+    it("the first shortfall of a target tells the Butler to search for it; a later one does not (beta.14)", async () => {
+      const lunch = { meals: day("2026-12-04", ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"]).filter((m) => m.meal === "Lunch").map((m) => ({ ...m, dishes: [...m.dishes, "Papad"], plates: m.plates.map((p) => ({ ...p, dishes: [...p.dishes, "Papad"] })) })) };
+      const model = fakeModel({ plan: [dinner, lunch], numbers: [numbersFor] });
+      const k = await tracked(model, TARGET);
+      const line = searchSay("Appa", "at least 200 g protein a day");
+      expect(line).toBe(` Appa's at least 200 g protein a day is short for the first time: call search_meal_options { who: "Appa", need: "at least 200 g protein a day" } now, offer its dishes to the family in this same reply, and on a yes keep them and update Appa's planned meals ahead.`);
+      const first = await k.op("update_plan", paneer);
+      expect(short(first).length).toBe(1);
+      expect(first.facts_say).toContain(line);
+      expect(JSON.stringify(first.facts)).not.toContain("search");
+      // Said before, its numbers since changed: said again, with no search line.
+      const cur = k.planner.week.households.load();
+      const said = cur.setup.shortSaidAs!;
+      k.planner.week.households.save({ ...cur, setup: { ...cur.setup, shortSaidAs: Object.fromEntries(Object.entries(said).map(([key, v]) => [key, { ...v, sig: "changed" }])) } }, "test");
+      const again = await k.op("update_plan", { change: "papad with Friday lunch", meals: [{ date: "2026-12-04", meal: "Lunch" }] });
+      expect(short(again).length).toBe(1);
+      expect(again.facts_say).not.toContain("search_meal_options");
     });
 
     it("update_plan for an unrelated change that already fits says no standing gap (review I2b)", async () => {
