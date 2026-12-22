@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent } from "react";
-import { Button, Empty, ErrorCard, Icon, Page, Skeleton, kitFetch, label, safeHref, useNow } from "../flock/ui";
+import { Button, Empty, ErrorCard, Icon, Page, Skeleton, kitFetch, label, safeHref, useBackClose, useNow } from "../flock/ui";
 import { useApi, dMon } from "./shared";
 import { formatMoney } from "./route-model";
 import { photoSrc } from "./photo";
@@ -76,6 +76,7 @@ function RowPhoto({ o, onBad }: { o: Opt; onBad: (photo: string) => void }) {
 function Lightbox({ o, start, onClose, onBad }: { o: Opt; start: number; onClose: () => void; onBad: (photo: string) => void }) {
   const [i, setI] = useState(start);
   const n = o.photos.length;
+  useBackClose(true, onClose);   // shown only while open: Back closes the photos, never the app
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
