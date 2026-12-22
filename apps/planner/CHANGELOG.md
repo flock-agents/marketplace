@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.10
+
+- The Butler is told in planner_tell, planner_update_plan and planner_plan themselves that a wish or target for how someone eats changes their planned meals ahead (update_plan over every planned day ahead for a daily target, never a week replan), and never to say meals changed unless update_plan changed them. The plan prompt puts a person's own habit or wish for a meal before a complete plate, what a dish is eaten with and variety, and a request for some people changes only their plates.
+
 ## 5.8.0-beta.9
 
 - The planner plans with GPT-6.2 Sol (the best tier, medium thinking) on a prompt rewritten from first principles, with a weekly spread line (no dish more than twice in a week unless the family asks) and a pairing line (each dish with what it is eaten with). Nothing scores, revises or finds dishes for its plan any more: the plan goes out as planned, and code's findings on it go to the log only. update_plan no longer offers found dishes, and planner_tell no longer takes keep_dishes.

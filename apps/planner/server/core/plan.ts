@@ -44,6 +44,8 @@ const MEAL_RULES = `What a good plan is:
   grain or flour than theirs only where they eat it or a need asks, on that person's plate. A plate is complete with its staple, a
   main and what the family usually adds, and stays about that person's usual size: a dish added takes the place of part of it.
   Each dish comes with what it is eaten with in the family's cuisine.
+  A person's own habit or wish for a meal comes first on their plate: a complete plate, what a dish is eaten with and the week's
+  variety work within it, never against it.
 - Fair to each person. Someone's own dish (their usual dish, what a diet, a visitor or a need requires) is one more dish on their
   plate only, beside the family's meal, never replacing it. A dish one person likes or asks for is made for everyone at a meal where
   this family eats that kind of dish, in place of a dish of the same role; only someone it breaks or who strongly dislikes it gets a
@@ -65,8 +67,8 @@ When these pull against each other, this order wins: the family's hard needs, fi
 asked); then what the family asks for now, at the meals it names; then their lasting wishes and soft needs; then nutrition targets;
 then variety and the fewest dishes.
 
-A request changes only the meals it names, and in them only what it asks: every other plate stays as it is, unless a hard rule
-breaks on it or an asked dish reaches it because the meal is cooked once. Asking for one dish instead of another means the swap,
+A request changes only the meals it names, and in them only what it asks; a request for some people changes only their plates.
+Every other plate stays as it is, unless a hard rule breaks on it. Asking for one dish instead of another means the swap,
 not both. Findings, when given, are code's observations; they may be wrong or not matter.
 
 What you return: every meal listed to plan, under its exact id ("date|Meal"), a meal nobody cooks too (its status, no dishes).

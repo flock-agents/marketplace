@@ -64,8 +64,10 @@ describe("fix round 6", () => {
 
 // Fix round 31 (live 24 t12: Ekta's plate, nobody asked about it, was swapped to meet a saved wish).
 describe("a plate this request does not ask about", () => {
-  it("stays as it is in the plan unless a hard rule breaks on it or an asked dish reaches it because the meal is cooked once", () => {
+  // Live 30 t12 (5.8.0-beta.10): curd rice asked for Anay went on Ekta's plate too; a request for some people changes only theirs.
+  it("stays as it is in the plan unless a hard rule breaks on it; a request for some people changes only their plates", () => {
     const p = flat(planPrompt({ household: HOME, today: "2026-12-01", targets: [], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 } as never).system);
-    expect(p).toContain("every other plate stays as it is, unless a hard rule breaks on it or an asked dish reaches it because the meal is cooked once.");
+    expect(p).toContain("a request for some people changes only their plates. Every other plate stays as it is, unless a hard rule breaks on it.");
+    expect(p).not.toContain("an asked dish reaches it because the meal is cooked once");
   });
 });
