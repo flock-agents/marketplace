@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.4
+- Release of the betas below as a plain version.
+
 ## 1.1.4-beta.1
 
 - **Pace check, morning plan and weekly review:** the coach decides whether, what and how to tell the person, from the facts it reads. It is no longer told to send a message each time, and may stay quiet. The day plan and the planned meals are set in the app as before.

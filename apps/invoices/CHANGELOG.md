@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.1
+- Release of the betas below as a plain version. Needs Flock 0.35.1 or later.
+
 ## 1.2.1-beta.1
 
 - Needs Flock 0.35.1-beta.2 or later (`minFlockVersion`) for `useBackClose` in its component library.

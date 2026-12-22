@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.8
+- Release of the betas below as a plain version. Needs Flock 0.35.1 or later.
+
 ## 1.2.8-beta.1
 
 Needs Flock 0.35.1-beta.2: Flock keeps the marks in its own world of the page.

@@ -3,7 +3,7 @@
   "slug": "linkedin",
   "icon": "icon.svg",
   "description": "Read notifications, browse feed, publish posts, send messages, check messages, monitor post comments, and reply to comments on LinkedIn",
-  "version": "1.2.8-beta.1",
+  "version": "1.2.8",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -11,7 +11,7 @@
     "linkedin",
     "professional"
   ],
-  "minFlockVersion": "0.35.1-beta.2",
+  "minFlockVersion": "0.35.1",
   "tier": "installable",
   "requires": [
     {

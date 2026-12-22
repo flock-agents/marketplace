@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.3.3
+- Release of the betas below as a plain version.
+
 ## 3.3.3-beta.1
 
 - A run that read your mail no longer posts a line about each mail, or that no drafts were made. A draft shows itself; mail that needs no reply is not news.

@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.8.0
+- Release of the betas below as a plain version. Needs Flock 0.35.1 or later.
+
 ## 5.8.0-beta.17
 
 - Ingredient numbers come from two bundled tables only: USDA FoodData Central (public domain) and the UK's CoFID 2021 (McCance and Widdowson's Composition of Foods Integrated Dataset, Open Government Licence v3.0), which holds the Indian foods a UK kitchen buys (paneer, the dals, chapati flour, gram flour). The IFCT 2017 and Indian Nutrient Databank table is gone, with every value and name taken from it (IFCT's copyright forbids electronic reproduction for a product; the INDB repository carries no licence). Indian kitchen words ("toor dal", "besan", "atta", "jeera", "dahi") still find their food, through the app's own short list of other names. The catalog's numbers were built again from the two tables: recipe dishes from their recipes, the other dishes' ingredients picked again (a few mis-picks set by hand: bread is white bread, goat is lamb, pointed gourd is parwal); paneer dishes rise (CoFID's paneer is 328 kcal and 26 g protein per 100 g) and dal fibre rises (USDA's whole-seed fibre stands in where CoFID gives none).
