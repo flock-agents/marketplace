@@ -11,7 +11,7 @@
     "linkedin",
     "professional"
   ],
-  "minFlockVersion": "0.35.1",
+  "minFlockVersion": "0.35.1-beta.2",
   "tier": "installable",
   "requires": [
     {

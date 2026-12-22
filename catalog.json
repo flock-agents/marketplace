@@ -164,7 +164,7 @@
       "path": "skills/gmail",
       "latestVersion": "1.6.12-beta.1",
       "latestTag": "gmail-v1.6.12-beta.1",
-      "minFlockVersion": "0.35.1",
+      "minFlockVersion": "0.35.1-beta.2",
       "publishedAt": "2026-08-14T10:00:00Z",
       "updatedAt": "2026-12-22T00:00:00Z"
     },
@@ -339,7 +339,7 @@
       "path": "skills/linkedin",
       "latestVersion": "1.2.8-beta.1",
       "latestTag": "linkedin-v1.2.8-beta.1",
-      "minFlockVersion": "0.35.1",
+      "minFlockVersion": "0.35.1-beta.2",
       "publishedAt": "2026-08-19T05:23:00Z",
       "updatedAt": "2026-12-22T00:00:00Z"
     },

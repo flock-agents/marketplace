@@ -4,13 +4,13 @@
   "sourceVersion": "1.2.8-beta.1",
   "sourceTag": "linkedin-v1.2.8-beta.1",
   "files": {
-    "CHANGELOG.md": "3537351bc92050d8965caf6c359a484a71d13dd749520e5d255c6eed08774093",
+    "CHANGELOG.md": "03f31bc1d7456a88e68f434c41da2785c9041f1f2ea5dab7c64da9e7d2fd9c6e",
     "icon.svg": "6e004c7bf1433180d3f374e267ffa045f376badfe89c7c681afad954d0a13e4e",
     "DISCOVERY.md": "1102d743f59e08aa4407d42935260df8936c796d230c03ef5b1ee48c0575c51a",
     "scripts/linkedin.ts": "fa9e1b1f85c3d93060c363ebba218205a588e64ec23854758835d8e96ef8b9cc",
     "scripts/linkedin-comments-page.ts": "705c93dac0444322d1899fd872c06f412313229a5a7fd2700743c21180d97e6f",
     "scripts/linkedin-exec.sh": "ea63f13d18b1f2f011a1813c2ebbcf6a4be6f426d77f7bc37c32152c0d657dec",
-    "flock.skill.json": "2eef20a5662e69de9e39dc39820425edd825f0aca8d15e431c02064337960812",
+    "flock.skill.json": "26770dff9387122ee4dca90f5bc9ab7d21035f9d295c5afa589f1702d32b9ccb",
     "instructions.md": "3c380c9b1ac574cfdce60f86b575f7166fc04a20210f0b5b1eefceaff30802b2"
   }
 }

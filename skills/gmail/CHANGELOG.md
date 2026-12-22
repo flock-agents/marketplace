@@ -2,7 +2,7 @@
 
 ## 1.6.12-beta.1
 
-Needs Flock 0.35.1: Flock keeps the marks in its own world of the page.
+Needs Flock 0.35.1-beta.2: Flock keeps the marks in its own world of the page.
 
 - What a script marks for Flock's next click (Send, a draft's body, a menu item) is kept out of the page's sight instead of in a `data-flock-target` attribute the page could see. Same element, same real click.
 
