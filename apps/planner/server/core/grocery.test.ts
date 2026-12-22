@@ -7,6 +7,7 @@ import { connectorOf, GROCERY_DUE, setupFocus } from "../setupFocus";
 import { routineEnv } from "../routines/ctx";
 import { reminder } from "../routines/reminders";
 import { getHouse, houseView } from "../family";
+import { _liveShopsFromForTesting, readConnectedShops } from "../liveShops";
 import { house } from "../db/schema";
 import { fakeModel, told } from "./fakeModel.fixture";
 import { adultsToConnect, appName, askedApp, connectNamedAsk, connectionsOf, namesShopApp, ownAsk, personOf, planningAdults } from "./grocery";
@@ -241,6 +242,21 @@ describe("every planning adult connects their own (family-a)", () => {
     expect(jaya.focus).toContain(ASKS("Jaya", "Navi's Zepto is connected. Want to connect your own Zepto too?"));
     // A sign-in naming Navi with no relation resolves the way the chat does.
     expect(personOf(k.planner.week.households.load(), "Navi")).toBe("husband");
+  });
+
+  it("Flock says whose the ready account is (owner 22 Dec): the spouse's Zepto is credited to him, he is not asked, the owner is", async () => {
+    const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
+    k.planner.week.households.save(familyA(), "test");
+    await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent");
+    _liveShopsFromForTesting(null);
+    try {
+      await readConnectedShops(k.kit.db, async () => [{ skillId: "zepto", ready: true, people: [{ person: "u-navi", name: "Navi" }] }]);
+      expect(houseView(getHouse(k.kit.db)).connections).toEqual([{ app: "zepto", person: "husband" }]);
+      const navi = await k.op("tell", { lines: [said("thanks", "Navi", 15, "husband")] }, "navi-agent");
+      expect(navi.focus ?? "").not.toContain("connect your own Zepto");
+      const jaya = await k.op("tell", { lines: [said("hello", "Jaya", 20)] }, "jaya-agent");
+      expect(jaya.focus).toContain(ASKS("Jaya", "Navi's Zepto is connected. Want to connect your own Zepto too?"));
+    } finally { _liveShopsFromForTesting(null); }
   });
 
   it("the spouse's Butler copying the house's Zepto (exactly Jaya's, no sign-in) is not his: he is still asked", async () => {

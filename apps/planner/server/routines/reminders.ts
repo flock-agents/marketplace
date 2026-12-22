@@ -116,6 +116,7 @@ export async function topUpAhead(ctx: RoutineCtx, now: Date): Promise<void> {
  *  the wake only counts the morning it was given, so a question alone never wakes it more often than that count allows. */
 async function remind(ctx: RoutineCtx, which: Which, now: Date): Promise<void> {
   const { db } = ctx.kit;
+  await routineEnv.shops?.();
   const date = addDays(todayStr(now), 1);
   const { connected } = shoppingApps(db);
   const week = routineEnv.week;

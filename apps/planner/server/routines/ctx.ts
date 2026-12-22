@@ -31,4 +31,5 @@ export async function wake(ctx: RoutineCtx, message: string, data: unknown): Pro
 
 /** What a routine needs of the app's environment that its context does not carry, set at boot: the app's own path, the week's
  *  readers, the cycle that plans the week, and the order jobs the daily order clock arms again. */
-export const routineEnv: { basePath: string; week?: WeekDeps; cycle?: Cycle; orderJobs?: { ran(): Promise<void> } } = { basePath: "/" };
+export const routineEnv: { basePath: string; week?: WeekDeps; cycle?: Cycle; orderJobs?: { ran(): Promise<void> };
+  /** Asks Flock again which grocery apps are connected (liveShops.ts): a routine run comes in by no route of the app's. */ shops?: () => Promise<void> } = { basePath: "/" };
