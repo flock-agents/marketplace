@@ -261,3 +261,27 @@
 .pl-obj svg { display: block; overflow: visible; }
 
 @keyframes pl-show { from { opacity: 0; } to { opacity: 1; } }
+
+/* Week (owner, 22 Dec): stage's list. A meal's dishes in its open panel, a dish per line with its Edit at the end. */
+.pl-dish { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; font-size: 14.5px; color: var(--ink); }
+/* Today's meals already over: the row's words in the muted ink, its bar lighter. Still tappable. */
+.pl-past { color: var(--ink-4); }
+.fl-sch-item:has(.pl-past) .fl-sch-in > i { background: var(--line-2); }
+/* The Plates row under a day's meals: the people's names, a chevron; on a big day no bar. */
+.pl-plates-names { font-weight: 500; }
+.fl-sch-main b:has(.pl-plates-names) { font-weight: 500; }
+.fl-sch-big .fl-sch-main b:has(.pl-plates-names) { font-size: 15px; letter-spacing: normal; }
+.fl-sch-big .fl-sch-item:has(.pl-plates-names) .fl-sch-in > i { background: transparent; }
+.pl-plates-go { display: inline-grid; place-items: center; width: 28px; height: 40px; color: var(--ink-3); cursor: pointer; }
+.fl-sch-big .fl-sch-trail:has(.pl-plates-go) { padding-right: 12px; }
+
+/* A day's Plates page: "‹ Week", the day's title, then the tabs. */
+.pl-plates-page { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+.pl-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 44px; padding: 0 10px 0 0; margin-left: -6px;
+  font: 600 16px var(--body); color: var(--ink); text-decoration: none; border-radius: 10px; }
+.pl-back:hover { background: var(--hover); }
+.pl-back:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
+.pl-plates-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0 6px; }
+.pl-plates-title h1 { margin: 0; font: 560 30px/1.1 var(--body); letter-spacing: -.045em; color: var(--ink); }
+.pl-plates-today { color: var(--ua); }
+.pl-plates-title small { font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }

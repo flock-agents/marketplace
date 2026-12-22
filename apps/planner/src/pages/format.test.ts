@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { APP_NAMES, SUBSCRIPTION_UNNAMED, TAG_TEXT } from "../../server/db/constants";
 import { agentName, cartNote, cartTitle, debouncePicks, dishNote, eventRows, forText, itemCallout, itemSubtitle, orderLabel, orderRow, outsideText, pantryTabs,
   mealLines, patternFields, patternSource, pickerItems, recipeSourceLabel, statusTone, subscriptionTag, syncPicker, TAG_TONES, textList, weekTitle,
-  linkWeek, plannedText, slotLabel, weekToOpen } from "./format";
+  linkWeek, plannedText, platesDate, platesLink, slotLabel, weekToOpen } from "./format";
 
 describe("mealLines", () => {
   const everyone = ["Shiva", "Agastya", "Meera"];
@@ -314,6 +314,20 @@ describe("the Week page's week", () => {
     expect(linkWeek("#/week")).toBeNull();
     expect(linkWeek("#/week?week=2026-11-24")).toBeNull();
     expect(linkWeek("#/week?week=2026-02-30")).toBeNull();
+  });
+
+  it("titles today + 6 days by their range, across a Monday too", () => {
+    expect(weekTitle("2026-12-22")).toBe("22 – 28 Dec");
+    expect(weekTitle("2026-12-29")).toBe("29 Dec – 4 Jan");
+  });
+
+  it("links a day's Plates page and reads the day back", () => {
+    expect(platesLink("2026-12-22")).toBe("#/plates?date=2026-12-22");
+    expect(platesDate(platesLink("2026-12-22"))).toBe("2026-12-22");
+    expect(platesDate("#/plates?x=1&date=2026-12-23")).toBe("2026-12-23");
+    expect(platesDate("#/plates")).toBeNull();
+    expect(platesDate("#/plates?date=2026-02-30")).toBeNull();
+    expect(platesDate("#/week?date=2026-12-22")).toBeNull();
   });
 
   it("opens this week, unless nothing is planned in it from today on and the planned week has meals", () => {

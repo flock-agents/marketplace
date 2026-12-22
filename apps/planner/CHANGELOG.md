@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.16
+
+- The Week page is stage's week list again, always for today and the next six days (both weeks read when the range crosses a Monday; no week stepper): Today and Tomorrow big, later days compact, empty days folded, a meal opening in place to edit. Today's meals already over by the viewer's clock (Breakfast after 10 am, Lunch and the Snack box after 2 pm, Dinner after 8 pm) are greyed. With nutrition on, a Plates row under each day's meals (the people's names, a chevron) opens that day's Plates page (`#/plates?date=…`, "‹ Week" back): the per-person view as before (Menu and a tab per person, the numbers card, the drawn plate per meal, portion steppers, the add sheet), without the day strip and without today's meals already over; the day's numbers are unchanged.
+
 ## 5.8.0-beta.15
 
 - search_meal_options offers up to 6 dishes, at most 2 per meal, richest in the nutrient first (lightest for an at-most limit, as found with no target); the find call names about 3 dishes for each meal asked (live 33: 3 dishes, one per meal, and the plan put the one new breakfast at 4 breakfasts).

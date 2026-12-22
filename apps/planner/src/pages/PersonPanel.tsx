@@ -1,4 +1,4 @@
-// The Week page's person tabs (owner, 18 Dec; mockup "Meal Planner — plates and nutrition (v2)"): one tab per person of the house
+// The Plates page's person tabs (owner, 18 Dec; on a page of its own per day since 22 Dec; mockup "Meal Planner — plates and nutrition (v2)"): one tab per person of the house
 // (their bird and name, a dot when off or meeting a number they stated that day), and the tab's panel: the day's numbers card
 // (calories as one number, protein, carbs, fat and fibre as tiles, a bar only for a number the family stated), the quiet line on
 // what − and + do, then a card per meal: the drawn plate, the meal's numbers, each dish a row with that person's portion and − n +
@@ -177,10 +177,11 @@ function MealCard({ name, meal, infant, phone, changed, busy, onStep, onAdd }: {
 }
 
 /** A person's tab panel for the picked day: the header (name, day, their stated numbers), the numbers card, the portions line,
- *  then a card per meal. `changed`: the dish just changed ("slot|dish" or "slot|#id"), tinted with its line. */
-export function PersonView({ day, title, phone, changed, busy, onStep, onAdd }: {
+ *  then a card per meal. `changed`: the dish just changed ("slot|dish" or "slot|#id"), tinted with its line. `past`: a meal left
+ *  out of the cards (today's meals already over, on the Plates page); the numbers card still counts the whole day. */
+export function PersonView({ day, title, phone, changed, busy, onStep, onAdd, past }: {
   day: PersonDay; title: ReactNode; phone: boolean; changed: string | null; busy: boolean;
-  onStep: (slot: string, dish: PlateDish, dir: 1 | -1) => void; onAdd: (slot: string) => void;
+  onStep: (slot: string, dish: PlateDish, dir: 1 | -1) => void; onAdd: (slot: string) => void; past?: (slot: string) => boolean;
 }) {
   // An infant is not counted (owner, 16 Dec): their plates show what is on them, no numbers and no portions.
   const infant = notCounted(day.person);
@@ -192,7 +193,7 @@ export function PersonView({ day, title, phone, changed, busy, onStep, onAdd }: 
       {infant ? null : day.empty || day.notReady ? <span className="pl-quiet">{day.empty ? "Nothing planned for them this day." : "Numbers not ready yet."}</span> : <NumbersCard day={day} />}
       {day.empty ? null : <span className="pl-quiet">{assumedText(day.person.stage)}</span>}
       <div className="pl-meals">
-        {day.meals.map((m) => {
+        {day.meals.filter((m) => !past?.(m.slot)).map((m) => {
           const at = changed?.startsWith(`${m.slot.trim().toLowerCase()}|`) ? changed.slice(m.slot.trim().length + 1) : null;
           return <MealCard key={m.slot} name={day.person.name} meal={m} infant={infant} phone={phone} changed={at} busy={busy}
             onStep={(d, dir) => onStep(m.slot, d, dir)} onAdd={() => onAdd(m.slot)} />;

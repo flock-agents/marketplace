@@ -274,6 +274,14 @@ export function linkWeek(hash: string): string | null {
   return w && addDays(w, 0) === w && weekdayOf(w) === "Mon" ? w : null;
 }
 
+/** A day's Plates page (owner, 22 Dec): "#/plates?date=2026-12-22". */
+export const platesLink = (date: string): string => `#/plates?date=${date}`;
+/** The day a Plates page link names, or null when it names none (or not a real date). */
+export function platesDate(hash: string): string | null {
+  const d = /^#\/plates\?(?:.*&)?date=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(hash)?.[1];
+  return d && addDays(d, 0) === d ? d : null;
+}
+
 /** The week the Week page opens on: this week, unless nothing is planned in it from today on and the planned week (the link's,
  *  else next week) has meals. Null while either is still loading. */
 export function weekToOpen(o: { thisWeek: string; today: string; planned: string; current: { days: { date: string; meals: unknown[] }[] } | null;
