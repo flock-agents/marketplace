@@ -1,6 +1,9 @@
 // The one cycle, behind every write of meaning: a message from the family (update, feedback, setup) is read into the household
 // model, and when meals are planned the plan is checked against it and fixed; a range is planned the same way. Each run returns
 // its trace (the steps it took), so tests can hold the single pipeline.
+import { PLAN_DAYS_MAX } from "../db/constants";
+import { norm } from "./catalog";
+import { findDishes, offeredFound, optionOf, optionsSay, peopleFor, targetOfNeed, type FoundDish, type MealOption } from "./find";
 import { addDays, mondayOf, weekdayLong, weekdayOf } from "../dates";
 import { amountText, andList, NUTRITION_OFFER, readBack, WEEK_PLANNED, WEEK_PLANNED_QUESTION } from "../messages";
 import type { Ask } from "./ask";
@@ -240,6 +243,8 @@ export type CycleDeps = {
   /** Keep the numbers the family gave a dish (dishBook.ts setFamilyNumbers): the dish's numbers as kept, null when it was not kept. */
   setNumbers?: (x: { dish: string; unit?: Measure; meal?: string; numbers: Numbers; ingredients?: IngredientGrams[] }, by: string) => DishNumbers | null;
   /** The family's prep habits (prep.ts), and keeping one they said. */
+  /** Keep found dishes the family said yes to as their own (dishBook.ts keepFoundDishes): the names kept. */
+  keepFound?: (found: readonly FoundDish[], by: string) => string[];
   prepHabits?: () => PrepHabit[];
   setPrepHabit?: (h: PrepHabit, by: string) => void;
   log: (line: string) => void;
@@ -956,6 +961,37 @@ export function cycle(d: CycleDeps) {
       ...h.tree.flatMap((n) => (n.targets ?? []).map((t) => ({ id: t.id, who: whose(n.id), kind: "target" as const,
         what: [typeof t.min === "number" ? `at least ${t.min}` : "", typeof t.max === "number" ? `at most ${t.max}` : ""].filter(Boolean).join(", ") + ` ${LABEL[t.nutrient]} a day` })))];
   };
+  /** The last search_meal_options answer's dishes, by name: a keep takes from these (nothing is saved before a yes). */
+  const lastFound = new Map<string, FoundDish>();
+  /** search_meal_options (owner, 22 Dec): new dishes for a need, for a person or the family, at the meals named (none: every meal).
+   *  Saves nothing and changes no meal (find.ts). */
+  async function searchMealOptions(o: { who: string; need: string; meals: string[] }): Promise<{ ok: true; options: MealOption[]; say: string } | { ok: false; reason: string }> {
+    const stored = d.households.load(), h = stored.household, today = d.today();
+    const ref = o.who.trim().toLowerCase();
+    const family = ["", "family", "everyone", "household"].includes(ref);
+    const node = family ? null : h.tree.find((n) => n.kind !== "household" && (n.id.toLowerCase() === ref || n.name.trim().toLowerCase() === ref));
+    if (!family && !node) return { ok: false, reason: `who must be someone in the family (${h.tree.filter((n) => n.kind !== "household").map((n) => n.name).join(", ")}) or "family"` };
+    const all = h.routine.meals.map((m) => m.name);
+    const meals = o.meals.length ? o.meals.map((m) => all.find((x) => x.trim().toLowerCase() === m.trim().toLowerCase()) ?? m.trim()) : all;
+    const who = node ? [node.id] : [];
+    const plan = d.plans.list(today, addDays(today, PLAN_DAYS_MAX - 1)).map(asPlanned);
+    const familyDishes = [...(d.dishNames?.() ?? []), ...history(today).flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)])];
+    const src = d.numbers?.ingredients;
+    const found = await findDishes(d.ask, { household: h, need: o.need, who, meals, plan, familyDishes, ...(src?.search ? { search: src.search } : {}),
+      ...(src ? { src } : {}), ...(d.contents ? { has: (x: string) => d.contents!.of(x) } : {}), log: d.log });
+    const target = targetOfNeed(h, who, o.need), offered = offeredFound(found, target);
+    lastFound.clear();
+    for (const f of offered) lastFound.set(norm(f.dish), f);
+    const people = peopleFor(h, who, (await d.facts?.().catch(() => null)) ?? null);
+    return { ok: true, options: offered.map((f) => optionOf(f, people)), say: optionsSay(offered, target) };
+  }
+  /** search_meal_options keep: the family said yes to these of its last answer's dishes; they become the family's own. */
+  function keepMealOptions(dishes: string[], by: string): { ok: true; kept: string[] } | { ok: false; reason: string } {
+    const found = dishes.map((x) => lastFound.get(norm(x)));
+    const missing = dishes.filter((_, n) => !found[n]);
+    if (missing.length) return { ok: false, reason: `not in the last search_meal_options answer: ${missing.join(", ")} (keep names its dishes as it named them; search again if it was before)` };
+    return { ok: true, kept: d.keepFound ? d.keepFound(found as FoundDish[], by) : [] };
+  }
   /** get_plan (owner, 21 Dec): read only. The plan for the days asked, each tracked person's day totals, and the saved preferences
    *  (by id, so a remove can name one). */
   function getPlan(from: string, days: number): { facts: Pick<Facts, "meals" | "week_link" | "nutrition">; preferences: SavedPreference[] } {
@@ -1962,6 +1998,7 @@ export function cycle(d: CycleDeps) {
   const idle = (): Promise<void> => Promise.all([running, updating]).then(() => undefined);
   return { message: inTurn(message), planRange: inTurn(planRange), updatePlan, topUp: inTurn(topUp), savedMessage, planFacts,
     setTracking: inTurn(setTracking), sizeMeal: inTurn(sizeMeal), idle, getPlan,
+    searchMealOptions: inTurn(searchMealOptions), keepMealOptions: inTurn(async (dishes: string[], by: string) => keepMealOptions(dishes, by)),
     savePreference: inTurn(async (p: Preference, by: string) => savePreference(p, by)), removePreference: inTurn(async (id: string, by: string) => removePreference(id, by)) };
 }
 export type Cycle = ReturnType<typeof cycle>;

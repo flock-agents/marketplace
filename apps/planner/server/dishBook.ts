@@ -49,6 +49,38 @@ function addLibrary(tx: Db, dish: string, meal: string, by: string, changes: Cha
   return libraryOf(row);
 }
 
+/** The origin of a found dish the family said yes to (core/find.ts search_meal_options): one of theirs from then on. Older rows
+ *  (5.8.0-beta.5 to beta.8) carry it too, and read the same. */
+export const TAKEN_UP = "suggestion_kept";
+
+/** Keep the found dishes the family said yes to (search_meal_options keep, owner 22 Dec) as their own dishes at the meal found for,
+ *  with one unit's numbers (and ingredients) and what it contains, untried. A dish the book has already is made theirs (an old
+ *  suggestion or planner-made row) and only gets numbers it lacked. The names kept, as the book keeps them. */
+export function keepFoundDishes(db: Db, found: readonly { dish: string; meal: string; unit: Measure; per: DishNumbers["per"]; contains: string[]; ingredients?: IngredientGrams[] }[],
+  by: string, emit?: Emit): string[] {
+  const changes: Change[] = [];
+  const kept = db.transaction((t) => {
+    const tx = t as unknown as Db;
+    return found.flatMap((f) => {
+      if (!f.dish.trim() || !f.meal.trim()) return [];
+      const numbers = JSON.stringify({ unit: f.unit, per: f.per, from: "model", ...(f.ingredients?.length ? { ingredients: f.ingredients } : {}) } satisfies DishNumbers);
+      const rows = rowsByKey(tx, f.dish);
+      if (rows.length) {
+        const theirs = rows.every((r) => !r.suggested && r.origin !== PLANNER_MADE && r.origin !== "planner_suggested");
+        const set: Partial<LibraryRow> = { ...(theirs ? {} : { suggested: 0, origin: TAKEN_UP }), ...(rows.some((r) => numbersOfRow(r)) ? {} : { nutrition: numbers }) };
+        if (Object.keys(set).length) updateLibraryByName(tx, f.dish, set, by, changes);
+        return [rows[0].name];
+      }
+      const row = tx.insert(library).values({ key: dishKey(f.dish), slot: f.meal, name: f.dish.trim(), origin: TAKEN_UP, suggested: 0, untried: 1, nutrition: numbers,
+        contains: JSON.stringify(uniq(f.contains)), contains_read: JSON.stringify({ from: "model" }), updated_by: by }).returning().get();
+      changes.push(["library", row.id, "insert", by]);
+      return [row.name];
+    });
+  });
+  if (emit) for (const c of changes) emit(...c);
+  return kept;
+}
+
 /** What the book reads of a dish: its video and ratings, the same on each of its library rows. */
 export type BookRow = Pick<LibraryDish, "name" | "video_url" | "video_title" | "video_thumbnail" | "rating" | "rating_note" | "rated_on" | "rated_by" | "ratings">;
 export type DishVideo = { url: string; title: string | null; thumbnail: string | null };

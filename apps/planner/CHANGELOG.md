@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.13
+
+- New Butler tool search_meal_options { who, need, meals? }: a web search and one model call name new dishes for a need; code drops any a saved rule keeps off the people it is for, works out their numbers from the ingredient path and answers the top 3 (richest for an at-least target, lightest for an at-most one). It saves nothing; on a yes, `keep` makes the chosen ones the family's own dishes and the Butler calls update_plan.
+
 ## 5.8.0-beta.12
 
 - The plan prompt drops the weekly spread line and the pairing line (replay 32: a person's own meal habits held in every run without them; dishes repeat more).

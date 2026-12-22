@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.8.0-beta.12",
+  "version": "5.8.0-beta.13",
   "minFlockVersion": "0.35.0",
   "type": "fullstack",
   "access": "private",
@@ -615,6 +615,22 @@
           },
           "additionalProperties": false
         }
+      },
+      {
+        "name": "search_meal_options",
+        "description": "Finds new dishes for a need, checked against the family's saved rules and with their numbers; saves nothing and changes no meal. { who: a person's name or \"family\", need: what the dishes are for in plain words (\"more protein to reach 80 g a day\", \"more variety at breakfast\"), meals?: the meals (none: any), keep?: on a yes, the dishes the family chose, as the last answer's options name them }. Answers { ok, options: [{ dish, meal, one, portions? }], say, keep_say? }: at most 3 dishes, one: a unit's numbers, portions: each tracked person's portion and its numbers; say: one plain line you can use. With keep, it saves those as the family's own dishes and answers { ok, kept, kept_say }.",
+        "use": "When the planner's answer says a person's target can't be reached with the family's meals, call search_meal_options once for that target, offer its dishes to the family in one message (their names and what each adds), and on a yes save them and update that person's planned meals ahead to use them. Once per target: don't search again for the same shortfall unless the family asks. The family can also ask for new dishes any time (\"find something new for breakfast\"): same tool.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "who": { "type": "string", "description": "The person's name, or \"family\"." },
+            "need": { "type": "string", "description": "What the dishes are for, in plain words." },
+            "meals": { "type": "array", "items": { "type": "string" }, "description": "The meals (\"Breakfast\"); none: any meal." },
+            "keep": { "type": "array", "items": { "type": "string" }, "description": "On a yes: the dishes the family chose, as the last answer's options name them." }
+          },
+          "additionalProperties": false
+        },
+        "timeoutMs": 900000
       },
       {
         "name": "set_tracking",

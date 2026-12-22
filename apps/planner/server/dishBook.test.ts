@@ -3,7 +3,7 @@
 // evening's one question about today's food. Today is Monday 23 Nov 2026, 19:00.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { addOption, bookFor, bookView, dishNotes, dishNumbers, dueOptions, ingredientStore, keepReadNumbers, libraryNames, listOptions, numbersBook, OPTION_GAP_DAYS, rateDishes, removeOption, setFamilyNumbers } from "./dishBook";
+import { addOption, bookFor, bookView, dishNotes, dishNumbers, dueOptions, ingredientStore, keepFoundDishes, keepReadNumbers, libraryNames, listOptions, numbersBook, OPTION_GAP_DAYS, rateDishes, removeOption, setFamilyNumbers } from "./dishBook";
 import { catalogNumbers } from "./core/catalog";
 import { staleNumbers } from "./core/nutrition";
 import { REMINDER_PROMPT } from "./routines/reminders";
@@ -332,5 +332,23 @@ describe("found dishes left by an older version", () => {
     expect(libraryNames(k.kit.db)).not.toContain("Moong dal chilla");
     expect(libraryNames(k.kit.db)).toContain("Ragi dosa");
     expect(dishNotes(k.kit.db)).toEqual([]);
+  });
+});
+
+// search_meal_options keep (owner, 22 Dec): a found dish the family said yes to is theirs at once, with its numbers and ingredients
+// (never stale, so never read again); a dish the book has already keeps its row and numbers.
+describe("found dishes kept on a yes", () => {
+  it("theirs with their numbers; a dish the book has keeps its row", async () => {
+    const k = await start();
+    addOption(k.kit.db, { dish: "Dal rice", meal: "Lunch", weekdays: [], everyDays: null, said: "dal rice sometimes" }, "test");
+    const per = { kcal: 120, protein_g: 8, carbs_g: 15, fat_g: 3, fibre_g: 2 };
+    const kept = keepFoundDishes(k.kit.db, [{ dish: "Moong dal chilla", meal: "Breakfast", unit: "piece", per, contains: ["moong dal"], ingredients: [{ name: "moong dal", grams: 30 }] },
+      { dish: "Dal rice", meal: "Lunch", unit: "big bowl", per, contains: [] }], "app", k.kit.emitChange);
+    expect(kept).toEqual(["Moong dal chilla", "Dal rice"]);
+    const n = dishNumbers(k.kit.db, "Moong dal chilla")!;
+    expect(n).toMatchObject({ unit: "piece", per, from: "model", ingredients: [{ name: "moong dal", grams: 30 }] });
+    expect(staleNumbers(n)).toBe(false);
+    expect(libraryNames(k.kit.db)).toContain("Moong dal chilla");
+    expect(libraryNames(k.kit.db).filter((x) => x === "Dal rice")).toHaveLength(1);
   });
 });

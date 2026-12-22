@@ -38,7 +38,7 @@ describe("the routines start when the planner is ready", () => {
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.35.0");
-    expect(manifest.version).toBe("5.8.0-beta.12");
+    expect(manifest.version).toBe("5.8.0-beta.13");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -148,8 +148,8 @@ describe("the agent's interface", () => {
   // at the end Flock calls the app's setupApply operation once with the household facts and the transcript; the app reads it
   // and saves it in code, and its `said` read-back replaces the mid-chat ones (slots, rules). Flock refuses a help over 800
   // characters; a help now teaches only the facts a reply fills.
-  it("tell, plan and update_plan may run up to 15 minutes; every other operation keeps Flock's default", () => {
-    for (const o of operations) expect((o as { timeoutMs?: number }).timeoutMs, o.name).toBe(["tell", "plan", "update_plan"].includes(o.name) ? 900000 : undefined);
+  it("tell, plan, update_plan and search_meal_options may run up to 15 minutes; every other operation keeps Flock's default", () => {
+    for (const o of operations) expect((o as { timeoutMs?: number }).timeoutMs, o.name).toBe(["tell", "plan", "update_plan", "search_meal_options"].includes(o.name) ? 900000 : undefined);
   });
 
   it("no setupApply: each reply goes to tell; each help is only the reply's facts", () => {
@@ -176,7 +176,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.8.0-beta.12");
+    expect(manifest.version).toBe("5.8.0-beta.13");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each

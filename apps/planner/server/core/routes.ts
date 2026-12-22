@@ -89,6 +89,9 @@ export const CANNOT_SAY = "They asked for something the Meal Planner does not ha
 export const KEPT_SAY = "`kept` is what the Meal Planner just kept (`plan`: whether the plan ahead already fits it or was changed), for you only. " +
   "Acknowledge it in your own words, a few natural words with its scope when it has one (\"Okay, no onion for Rohan from now on.\", \"Sure, just this Friday.\"), " +
   "in the same reply as `facts` when there are any: never the word \"saved\", never the facts listed back, no question, never a separate message for it.";
+/** search_meal_options' answer: how a yes is kept (owner, 22 Dec). */
+export const KEEP_SAY = "Nothing is saved yet. Offer these to the family in one message (their names and what each adds); on a yes, call search_meal_options { keep: [the dishes they chose] }.";
+export const FOUND_KEPT_SAY = "They are the family's own dishes now. Call update_plan to use them over that person's planned meals ahead.";
 /** planner_tell's answer for a preference saved (owner, 21 Dec): `breaks` are planned meals the rule just saved breaks. */
 export const BREAKS_SAY = "`breaks` are planned meals that go against the rule just saved. Nothing in the plan changed. Tell the family, and change them with planner_update_plan only if they want that.";
 
@@ -449,6 +452,24 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const from = body.from === undefined || body.from === null ? todayStr(householdClock(d.now())) : dateOf(body.from, "from");
     const r = d.cycle.getPlan(from, daysOf(body.days, 7));
     return { body: { ok: true, facts: r.facts, preferences: r.preferences } };
+  });
+
+  // search_meal_options { who, need, meals? } (owner, 22 Dec): new dishes for a need, checked against the family's rules and with
+  // their numbers (cycle.ts searchMealOptions, find.ts); saves nothing, changes no meal. { keep: [dishes] }: the family said yes to
+  // these of its last answer: they become the family's own dishes (dishBook.ts keepFoundDishes).
+  write("/api/search-meal-options", async (b, by) => {
+    const body = (b ?? {}) as { who?: unknown; need?: unknown; meals?: unknown; keep?: unknown };
+    if (body.keep !== undefined) {
+      const dishes = Array.isArray(body.keep) ? body.keep.map(str).filter(Boolean) : [];
+      if (!dishes.length) refuse("keep must be a list of the dishes, as search_meal_options' answer names them");
+      const r = await d.cycle.keepMealOptions(dishes, by);
+      return r.ok ? { body: { ok: true, kept: r.kept, kept_say: FOUND_KEPT_SAY } } : refuse(r.reason);
+    }
+    const need = str(body.need) || refuse("need is required: what the dishes are for, in plain words");
+    if (body.meals !== undefined && !Array.isArray(body.meals)) refuse("meals must be a list of meals (\"Breakfast\")");
+    const meals = Array.isArray(body.meals) ? body.meals.map(str).filter(Boolean) : [];
+    const r = await d.cycle.searchMealOptions({ who: str(body.who) || "family", need, meals });
+    return r.ok ? { body: { ok: true, options: r.options, say: r.say, ...(r.options.length ? { keep_say: KEEP_SAY } : {}) } } : refuse(r.reason);
   });
 
   /** A plan's answer. After the first plan (`dynamic`, owner 19 Dec) its meals and the Week page link as facts, its questions as

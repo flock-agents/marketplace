@@ -21,6 +21,8 @@ export const ROUTES: Record<string, Route> = {
   plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
   update_plan: (p) => ({ method: "POST", path: "/api/update-plan", body: p }),
   get_plan: (p) => ({ method: "POST", path: "/api/get-plan", body: p }),
+  // New dishes for a need, checked and with numbers; saves nothing until a keep (core/find.ts).
+  search_meal_options: (p) => ({ method: "POST", path: "/api/search-meal-options", body: p }),
   // Nutrition tracking on or off for the whole family (round 4: no read, no plan; turned on, portions are assumed and read back):
   // core/cycle.ts setTracking.
   set_tracking: (p) => ({ method: "POST", path: "/api/tracking", body: p }),
@@ -70,6 +72,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   plan: { fields: ["from", "days", "week_start", "replan"] },
   update_plan: { fields: ["change", "meals"], need: ["change", "meals"] },
   get_plan: { fields: ["from", "days"] },
+  search_meal_options: { fields: ["who", "need", "meals", "keep"] },
   set_tracking: { fields: ["on", "who"], need: ["on"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
   tell: { fields: ["lines", "butler", "who", "meals", "what", "kind", "target", "remove"], flock: ["chat"] },
@@ -153,7 +156,7 @@ export function checkFields(op: string, p: Record<string, unknown>): { error: st
 }
 
 /** The operations that answer `timing` { ms, model_calls }: the ones that may plan or read with a model. */
-const TIMED = new Set(["tell", "plan", "update_plan"]);
+const TIMED = new Set(["tell", "plan", "update_plan", "search_meal_options"]);
 
 /** The headers Flock set on the op, passed on to the app's own route as a direct call would carry them: the agent, and for a
  *  joiner's setup who is asking (x-flock-person-id, x-flock-setup-role, x-flock-private-setup, from the SDK ctx; read loosely,
