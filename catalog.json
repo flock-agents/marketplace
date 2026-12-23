@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-22T14:00:00Z",
+  "updatedAt": "2026-12-24T00:00:00Z",
   "items": [
     {
       "slug": "linear",
@@ -102,11 +102,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "4.4.3",
-      "latestTag": "family-calendar-v4.4.3",
+      "latestVersion": "4.4.5",
+      "latestTag": "family-calendar-v4.4.5-rc1",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-22T14:00:00Z"
+      "updatedAt": "2026-12-24T00:00:00Z"
     },
     {
       "slug": "family-butler",
@@ -433,8 +433,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.3.3",
-      "latestTag": "email-desk-v3.3.3",
+      "latestVersion": "3.4.0-beta.2",
+      "latestTag": "email-desk-v3.4.0-beta.2",
       "minFlockVersion": "0.32.0",
       "personalAssistant": {
         "always": true,
@@ -444,7 +444,7 @@
         ]
       },
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-22T14:00:00Z",
+      "updatedAt": "2026-12-24T00:00:00Z",
       "onboardingCard": {
         "id": "email",
         "label": "Stay on top of email",
