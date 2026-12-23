@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.4.0-beta.2
+
+- Your voice, "Delete my mail data" and the reading switch act only for you, as Flock signed your page's request. A request that reaches the app another way (anything else on the computer) is refused, even if it names you.
+- Needs a Flock that confirms who is viewing (`/api/apps/:appId/viewer-check`); on an older Flock the page says to update Flock.
+
 ## 3.4.0-beta.1
 
 - The settings page has a switch, **Read new mail automatically**: "Reminders, updates and reply drafts from new mail. When off, I only read mail when you ask." Only you can change it. It is the same switch your Personal Assistant turns when you tell it "stop reading my email" or "start reading my email again"; turning it on here clears the pause.
