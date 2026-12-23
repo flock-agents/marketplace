@@ -38,10 +38,10 @@ async function bootKids() { const k = await boot(); k.tasks.setHousehold(KIDS); 
 describe("the setup in the manifest", () => {
   it("offers \"Reminders for the kids' school and activities\", second", () => {
     expect(manifest.agentInterface.offer).toEqual({ label: "Reminders for the kids' school and activities", order: 2,
-      tip: "Btw, connect your email and I'll pull school dates and other important reminders into one family calendar. Want that?", when: "kids",
+      tip: "Btw, connect your email and I'll keep adding school dates and family updates to the Family Calendar. You can switch it off any time. Want that?", when: "kids",
       // Owner 2026-12-19: a home with no child is offered the email connect only, in these words.
       labelNoKids: "Reminders and important updates from your email",
-      tipNoKids: "Btw, connect your email and I'll pull reminders and important updates into one family calendar. Want that?" });
+      tipNoKids: "Btw, connect your email and I'll keep adding family updates to the Family Calendar. You can switch it off any time. Want that?" });
   });
 
   it("declares a setup: status, the calendar-setup skill, and its tools, each an operation the app declares", () => {
