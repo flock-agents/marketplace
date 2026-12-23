@@ -1,4 +1,4 @@
-// The app's own routes (server/routes/voice.ts, server/removal.ts). Relative paths: the page is served under /a/<appId>/.
+// The app's own routes (server/routes/voice.ts, server/routes/reading.ts, server/removal.ts). Relative paths: the page is served under /a/<appId>/.
 import { connectEvents } from "../flock/ui";
 
 export type VoiceState = "ready" | "learning" | "none";
@@ -53,6 +53,17 @@ export async function loadVoice(): Promise<VoiceAccount[]> {
 
 export async function changeVoice(change: VoiceChange): Promise<void> {
   await call("api/voice", json("PUT", change), TRY_AGAIN);
+}
+
+/** Whether Flock reads the person's new mail automatically (their own switch, held by Flock). */
+export async function loadReading(): Promise<boolean> {
+  const body = await call<{ on?: boolean }>("api/reading", undefined, "Could not load this.");
+  return body.on !== false;
+}
+
+export async function setReading(on: boolean): Promise<boolean> {
+  const body = await call<{ on?: boolean }>("api/reading", json("PUT", { on }), TRY_AGAIN);
+  return body.on !== false;
 }
 
 export async function deleteMailData(): Promise<void> {

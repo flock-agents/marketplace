@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.4.0-beta.1
+
+- The settings page has a switch, **Read new mail automatically**: "Reminders, updates and reply drafts from new mail. When off, I only read mail when you ask." Only you can change it. It is the same switch your Personal Assistant turns when you tell it "stop reading my email" or "start reading my email again"; turning it on here clears the pause.
+- Needs a Flock with the email reading switch (`/api/apps/:appId/email-reading`); on an older Flock the page says to ask your Personal Assistant instead.
+
 ## 3.3.3
 - Release of the betas below as a plain version.
 
