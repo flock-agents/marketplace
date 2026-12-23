@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.4.0-beta.3
+
+- Fixes the update to 3.4.0-beta.2, which failed to build on type errors in a test file. No change in behaviour.
+
 ## 3.4.0-beta.2
 
 - Your voice, "Delete my mail data" and the reading switch act only for you, as Flock signed your page's request. A request that reaches the app another way (anything else on the computer) is refused, even if it names you.

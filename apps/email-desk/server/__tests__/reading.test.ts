@@ -28,11 +28,13 @@ function fakeFlock(owner = "ravi") {
   return { calls, call };
 }
 
-const ask = (call: ReadingCall, method: "GET" | "PUT", headers: Record<string, string>, body?: unknown) =>
-  readingRoutes(call).request("/api/reading", {
+const ask = async (call: ReadingCall, method: "GET" | "PUT", headers: Record<string, string>, body?: unknown) => {
+  const r = await readingRoutes(call).request("/api/reading", {
     method, headers: { ...headers, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
+  });
+  return { status: r.status, body: await r.json() as any };
+};
 
 describe("the page's reading switch", () => {
   test("the person reads it, switches it off and back on, through Flock for themselves", async () => {
@@ -60,7 +62,7 @@ describe("the page's reading switch", () => {
 
   test("a request straight to the app's port with the person's headers but no signature is refused, and Flock is not asked", async () => {
     const flock = fakeFlock();
-    for (const headers of [
+    for (const headers of <Record<string, string>[]>[
       { "x-flock-user": "ravi", "x-flock-role": "member" },
       { "x-flock-user": "ravi", "x-flock-role": "member", "x-flock-viewer-sig": "x" },
       { "x-flock-user": "ravi", "x-flock-role": "member", "x-flock-viewer-ts": "1766570000000" },
