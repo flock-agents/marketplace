@@ -1,23 +1,27 @@
 // "Read new mail automatically" on the app's own page (routes/reading.ts): GET / PUT /api/reading. Expectations from the
 // owner's ask (24 Dec: "via their own chat or the /apps page email desk settings page") and Flock's route
 // (/api/apps/:appId/email-reading: the copy's own person only, 403 for anyone else, on clears the pause):
-//   - only the person the proxy vouched for reaches it: an agent, a shared viewer or nobody is refused before Flock is asked;
-//   - it asks Flock for that person, and Flock's answer is the page's: on / off, 403 passed on as 403;
+//   - only the person the proxy vouched for reaches it: an agent, a shared viewer, nobody, or a request without the proxy's
+//     viewer signature (X-Flock-Viewer-Ts / -Sig) is refused before Flock is asked;
+//   - it passes the signature on to Flock unchanged, and Flock's answer is the page's: on / off, 403 (a forged signature
+//     Flock refuses) passed on as 403;
 //   - an unpaired copy or a Flock without the route says so (503), never pretends the switch moved.
 import { describe, test, expect } from "bun:test";
 import { join } from "path";
 import { readingRoutes, type ReadingCall } from "../routes/reading";
 import type { Result } from "@flock/app-sdk";
 
-const PERSON = { "x-flock-user": "ravi", "x-flock-role": "member" };
+const SIGNED = { "x-flock-viewer-ts": "1766570000000", "x-flock-viewer-sig": "proxy-sig-ravi" };
+const PERSON = { "x-flock-user": "ravi", "x-flock-role": "member", ...SIGNED };
+const RAVI_SIG = { viewer: "ravi", ts: 1766570000000, sig: "proxy-sig-ravi" };
 
-/** A Flock holding one person's flag, answering as its route does. */
+/** A Flock holding one person's flag, answering as its route does: only the proxy's real signature for the copy's person. */
 function fakeFlock(owner = "ravi") {
-  const calls: Array<{ method: string; person: string; on?: boolean }> = [];
+  const calls: Array<{ method: string; viewerSig: unknown; on?: boolean }> = [];
   let on = true;
-  const call: ReadingCall = async (method, person, next) => {
-    calls.push({ method, person, ...(next === undefined ? {} : { on: next }) });
-    if (person !== owner) return { ok: false, status: 403, reason: "platform 403" };
+  const call: ReadingCall = async (method, viewerSig, next) => {
+    calls.push({ method, viewerSig, ...(next === undefined ? {} : { on: next }) });
+    if (viewerSig.viewer !== owner || viewerSig.sig !== `proxy-sig-${owner}`) return { ok: false, status: 403, reason: "platform 403" };
     if (method === "PUT") on = next!;
     return { ok: true, data: { on } };
   };
@@ -38,8 +42,8 @@ describe("the page's reading switch", () => {
     expect(await ask(flock.call, "GET", PERSON)).toEqual({ status: 200, body: { on: false } });
     expect(await ask(flock.call, "PUT", PERSON, { on: true })).toEqual({ status: 200, body: { on: true } });
     expect(flock.calls).toEqual([
-      { method: "GET", person: "ravi" }, { method: "PUT", person: "ravi", on: false },
-      { method: "GET", person: "ravi" }, { method: "PUT", person: "ravi", on: true },
+      { method: "GET", viewerSig: RAVI_SIG }, { method: "PUT", viewerSig: RAVI_SIG, on: false },
+      { method: "GET", viewerSig: RAVI_SIG }, { method: "PUT", viewerSig: RAVI_SIG, on: true },
     ]);
   });
 
@@ -54,9 +58,29 @@ describe("the page's reading switch", () => {
     expect(flock.calls).toEqual([]);
   });
 
+  test("a request straight to the app's port with the person's headers but no signature is refused, and Flock is not asked", async () => {
+    const flock = fakeFlock();
+    for (const headers of [
+      { "x-flock-user": "ravi", "x-flock-role": "member" },
+      { "x-flock-user": "ravi", "x-flock-role": "member", "x-flock-viewer-sig": "x" },
+      { "x-flock-user": "ravi", "x-flock-role": "member", "x-flock-viewer-ts": "1766570000000" },
+    ]) {
+      expect((await ask(flock.call, "GET", headers)).status).toBe(403);
+      expect((await ask(flock.call, "PUT", headers, { on: true })).status).toBe(403);
+    }
+    expect(flock.calls).toEqual([]);
+  });
+
+  test("a forged signature Flock refuses is refused here too", async () => {
+    const flock = fakeFlock();
+    const forged = { ...PERSON, "x-flock-viewer-sig": "forged" };
+    expect((await ask(flock.call, "PUT", forged, { on: true })).status).toBe(403);
+    expect(flock.calls).toEqual([{ method: "PUT", viewerSig: { ...RAVI_SIG, sig: "forged" }, on: true }]);
+  });
+
   test("another member Flock refuses is refused here too", async () => {
     const flock = fakeFlock("ravi");
-    const meena = { "x-flock-user": "meena", "x-flock-role": "member" };
+    const meena = { "x-flock-user": "meena", "x-flock-role": "member", "x-flock-viewer-ts": "1766570000000", "x-flock-viewer-sig": "proxy-sig-meena" };
     expect((await ask(flock.call, "PUT", meena, { on: false })).status).toBe(403);
     expect(await ask(flock.call, "GET", PERSON)).toEqual({ status: 200, body: { on: true } });
   });
