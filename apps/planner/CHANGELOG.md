@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.9.0-beta.1
+
+- The Week page shows next week again: a "Next week" button opens Monday to Sunday of next week, "This week" goes back, and a Plates page opened from next week returns to it.
+- A meal can be left out of the plan for any reason. "Not planned" is the only state ("Ordered in", "Eating out" and the rest are now its note, a few words of why), set on the Week page or by telling the Butler. The mark plans nothing and works for any day ahead, planned yet or not; the meal's dishes come off, and come back when it is planned again. One with no dishes to bring back is planned straight away.
+- Two new Butler tools: `skip_meals { from, to?, weekdays?, meals?, reason?, undo? }` for meals not to plan (one day, a stretch, or a weekday from now on), and `set_eating { who, eating, from, to?, meals? }` for one person home for, or away from, meals on some dates (a child on holiday who has lunch at home).
+- The daily and weekly runs fill only the meals with nothing planned, on days that are partly planned too, and leave meals marked not planned alone.
+
 ## 5.8.0
 - Release of the betas below as a plain version. Needs Flock 0.35.1 or later.
 

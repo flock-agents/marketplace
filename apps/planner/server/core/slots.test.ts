@@ -158,7 +158,7 @@ describe("a plan over the family's slots", () => {
     const r = await k.op("plan", { from: "2026-12-05", days: 2 });
     const targets = [...model.calls[0].user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
     expect(targets).toEqual(["2026-12-05|breakfast", "2026-12-05|lunch", "2026-12-06|Sunday Brunch", "2026-12-06|Dinner"]);
-    expect(said(r)).toContain("*Saturday*\n• breakfast: Poha\n• lunch: Poha\n• Dinner: ordering in\n\n*Sunday*\n• Sunday Brunch: Poha\n• Dinner: Poha");
+    expect(said(r)).toContain("*Saturday*\n• breakfast: Poha\n• lunch: Poha\n• Dinner: not planned (ordering in)\n\n*Sunday*\n• Sunday Brunch: Poha\n• Dinner: Poha");
   });
 });
 
@@ -184,9 +184,9 @@ describe("a day nobody cooks counts as planned", () => {
     return { status: await k.op("status", {}), sunday };
   }
 
-  it("a set day (the cook's Mon to Sat dinner, ordered in on Sunday): saved and shown ordered in, the setup goes past the rest of the week", async () => {
+  it("a set day (the cook's Mon to Sat dinner, ordered in on Sunday): saved, and shown as not planned, the setup goes past the rest of the week", async () => {
     const { status, sunday } = await run([{ name: "Lunch" }, { name: "Dinner", weekdays: MON_TO_SAT, off: [{ weekdays: ["Sun"], how: "order_in" }] }]);
-    expect(sunday.map((m: { slot: string; ordered_in: boolean; skip: string | null }) => [m.slot, m.ordered_in, m.skip]).sort()).toEqual([["Dinner", true, "ordered_in"], ["Lunch", false, null]]);
+    expect(sunday.map((m: { slot: string; ordered_in: boolean; skip: string | null }) => [m.slot, m.ordered_in, m.skip]).sort()).toEqual([["Dinner", true, "skipped"], ["Lunch", false, null]]);
     expect(status.focus).not.toContain("the rest of the week comes with planner_tell");
     expect(status.done).toBe(true);
   });

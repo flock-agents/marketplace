@@ -310,11 +310,11 @@ export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void 
    *  this change lowered the day). */
   // The day totals before this run, worked out when first asked, so the numbers this run read for the plan's dishes count too.
   let startDaysMemo: ReturnType<typeof dayNumbers> | null = null;
-  const startDays = () => (startDaysMemo ??= numbersBook ? dayNumbers(plateNumbers(i.range, withMealPortions(i.household, i.range, { numbersOf }), numbersOf, { leftovers: true })) : []);
+  const startDays = () => (startDaysMemo ??= numbersBook ? dayNumbers(plateNumbers(i.range, withMealPortions(i.household, i.range, { numbersOf }), numbersOf, { off: true })) : []);
   const targetNotes = (current: PlannedMeal[]): Note[] => {
     if (!numbersBook) return [];
     const h = hh(current);
-    const days = dayNumbers(plateNumbers(current, h, numbersOf, { leftovers: true }));
+    const days = dayNumbers(plateNumbers(current, h, numbersOf, { off: true }));
     return targetGaps(days, h, current).flatMap((g) => {
       const was = startDays().find((d) => d.who === g.who && d.date === g.date && !d.partial);
       const told = i.told?.(g.who, g.target.nutrient) ?? null;

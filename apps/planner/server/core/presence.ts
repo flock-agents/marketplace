@@ -25,6 +25,12 @@ export function lineage(tree: readonly TreeNode[], id: string): TreeNode[] {
 const covers = (spans: { from: string; to: string; meals?: string[] }[] | undefined, date: string, meal: string) =>
   (spans ?? []).some((s) => s.from <= date && date <= s.to && (!s.meals?.length || s.meals.some((m) => same(m, meal))));
 
+/** Is this person home for the meal by a dated stay of theirs, though they are usually home (a child on holiday): it holds over the
+ *  routine's "out" and "packed" that day. */
+export const homeFor = (tree: readonly TreeNode[], who: string, date: string, meal: string): boolean => {
+  const n = tree.find((x) => x.id === who);
+  return !!n?.presence.usuallyHome && covers(n.presence.stays, date, meal);
+};
 
 /** A slot's `for` as node ids (final review I4: the read often writes a name, "Chirag", for node `son`): each entry is a node id,
  *  else the person it names (findPerson, by name or relation), else a node of that name; an entry that is no one is dropped. */
@@ -49,8 +55,11 @@ export function presentAt(tree: readonly TreeNode[], where: { who: string; meal:
     if (e.presence.usuallyHome ? covers(e.presence.away, date, meal) : !covers(e.presence.stays, date, meal)) continue;
     // The nearest node's rule wins: the person's own over their group's over the household's.
     const rule = lineage(tree, e.id).map((n) => where.find((w) => w.who === n.id && same(w.meal, meal) && (!w.weekdays?.length || w.weekdays.includes(day)))).find(Boolean);
-    if (rule?.where === "out" || (only.length && !lineage(tree, e.id).some((n) => only.includes(n.id)))) continue;
-    out.push({ who: e.id, packed: rule?.where === "packed" });
+    const home = homeFor(tree, e.id, date, meal);
+    // A slot kept for others takes them in only when their stay names it.
+    const named = home && (e.presence.stays ?? []).some((s) => s.from <= date && date <= s.to && s.meals?.some((m) => same(m, meal)));
+    if ((rule?.where === "out" && !home) || (only.length && !named && !lineage(tree, e.id).some((n) => only.includes(n.id)))) continue;
+    out.push({ who: e.id, packed: rule?.where === "packed" && !home });
   }
   return out;
 }

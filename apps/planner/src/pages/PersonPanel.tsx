@@ -30,8 +30,8 @@ export function BirdStack({ names }: { names: readonly string[] }) {
 // ── The plates ──
 
 /** A meal's plate as a drawing in the thali object's style: a round plate (or a two-part box), each dish a dollop in its colour
- *  sized by its kcal; a meal eaten out is an empty plate with the hotel bell on it. */
-export function MealPlate({ dishes, box, out, size }: { dishes: readonly PlateDish[]; box: boolean; out: boolean; size: number }) {
+ *  sized by its kcal; a meal not planned is an empty plate. */
+export function MealPlate({ dishes, box, size }: { dishes: readonly PlateDish[]; box: boolean; size: number }) {
   return (
     <span className="pl-plate" style={{ width: size, height: size }} aria-hidden="true">
       <svg viewBox="0 0 96 96">
@@ -51,10 +51,9 @@ export function MealPlate({ dishes, box, out, size }: { dishes: readonly PlateDi
               <path d="M14 34a37 37 0 0 1 16-18" fill="none" strokeWidth="3" opacity=".7" style={{ stroke: "var(--obj-white)" }} />
             </g>
           )}
-          {out ? null : dollops(dishes, box).map((d, i) => <circle key={`${d.dish}-${i}`} cx={d.x} cy={d.y} r={d.r} style={{ fill: `var(--obj-${d.colour})` }} />)}
+          {dollops(dishes, box).map((d, i) => <circle key={`${d.dish}-${i}`} cx={d.x} cy={d.y} r={d.r} style={{ fill: `var(--obj-${d.colour})` }} />)}
         </g>
       </svg>
-      {out ? <span className="pl-plate-bell"><PlannerObject name="hotel-bell" size={Math.round(size * 0.55)} /></span> : null}
     </span>
   );
 }
@@ -144,12 +143,12 @@ function MealCard({ name, meal, infant, phone, changed, busy, onStep, onAdd }: {
   name: string; meal: MealCell; infant: boolean; phone: boolean; changed: string | null; busy: boolean;
   onStep: (dish: PlateDish, dir: 1 | -1) => void; onAdd: () => void;
 }) {
-  const out = meal.note === "Eaten out", home = meal.numbers !== null || meal.dishes.length > 0, own = ownText(meal.own);
-  const why = out ? "Eating out · not counted" : home ? "Not counted yet" : `${meal.note ?? "Not planned"}${meal.note && meal.note !== "Not planned" && meal.note !== "Skipped" ? " · not counted" : ""}`;
+  const home = meal.numbers !== null || meal.dishes.length > 0, own = ownText(meal.own);
+  const why = home ? "Not counted yet" : meal.note === "Away" ? "Away · not counted" : meal.note ?? "Not planned";
   return (
     <section className="pl-meal" aria-label={meal.slot}>
       <div className="pl-meal-top">
-        <MealPlate dishes={meal.dishes} box={meal.box} out={out} size={phone ? 44 : 48} />
+        <MealPlate dishes={meal.dishes} box={meal.box} size={phone ? 44 : 48} />
         <div className="pl-meal-top-main">
           <div className="pl-meal-name"><b>{meal.slot}</b>{meal.box && home ? <span className="pl-pill">Packed</span> : null}</div>
           {infant ? null : meal.numbers ? (

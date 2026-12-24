@@ -6,7 +6,7 @@ import { join } from "path";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
 import { changedMeals, nutritionSaved, shortOf } from "./facts";
-import { factsSay, shortLine, withShortLines } from "./routes";
+import { factsSay, UPDATE_SAY, shortLine, withShortLines } from "./routes";
 import { shortFacts } from "./facts";
 import { weekdayLong } from "../dates";
 import type { Household, PlannedMeal, TreeNode } from "./types";
@@ -132,7 +132,7 @@ describe("update_plan's answer is facts, never a message (round 4; owner, 21 Dec
     for (const gone of ["message", "post_message", "say", "view", "view_how", "saved"]) expect(done[gone]).toBeUndefined();
     expect(done.kept).toBeUndefined();
     expect(done).toMatchObject({ ok: true, facts: { changed: [{ day: "Saturday", date: "2026-12-05", meal: "Dinner", dishes: "Moong dal khichdi" }] } });
-    expect(done.facts_say).toBe(factsSay());
+    expect(done.facts_say).toBe(factsSay() + UPDATE_SAY);
     expect(JSON.stringify(done)).not.toContain("send_to");
     expect(model.purposes()).not.toContain("reply");
   });

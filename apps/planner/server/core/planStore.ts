@@ -47,6 +47,11 @@ export type PlanStore = {
     keptOff?: (who: string) => (dish: string) => boolean, ownWords?: (who: string) => boolean, swapTo?: ReadonlySet<string>,
     /** The dishes a plate emptied earlier in the session was given so it was never empty (fix round 5): the session's add replaces them. */
     refilled?: ReadonlyMap<string, readonly string[]>): { lost: string[]; refilled: Map<string, string[]> };
+  /** Mark one meal as not planned (`how`, with why in the family's words), or planned again (null). Its dishes and plates are kept
+   *  behind the mark (never read while it is off), so they are there when it is planned again. */
+  setOff(date: string, meal: string, how: Exclude<PlannedMeal["status"], "cook"> | null, reason: string | null, by: string): void;
+  /** One meal's plates, its dishes as they are. */
+  setPlates(date: string, meal: string, plates: readonly Plate[], by: string): void;
   /** Take the planned meals of these meals (names, any case) off the plan from `from` on: past days stay as history, and the
    *  family's own edits stay. Returns how many were removed. */
   removeMeals(meals: readonly string[], from: string, by: string): number;
@@ -106,10 +111,11 @@ export function planStore(db: Db, emit: Emit): PlanStore {
     const dishes = db.select().from(slot_dishes).where(inArray(slot_dishes.slot_day_id, rows.map((r) => r.id))).orderBy(asc(slot_dishes.position)).all();
     const ings = dishes.length ? db.select().from(ingredients).where(inArray(ingredients.slot_dish_id, dishes.map((d) => d.id))).all() : [];
     return rows.map((r) => {
-      const mine = dishes.filter((d) => d.slot_day_id === r.id);
+      // A meal not planned has no dishes: the ones kept behind the mark (setOff) are nobody's to read.
+      const mine = r.skip ? [] : dishes.filter((d) => d.slot_day_id === r.id);
       return {
         id: r.id, date: r.date!, meal: r.slot, status: r.skip ? STATUS_OF[r.skip] ?? "skip" : "cook", edited: r.edited === 1, created_at: r.created_at, updated_at: r.updated_at ?? null, asked: askedOf(r.asked),
-        dishes: mine.map((d) => d.dish), plates: json<Plate[]>(r.plates, []), cook: r.cook, note: r.note,
+        dishes: mine.map((d) => d.dish), plates: r.skip ? [] : json<Plate[]>(r.plates, []), cook: r.cook, note: r.note,
         // The family's word in the dish book holds over what the row was saved with ("canned chole, no soaking").
         dishRows: mine.map((d) => ({ id: d.id, name: d.dish, new: d.new === 1, prep: effective(d.dish, prepCol(d.prep)),
           ingredients: ings.filter((i) => i.slot_dish_id === d.id).map((i) => ({ id: i.id, item: i.item, amount: i.amount, unit: i.unit })) })),
@@ -205,6 +211,15 @@ export function planStore(db: Db, emit: Emit): PlanStore {
         else if (e.skip) writeDishes(dayId, [], by);
       });
       return { lost, refilled: filled };
+    },
+    setOff(date, meal, how, reason, by) {
+      const had = db.select({ id: slot_days.id }).from(slot_days).where(and(eq(slot_days.date, date), eq(slot_days.slot, meal))).get();
+      if (!had && !how) return;
+      const kept = !!had && !!db.select({ id: slot_dishes.id }).from(slot_dishes).where(eq(slot_dishes.slot_day_id, had.id)).get();
+      upsertDay(date, meal, { skip: how ? SKIP_OF[how] : null, note: reason, ...(had ? {} : { plates: "[]", people: "[]", status: "planned" }), ...(!how && !kept ? { edited: 0 } : {}) }, by);
+    },
+    setPlates(date, meal, plates, by) {
+      upsertDay(date, meal, { plates: JSON.stringify(plates), people: JSON.stringify([...new Set(plates.map((p) => p.who))]) }, by);
     },
     removeMeals(meals, from, by) {
       const names = new Set(meals.map((m) => m.trim().toLowerCase()));
