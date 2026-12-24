@@ -111,31 +111,124 @@ describe("cancelled events, as 3.6 showed them", () => {
   });
 });
 
-describe("the brief's moved line", () => {
-  it("names an event whose day changed since the brief last saw it, once", async () => {
-    const k = await start();
-    for (const e of k.store.live()) e.createdAt = NOW().getTime() - 3600_000;
-    // The first brief sees the train on the 25th.
+describe("the brief's changed lines", () => {
+  /** A family's bookings and a weekly class, all seen by a first brief. */
+  async function seenByBrief() {
+    const store = fakeStore(), k = await boot({ now: NOW, store });
+    const put = (ref: string, it: object) => (store.as("email:mail", { ref, ...it } as any) as any).data.id as string;
+    const ids = {
+      stay: put("s1", { title: "Coorg stay", date: "2026-12-26", endDate: "2026-12-28" }),
+      flight: put("f1", { title: "Delhi flight", date: "2026-12-03", startTime: "07:10", endTime: "09:55", people: ["Farida", "Imran", "Zoya"] }),
+      guitar: put("g1", { title: "Guitar class", date: "2026-11-07", repeat: "weekly", startTime: "17:00" }),
+      picnic: put("p1", { title: "Picnic", date: "2026-11-29" }),
+    };
     expect((await k.op("brief", { kind: "morning" })).changed).toEqual([]);
-    k.store.as("trip:tp", { ref: "b1", kind: "train", title: "Train to Varkala", date: "2026-11-26", startTime: "21:15" });
-    const train = k.store.live().find((e) => e.title === "Train to Varkala")!;
-    const b = await k.op("brief", { kind: "evening" });
-    expect(b.changed).toEqual([{ id: train.id, title: "Train to Varkala", date: "2026-11-26", status: "moved", was: "2026-11-25" }]);
-    // Told once.
-    expect((await k.op("brief", { kind: "evening" })).changed).toEqual([]);
+    const told = async () => (await k.op("brief", { kind: "evening" })).changed;
+    return Object.assign(k, { store, put, ids, told });
+  }
+
+  it("a stay moved to other days is told once, with the days it was on and is on now", async () => {
+    const k = await seenByBrief();
+    k.put("s1", { title: "Coorg stay", date: "2026-12-28", endDate: "2026-12-30" });
+    expect(await k.told()).toEqual([{ id: k.ids.stay, title: "Coorg stay", date: "2026-12-28", status: "changed",
+      moved: { was: { date: "2026-12-26", end_date: "2026-12-28" }, now: { date: "2026-12-28", end_date: "2026-12-30" } } }]);
+    expect(await k.told()).toEqual([]);
   });
 
-  it("a time change alone, or an event new since the last brief, is not a move", async () => {
-    const k = await start();
-    for (const e of k.store.live()) e.createdAt = NOW().getTime() - 3600_000;
-    await k.op("brief", { kind: "morning" });
-    k.store.as("trip:tp", { ref: "b1", kind: "train", title: "Train to Varkala", date: "2026-11-25", startTime: "22:00" });
-    const later = k.store.as("email:mail", { ref: "m9", title: "Dentist", date: "2026-11-27" }) as any;
-    k.store.byId.get(later.data.id)!.createdAt = NOW().getTime() + 1000;
-    k.store.as("email:mail", { ref: "m9", title: "Dentist", date: "2026-11-28" });
+  it("a stay that only ends on another day is a move too", async () => {
+    const k = await seenByBrief();
+    k.put("s1", { title: "Coorg stay", date: "2026-12-26", endDate: "2026-12-29" });
+    expect((await k.told())[0].moved).toEqual({ was: { date: "2026-12-26", end_date: "2026-12-28" }, now: { date: "2026-12-26", end_date: "2026-12-29" } });
+  });
+
+  it("a new time on the same day is told with the old and the new time; a first time is not a change", async () => {
+    const k = await seenByBrief();
+    k.put("f1", { title: "Delhi flight", date: "2026-12-03", startTime: "09:45", endTime: "12:30" });
+    k.put("p1", { title: "Picnic", date: "2026-11-29", startTime: "11:00" });
+    expect(await k.told()).toEqual([{ id: k.ids.flight, title: "Delhi flight", date: "2026-12-03", status: "changed",
+      new_time: { was: { start_time: "07:10", end_time: "09:55" }, now: { start_time: "09:45", end_time: "12:30" } } }]);
+    expect(await k.told()).toEqual([]);
+  });
+
+  it("a person taken off is named; people added, or an event left for everyone, take nobody off", async () => {
+    const k = await seenByBrief();
+    k.put("f1", { title: "Delhi flight", date: "2026-12-03", people: ["Farida", "imran", "Nani"] });
+    expect(await k.told()).toEqual([{ id: k.ids.flight, title: "Delhi flight", date: "2026-12-03", status: "changed", people_off: ["Zoya"] }]);
+    k.put("f1", { title: "Delhi flight", date: "2026-12-03", people: [] });
+    expect(await k.told()).toEqual([]);
+  });
+
+  it("one day of a weekly class called off is told once, with the day; a day already past is not", async () => {
+    const k = await seenByBrief();
+    k.store.byId.get(k.ids.guitar)!.skipDates = ["2026-11-14", "2026-11-28"];
+    expect(await k.told()).toEqual([{ id: k.ids.guitar, title: "Guitar class", date: "2026-11-07", status: "changed", days_off: ["2026-11-28"] }]);
+    expect(await k.told()).toEqual([]);
+    // The class is not on that Saturday's brief (Friday 27 Nov, 9 pm).
+    k.setNow(new Date(2026, 10, 27, 21, 0));
+    expect((await k.op("brief", { kind: "evening" })).events).toEqual([]);
+  });
+
+  it("an event with several changes is one entry", async () => {
+    const k = await seenByBrief();
+    k.put("f1", { title: "Delhi flight", date: "2026-12-04", startTime: "09:45", endTime: "12:30", people: ["Farida", "Imran"] });
+    expect(await k.told()).toEqual([{ id: k.ids.flight, title: "Delhi flight", date: "2026-12-04", status: "changed",
+      moved: { was: { date: "2026-12-03", end_date: null }, now: { date: "2026-12-04", end_date: null } },
+      new_time: { was: { start_time: "07:10", end_time: "09:55" }, now: { start_time: "09:45", end_time: "12:30" } }, people_off: ["Zoya"] }]);
+  });
+
+  it("an event new since the last brief is news, not a change, whatever was done to it since", async () => {
+    const k = await seenByBrief();
+    const id = k.put("m9", { title: "Dentist", date: "2026-11-27" });
+    k.store.byId.get(id)!.createdAt = NOW().getTime() + 1000;
+    k.put("m9", { title: "Dentist", date: "2026-11-28" });
     const b = await k.op("brief", { kind: "evening" });
-    expect(b.changed).toEqual([]);
-    expect(b.new.map((e: any) => e.title)).toEqual(["Dentist"]);
+    expect([b.changed, b.new.map((e: any) => e.title)]).toEqual([[], ["Dentist"]]);
+  });
+
+  it("what a brief before 4.4.4 kept (each event's day alone) tells a move of day and nothing it cannot know", async () => {
+    const k = await seenByBrief();
+    k.kit.sqlite.run("UPDATE fc_meta SET value = ? WHERE key = 'brief_seen'", [JSON.stringify({ [k.ids.flight]: "2026-12-03", [k.ids.guitar]: "2026-11-07", [k.ids.stay]: "2026-12-20" })]);
+    k.put("f1", { title: "Delhi flight", date: "2026-12-03", startTime: "09:45", people: ["Farida"] });
+    k.store.byId.get(k.ids.guitar)!.skipDates = ["2026-11-28"];
+    expect(await k.told()).toEqual([{ id: k.ids.stay, title: "Coorg stay", date: "2026-12-26", status: "changed",
+      moved: { was: { date: "2026-12-20", end_date: null }, now: { date: "2026-12-26", end_date: "2026-12-28" } } }]);
+  });
+});
+
+describe("two copies joined into one", () => {
+  /** The family's own "Coorg stay" was seen by a brief; then a booking's copy of it comes in and Flock joins the two. */
+  async function joinedStay(opts: { keep: "family" | "booking"; bookingDate?: string }) {
+    const store = fakeStore(), k = await boot({ now: NOW, store });
+    const family = (store.as("chat:family", { ref: "c1", title: "Coorg stay", date: "2026-12-26", endDate: "2026-12-28" }) as any).data.id as string;
+    store.as("email:mail", { ref: "m2", title: "Sports day", date: "2026-12-05" });
+    await k.op("brief", { kind: "morning" });
+    const booking = (store.as("email:mail", { ref: "b7", title: "Stay at Coorg Hills", date: opts.bookingDate ?? "2026-12-26", endDate: "2026-12-28", label: "Meenal's email" }) as any).data.id as string;
+    store.byId.get(booking)!.createdAt = NOW().getTime() + 1000;
+    // Flock's join: the absorbed copy is deleted, never cancelled, and its sources move onto the one kept.
+    const [kept, gone] = opts.keep === "family" ? [family, booking] : [booking, family];
+    for (const s of store.sources) if (s.eventId === gone) s.eventId = kept;
+    store.byId.delete(gone);
+    return Object.assign(k, { store, kept });
+  }
+
+  for (const keep of ["family", "booking"] as const) {
+    it(`the ${keep}'s copy kept: nothing is told as cancelled, changed or new, and the pages list it once`, async () => {
+      const k = await joinedStay({ keep });
+      const b = await k.op("brief", { kind: "evening" });
+      expect([b.changed, b.new]).toEqual([[], []]);
+      const list = await k.owner("GET", "/api/events/list?from=2026-12-20&to=2026-12-31");
+      expect(list.body.rows.map((r: any) => [r.id, r.status])).toEqual([[k.kept, "active"]]);
+      // Nor in the brief after, and a later change to the one kept is told as any other.
+      expect((await k.op("brief", { kind: "evening" })).changed).toEqual([]);
+      k.store.byId.get(k.kept)!.date = "2026-12-27";
+      expect((await k.op("brief", { kind: "evening" })).changed.map((c: any) => [c.id, c.status])).toEqual([[k.kept, "changed"]]);
+    });
+  }
+
+  it("a new event on other days than the one that went is still news", async () => {
+    const k = await joinedStay({ keep: "booking", bookingDate: "2027-01-10" });
+    const b = await k.op("brief", { kind: "evening" });
+    expect([b.changed, b.new.map((e: any) => e.title)]).toEqual([[], ["Stay at Coorg Hills"]]);
   });
 });
 

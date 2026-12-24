@@ -61,7 +61,7 @@ describe("brief", () => {
     const evening = await k.op("brief", { kind: "evening" });
     expect(evening.new).toEqual([]);
     expect(evening.changed).toEqual([
-      { id: expect.any(String), title: "PTM", date: "2026-12-06", status: "moved", was: "2026-12-05" },
+      { id: expect.any(String), title: "PTM", date: "2026-12-06", status: "changed", moved: { was: { date: "2026-12-05", end_date: null }, now: { date: "2026-12-06", end_date: null } } },
       { id: expect.any(String), title: "Book fair", date: "2026-12-01", status: "cancelled" }]);
     k.setNow(new Date(2026, 10, 23, 8, 0));
     const next = await k.op("brief", { kind: "morning" });

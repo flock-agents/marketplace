@@ -29,7 +29,10 @@ describe("the agent's interface", () => {
     for (const f of [...EVENT_FIELDS, ...MEMBER_FIELDS, "events", "members", "added_by"]) { expect(desc("add_events"), f).toContain(f); expect(guide, f).toContain(f); }
     for (const f of [...ITEM_FIELDS, "source", "label", "items"]) expect(desc("import_events"), f).toContain(f);
     for (const f of [...STEP_FIELDS, "planId", "event", "type"]) expect(desc("plan_done"), f).toContain(f);
-    for (const f of ["kind", "morning", "evening", "todos_due", "changed", "new"]) expect(desc("brief"), f).toContain(f);
+    for (const f of ["kind", "morning", "evening", "todos_due", "changed", "new", "on_again", "moved", "new_time", "people_off", "days_off"]) expect(desc("brief"), f).toContain(f);
+    // Booked or decided, never only discussed: said where the agent adds events and where a reading routine sends them.
+    for (const op of ["add_events", "import_events"]) for (const f of ["booked or decided", "being compared", "never add a second", "meal plan", "parent-teacher meeting"]) expect(desc(op), `${op}: ${f}`).toContain(f);
+    expect(readFileSync(join(import.meta.dir, "agent-guide.md"), "utf8")).toContain("booked or decided");
     expect(FIELDS.import_events.fields).toEqual(["source", "label", "items"]);
     expect(FIELDS_SECTION).toContain("- add_events { events: [{ title, who?, date?, end_date?, weekdays?, repeat?, monthly_by?, start_time?, end_time?, location?, notes?, reminder?, kind?, added_by? }], members?: [{ name, emoji?, colour? }], added_by? }");
     expect(FIELDS_SECTION).toContain("- plan_done { planId, events: [{ event, type, steps: [{ key, kind, title, due, due_time?, show_from?, why? }] }] }");
@@ -76,7 +79,7 @@ describe("the agent's interface", () => {
     }
     expect(guide).toContain("## The calendar holds events");
     expect(guide).toContain("## What the app wakes you for");
-    expect(instructions.length).toBeLessThanOrEqual(1200);
+    expect(instructions.length).toBeLessThanOrEqual(1400);
     for (const t of [guide, instructions, prompt, ...operations.map((o) => o.description)]) expect(t).not.toContain("—");
   });
 
@@ -98,7 +101,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "setup_answered"] });
     for (const op of manifest.agentInterface.setup.joiner.tools) expect(operations.map((o) => o.name), op).toContain(op);
     expect(manifest.agentInterface.setup).toMatchObject({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
-    expect(manifest.version).toBe("4.4.3");
+    expect(manifest.version).toBe("4.4.4-beta.1");
     // Not customizable (soft-and-hard app updates, 2026-12-16): every copy runs this code.
     expect(manifest.customizable).toBe(false);
     expect(manifest.minFlockVersion).toBe("0.34.0");

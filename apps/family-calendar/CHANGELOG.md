@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.4.4-beta.1
+
+The brief says every change, and only decided things go on the calendar (one shared event, 2026-12-24).
+
+- **The brief tells more than cancellations.** Before, it was silent when a stay moved to new days, a flight got a new time, a passenger was taken off, or one session of a weekly class was called off. `changed` now holds one entry per event with what changed: `moved` (the days it was on and is on now), `new_time` (the old and the new time), `people_off` (who no longer goes) and `days_off` (the days of a repeating event that are off). The agent says each in one plain line: "Coorg stay moved to 28-30 Dec", "Delhi flight now leaves 9:45", "No guitar class this Saturday". A move of day used to be `status: "moved"` with `was`; it is now `status: "changed"` with `moved`.
+- **Two copies joined into one are not news.** When Flock joins a family's own event with the booking for it, the copy that goes is not told as cancelled, the one kept is not told as new, and the calendar shows it once.
+- **Decided, not discussed.** `add_events`, `import_events` and the guide say to add an event when it is booked or decided. Options still being compared, a choice still open, a suggestion nobody agreed to, a meal plan, a grocery order or a to-do are not events. A passing mention of a real dated thing is. The agent looks for the event first and changes it, never adds a second.
+- What the last brief saw is kept as before (`brief_seen`), now with each event's days, times, people and skipped days. The first brief after the update tells a move of day as before and starts telling the rest from the next one.
+
 ## 4.4.3
 - Release of the betas below as a plain version.
 

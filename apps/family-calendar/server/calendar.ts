@@ -727,6 +727,17 @@ export function endsAt(e: { date: string; end_date?: string | null; start_time: 
 /** True when the event ended before `nowLocal` ("YYYY-MM-DDTHH:MM", the household's local time). */
 export const endedBefore = (e: Parameters<typeof endsAt>[0], nowLocal: string): boolean => { const end = endsAt(e); return end != null && end < nowLocal; };
 
+/** One event that changed since the last brief, once: `cancelled`, `on_again` (one a brief told as cancelled) or `changed`,
+ *  which says each thing that changed: `moved` (other days), `new_time`, `people_off` (who no longer goes) and `days_off`
+ *  (days of a repeating event called off). */
+export interface BriefChange {
+  id: string; title: string; date: string; status: "cancelled" | "on_again" | "changed";
+  moved?: { was: { date: string; end_date: string | null }; now: { date: string; end_date: string | null } };
+  new_time?: { was: { start_time: string; end_time: string | null }; now: { start_time: string | null; end_time: string | null } };
+  people_off?: string[];
+  days_off?: string[];
+}
+
 /** The day's events (and, in the morning, the to-dos showing) for the family's morning or evening brief, with what imports added, moved or cancelled since the
  *  last brief of either kind; the call moves that mark on. */
 export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unknown> | OpError | Promise<Record<string, unknown> | OpError> {
@@ -756,13 +767,13 @@ export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unkn
   const nowLocal = `${today}T${hhmm(now)}`;
   const news = [...fresh].map((id) => byId.get(id)).filter((e): e is EventRow => !!e && e.status === "active" && !endedBefore(e, nowLocal))
     .map((e) => ({ id: e.id, title: e.title, date: e.date, sources: labelsOf(db, e.id) }));
-  const changed: { id: string; title: string; date: string; status: "cancelled" | "moved"; was?: string }[] = [];
+  const changed: BriefChange[] = [];
   for (const id of new Set(log.filter((l) => l.change !== "added" && !fresh.has(l.event_id)).map((l) => l.event_id))) {
     const e = byId.get(id);
     if (!e) continue;
     if (e.status === "cancelled") { changed.push({ id, title: e.title, date: e.date, status: "cancelled" }); continue; }
     const first = log.find((l) => l.event_id === id && l.change === "moved");
-    if (first?.was_date && first.was_date !== e.date) changed.push({ id, title: e.title, date: e.date, status: "moved", was: first.was_date });
+    if (first?.was_date && first.was_date !== e.date) changed.push({ id, title: e.title, date: e.date, status: "changed", moved: { was: { date: first.was_date, end_date: null }, now: { date: e.date, end_date: lastDay(e) } } });
   }
 
   // The morning's "To do": the to-dos already showing. The evening names none (owner 2026-12-06: a to-do is its own reminder,
