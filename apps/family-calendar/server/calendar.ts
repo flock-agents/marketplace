@@ -710,7 +710,8 @@ export const endedBefore = (e: Parameters<typeof endsAt>[0], nowLocal: string): 
 
 /** One event that changed since the last brief, once: `cancelled`, `on_again` (one a brief told as cancelled) or `changed`,
  *  which says each thing that changed: `moved` (other days), `new_time`, `people_off` (who no longer goes), `days_off`
- *  (days of a repeating event called off) and `ends_on` (a repeating event that now ends sooner: its last day). */
+ *  (days of a repeating event called off), `ends_on` (a repeating event that now ends sooner: its last day) and `goes_on` (one a
+ *  brief said ends, that goes on after all: until its new last day, null when it has none). */
 export interface BriefChange {
   id: string; title: string; date: string; status: "cancelled" | "on_again" | "changed";
   moved?: { was: { date: string; end_date: string | null }; now: { date: string; end_date: string | null } };
@@ -718,6 +719,7 @@ export interface BriefChange {
   people_off?: string[];
   days_off?: string[];
   ends_on?: string;
+  goes_on?: { until: string | null };
 }
 
 /** The day's events (and, in the morning, the to-dos showing) for the family's morning or evening brief, with what imports added, moved or cancelled since the

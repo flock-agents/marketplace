@@ -13,7 +13,7 @@ import { agentOps, closest } from "./agentOps";
 import { guardEventTable, mountEventRoutes } from "./events";
 import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES } from "./calendar";
 import { migrateToStore } from "./store-migrate";
-import type { AdoptStep, StoreEvent, StorePutItem, StorePutOptions } from "./store";
+import { samePerson, type AdoptStep, type StoreEvent, type StorePutItem, type StorePutOptions } from "./store";
 
 export type TaskRow = { sourceRef: string; status: "open" | "done" | "dismissed"; withdrawn?: true; title: string; due: number | null; dueTimed: boolean; showFrom: number | null; updatedAt: number };
 
@@ -149,14 +149,26 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
     if (mine) mine.lastSeenAt = now; else sources.push({ eventId: e.id, source, sourceRef: it.ref, label: it.label ?? null, firstSeenAt: now, lastSeenAt: now });
     return ok({ id: e.id, created, merged });
   }
-  /** Flock's join: `kept` takes the other's sources, refs, people and steps and fills its own empty fields; the other's row goes. */
+  /** People united as Flock's store unites them: one person once, under the longer of two spellings. */
+  function unionNames(a: string[], b: string[]): string[] {
+    const out: string[] = [];
+    for (const n of [...a, ...b]) {
+      const at = out.findIndex((m) => samePerson(m, n));
+      if (at < 0) out.push(n);
+      else if (n.length > out[at]!.length) out[at] = n;
+    }
+    return out;
+  }
+  /** Flock's join: `kept` takes the other's sources, refs, people and steps and fills its own empty fields; the other's row
+   *  goes. Flock refuses a repeating event with a one-off, and one cancelled with one that is on: so does this. */
   function join(kept: string, gone: string): void {
     const k = byId.get(kept)!, g = byId.get(gone)!;
+    if ((k.repeat === "none") !== (g.repeat === "none") || k.status !== g.status) throw new Error("Flock never joins these two events");
     for (const s of sources) if (s.eventId === gone) s.eventId = kept;
     k.refs = [...new Set([...k.refs, ...g.refs])];
-    k.people = [...new Set([...k.people, ...g.people])];
+    k.people = unionNames(k.people, g.people);
     k.steps = [...k.steps!, ...g.steps!.filter((x) => !k.steps!.some((y) => y.key === x.key))];
-    if (k.repeat === "none") for (const f of ["endDate", "startTime", "endTime", "location", "notes"] as const) k[f] ??= g[f];
+    for (const f of ["endDate", "startTime", "endTime", "location", "notes"] as const) k[f] ??= g[f];
     byId.delete(gone);
     for (const [id, now] of joinedInto) if (now === gone) joinedInto.set(id, kept);
     joinedInto.set(gone, kept);

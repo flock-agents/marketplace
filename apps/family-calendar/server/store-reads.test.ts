@@ -172,6 +172,30 @@ describe("the brief's changed lines", () => {
     });
   }
 
+  for (const [what, told, now] of [["that has no end again", "2026-12-26", null], ["that ends later than told", "2026-12-26", "2027-03-27"], ["told as over already", "2026-11-21", null]] as const) {
+    it(`a weekly class ${what} is told once as going on, also after other changes`, async () => {
+      const k = await seenByBrief(), guitar = k.store.byId.get(k.ids.guitar)!;
+      const api = k.store.events as any, list = api.list;
+      api.list = async (r: any) => { const l = await list(r); return { ...l, data: l.data.filter((e: any) => !e.repeatUntil || e.repeatUntil >= r.from) }; };
+      guitar.repeatUntil = told;
+      expect((await k.told())[0].ends_on).toBe(told);
+      guitar.startTime = "18:00";
+      await k.told();
+      guitar.repeatUntil = now;
+      const [change, ...rest] = await k.told();
+      expect([change.id, change.status, change.goes_on, rest]).toEqual([k.ids.guitar, "changed", { until: now }, []]);
+      expect(await k.told()).toEqual([]);
+    });
+  }
+
+  it("a weekly class whose end was never told as a change is silent when the end moves later", async () => {
+    const k = await seenByBrief(), id = k.put("t1", { title: "Swim term", date: "2026-11-07", repeat: "weekly" });
+    k.store.byId.get(id)!.repeatUntil = "2026-12-26";
+    await k.told();
+    k.store.byId.get(id)!.repeatUntil = "2027-03-27";
+    expect(await k.told()).toEqual([]);
+  });
+
   it("a person taken off is named; people added, or an event left for everyone, take nobody off", async () => {
     const k = await seenByBrief();
     k.put("f1", { title: "Delhi flight", date: "2026-12-03", people: ["Farida", "imran", "Nani"] });
@@ -333,12 +357,68 @@ describe("two copies joined into one", () => {
     expect(await k.brief(2)).toEqual(SILENT);
   });
 
-  it("one day's event joined into the series it is a day of is silent, whatever days of the series are off or its end", async () => {
-    const k = await seenStay({ title: "Guitar on Saturday", date: "2026-11-28" });
-    const series = k.put("email:mail", { title: "Guitar class", date: "2026-11-07", repeat: "weekly" }, 1);
-    Object.assign(k.store.byId.get(series)!, { skipDates: ["2026-12-05"], repeatUntil: "2027-03-27" });
-    k.store.join(series, k.stay);
-    expect(await k.brief(2)).toEqual(SILENT);
+  for (const keep of ["family", "booking"] as const) {
+    it(`a passenger named in full on the booking is the same person, the ${keep}'s copy kept; one really taken off is told`, async () => {
+      const flight = { title: "Delhi flight", date: "2026-12-03" };
+      const k = await seenStay({ ...flight, people: ["Imran", "Zoya"] });
+      const booking = k.put("email:mail", { ...flight, people: ["Imran Khan", "Zoya Khan"] }, 1);
+      const [kept, gone] = keep === "family" ? [k.stay, booking] : [booking, k.stay];
+      k.store.join(kept, gone);
+      expect(k.store.byId.get(kept)!.people).toEqual(["Imran Khan", "Zoya Khan"]);
+      expect(await k.brief(2)).toEqual(SILENT);
+      k.store.byId.get(kept)!.people = ["Imran"];
+      expect((await k.brief(4)).changed.map((c: any) => c.people_off)).toEqual([["Zoya Khan"]]);
+    });
+  }
+
+  for (const late of ["first", "second"] as const) {
+    it(`two a brief saw on different days, joined into one: the one on its day speaks for it, the ${late} answered last`, async () => {
+      const k = await calendar();
+      const first = k.put("chat:family", { title: "Coorg stay", date: "2026-12-26" }, -1), second = k.put("whatsapp:x", { title: "Coorg", date: "2026-12-27" }, -1);
+      await k.brief(0);
+      const booking = k.put("email:mail", { title: "Coorg Hills", date: "2026-12-27" }, -50);
+      k.store.join(booking, first);
+      k.store.join(booking, second);
+      const api = k.store.events as any, get = api.get, slow = late === "first" ? first : second;
+      api.get = async (id: string) => { if (id === slow) await Bun.sleep(10); return get(id); };
+      expect(await k.brief(2)).toEqual(SILENT);
+    });
+  }
+
+  it("Flock not answering for one of them fails the brief, and the next one says it all, once", async () => {
+    const k = await seenStay();
+    const booking = k.put("email:mail", { ...BOOKING, date: "2026-12-27", endDate: "2026-12-29" }, -50);
+    k.store.join(booking, k.stay);
+    const api = k.store.events as any, get = api.get;
+    api.get = async (id: string) => (id === k.stay ? { ok: false, code: "unavailable", message: "down" } : get(id));
+    expect(await k.op("brief", { kind: "evening" })).toMatchObject({ code: "APP_UNAVAILABLE", status: 503 });
+    api.get = get;
+    const b = await k.brief(4);
+    expect([b.changed.map((c: any) => [c.id, !!c.moved]), b.news]).toEqual([[[booking, true]], []]);
+    expect(await k.brief(6)).toEqual(SILENT);
+  });
+
+  it("Flock not answering for an older event fails the brief too: one that is new is not lost", async () => {
+    const k = await calendar();
+    await k.brief(0);
+    const stay = k.put("chat:family", STAY, 1), booking = k.put("email:mail", BOOKING, -50);
+    k.store.join(booking, stay);
+    const api = k.store.events as any, get = api.get;
+    api.get = async () => ({ ok: false, code: "unavailable", message: "down" });
+    expect(await k.op("brief", { kind: "evening" })).toMatchObject({ status: 503 });
+    api.get = get;
+    expect((await k.brief(4)).news).toEqual([booking]);
+  });
+
+  it("a class told as ending, joined into the same class with no end, is told once as going on", async () => {
+    const CLASS = { title: "Guitar class", date: "2026-11-07", repeat: "weekly" };
+    const k = await seenStay(CLASS);
+    k.store.byId.get(k.stay)!.repeatUntil = "2026-12-26";
+    expect((await k.brief(2)).changed.map((c: any) => c.ends_on)).toEqual(["2026-12-26"]);
+    const booking = k.put("email:mail", CLASS, 3);
+    k.store.join(booking, k.stay);
+    expect((await k.brief(4)).changed.map((c: any) => [c.id, c.goes_on])).toEqual([[booking, { until: null }]]);
+    expect(await k.brief(6)).toEqual(SILENT);
   });
 
   it("an event joined twice between two briefs is followed to the one kept", async () => {
@@ -452,11 +532,11 @@ describe("the brief's cancelled line", () => {
     expect((await k.op("brief", { kind: "morning" })).changed).toEqual([]);
   });
 
-  it("one the store could not give is told in the brief after", async () => {
+  it("Flock not answering for one fails the brief as a whole, and it is told in the next", async () => {
     const k = await calledOff("2026-12-04");
     const api = k.store.events as any, get = api.get;
     api.get = async (id: string) => (id === k.id ? { ok: false, code: "unavailable", message: "down" } : get(id));
-    expect((await k.op("brief", { kind: "evening" })).changed).toEqual([]);
+    expect(await k.op("brief", { kind: "evening" })).toMatchObject({ code: "APP_UNAVAILABLE", status: 503 });
     api.get = get;
     expect((await k.op("brief", { kind: "evening" })).changed).toEqual([k.line]);
   });

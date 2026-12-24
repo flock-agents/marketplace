@@ -121,6 +121,7 @@ with its `date` and `end_date`, cancelled events not at all, and a due date with
   - `people_off` (who no longer goes): "Zoya is off the Delhi flight".
   - `days_off` (days of a repeating event called off; the rest goes on): "No guitar class this Saturday".
   - `ends_on` (the last day of a repeating event that now ends sooner): "Guitar class ends on Sat 26 Dec".
+  - `goes_on` (one a brief said ends goes on after all; `until` is its new last day, null for no end): "Guitar class goes on after all".
   Two copies of one event that Flock joined into one are not a change: nothing is listed for them, so say nothing.
 - **Imports.** Flock's own harvest puts events from the family's email and other sources on the calendar (`import_events`);
   you never call it. The same thing seen in two people's mail is one event with two sources. When you put an event

@@ -274,6 +274,13 @@ export function storeRef(ref: string): string {
 
 /** The names in a `who`, as the app joins them ("Agastya, Amudha"). */
 export const peopleOf = (who: string | null | undefined): string[] => (who ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+const nameKey = (n: string): string => n.trim().replace(/\s+/g, " ").toLowerCase();
+/** One person under two spellings, as Flock's store reads names when it unites two events' people: the same name, or one is the
+ *  other and a further word ("Imran", "Imran Khan"). */
+export function samePerson(a: string, b: string): boolean {
+  const x = nameKey(a), y = nameKey(b);
+  return x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `);
+}
 
 /** An app row's fields as a store item (the form, add_events and the move from 3.6). Text is cut to the store's limits. */
 export function itemOf(ref: string, r: { title: string; date: string; end_date?: string | null; repeat?: string | null; monthly_by?: string | null; start_time?: string | null; end_time?: string | null;

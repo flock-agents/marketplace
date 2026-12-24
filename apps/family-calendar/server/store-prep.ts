@@ -22,29 +22,41 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const refuse = (error: string, status = 400): OpError => ({ error, code: "APP_REFUSED", status });
 
-/** The store's events from a month back to a year ahead: what prep and the trip offers look at. A planned or offered event
- *  still to come that is not among them may have been joined into another: its plan mark, type and offer go to that one. */
+/** The store's events from a month back to a year ahead: what prep and the trip offers look at; null when Flock did not answer.
+ *  A planned or offered event still to come that is not among them may have been joined into another: its plan mark, type and
+ *  offers go to that one. An event a person typed that another source tells of too (a mail's booking joined with it) came in
+ *  from that source, so it is planned like any other. */
 export async function prepRows(cal: Cal, store: StoreApi): Promise<StoreRow[] | null> {
   const { sqlite } = cal.kit, today = isoDate(cal.now());
   const r = await listRows(store, sqlite, addDays(today, -31), addDays(today, 365), addDays);
   if (!r.ok) return null;
   const planned = [...planMarks(sqlite)].filter(([, m]) => m.plan_basis >= today).map(([id]) => id);
+  const inPlans = Object.entries(offersOf(cal)).filter(([, o]) => o.basis >= today).map(([id]) => id);
   const offered = (sqlite.query("SELECT event_ids FROM trip_offers WHERE last_date >= ?").all(today) as { event_ids: string }[]).flatMap((o) => idsOf(o.event_ids));
   const listed = new Set(r.data.map((e) => e.id));
-  await followJoins(sqlite, store, [...new Set([...planned, ...offered])].filter((id) => !listed.has(id)));
+  const joins = await followJoins(sqlite, store, [...new Set([...planned, ...inPlans, ...offered])].filter((id) => !listed.has(id)));
+  if (!joins.ok) return null;
+  const typed = r.data.filter((e) => e.imported === 0 && canPlan(e, today));
+  await Promise.all(typed.map(async (e) => {
+    const got = await store.get(e.id);
+    if (got.ok && got.data.sources?.some((s) => !s.source.startsWith("typed:"))) e.imported = 1;
+  }));
   return r.data;
 }
 
 /** The steps of these events, as the habits tally reads them (kind and place per step). */
 const stepRows = (rows: StoreRow[]) => rows.flatMap((e) => e.steps.map((s) => ({ event_id: e.id, key: s.key, kind: s.kind, place: K.placeOf(s.kind, e), status: s.status })));
 
+/** An event plan-prep may offer: active, one-off, from today to 90 days on. */
+const canPlan = (e: StoreRow, today: string): boolean => e.status === "active" && !repeats(e) && e.date >= today && e.date <= addDays(today, PLAN_HORIZON_DAYS);
+
 /** The events plan-prep offers (calendar.ts eventsToPlan): came in from a source, active, one-off, from today to 90 days on, never
  *  planned or no longer on the date and time they were planned for. */
 export function storeEventsToPlan(cal: Cal, rows: StoreRow[]): { e: StoreRow; change: "new" | "moved" }[] {
-  const today = isoDate(cal.now()), last = addDays(today, PLAN_HORIZON_DAYS);
+  const today = isoDate(cal.now());
   const marks = planMarks(cal.kit.sqlite);
   return rows
-    .filter((e) => e.imported === 1 && e.status === "active" && !repeats(e) && e.date >= today && e.date <= last)
+    .filter((e) => e.imported === 1 && canPlan(e, today))
     .filter((e) => { const m = marks.get(e.id); return !m || m.plan_basis !== basisOf(e); })
     .sort((a, b) => a.date.localeCompare(b.date) || (a.start_time ?? "").localeCompare(b.start_time ?? ""))
     .map((e) => ({ e, change: marks.has(e.id) ? "moved" as const : "new" as const }));

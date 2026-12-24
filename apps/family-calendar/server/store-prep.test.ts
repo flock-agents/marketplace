@@ -146,4 +146,40 @@ describe("an event planned and offered, then joined into its booking", () => {
     await planPrepRoutine(moved.ctx, NOW);
     expect(moved.wakes[0].data.events.map((e: any) => [e.id, e.change, e.type])).toEqual([[moved.booked, "moved", "stay"]]);
   });
+
+  it("one in a plan lately waits its turn: the join does not offer it again at once", async () => {
+    const k = await start(), { sqlite } = k.kit;
+    const stay = (k.store.as("chat:family", { ref: "c1", title: "Coorg stay", date: DATE }) as any).data.id as string;
+    const booked = (k.store.as("email:mail", { ref: "b", title: "Stay at Coorg Hills", date: DATE }) as any).data.id as string;
+    setMeta(sqlite, "plan_offers", { [stay]: { basis: DATE, at: NOW.getTime(), tries: 1 } });
+    k.store.join(booked, stay);
+    await planPrepRoutine(k.ctx, NOW);
+    expect(k.wakes).toEqual([]);
+  });
+
+  it("Flock not answering for it leaves the waiting offer as it is", async () => {
+    const k = await joinedStay("due"), api = k.store.events as any, get = api.get;
+    api.get = async (id: string) => (id === k.stay ? { ok: false, code: "unavailable", message: "down" } : get(id));
+    await tripOfferRoutine(k.ctx, NOW);
+    expect([k.wakes, k.idsIn("o1")]).toEqual([[], [k.stay]]);
+    api.get = get;
+    await tripOfferRoutine(k.ctx, NOW);
+    expect(k.wakes).toHaveLength(1);
+  });
+});
+
+describe("a mail's booking joined with the event a person typed", () => {
+  for (const keep of ["typed", "booking"] as const) for (const edited of [false, true]) {
+    it(`is still planned, the ${keep} one kept${edited ? ", after the person changed it" : ""}`, async () => {
+      const k = await start({ people: ["tester"] });
+      const typed = (await k.owner("POST", "/api/events/form", { title: "Delhi flight", date: "2026-12-03" })).body.id as string;
+      const booking = (k.store.as("email:mail", { ref: "b", title: "6E 512", date: "2026-12-03", startTime: "09:45" }) as any).data.id as string;
+      const [kept, gone] = keep === "typed" ? [typed, booking] : [booking, typed];
+      k.store.join(kept, gone);
+      await k.op("brief", { kind: "morning" });
+      if (edited) expect((await k.owner("PATCH", `/api/events/form/${kept}`, { title: "Flight to Delhi", date: "2026-12-03", start_time: "09:45" })).status).toBe(200);
+      await planPrepRoutine(k.ctx, NOW);
+      expect(k.wakes.map((w) => w.data.events.map((e: any) => e.id))).toEqual([[kept]]);
+    });
+  }
 });
