@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4.0
+
+- A "Read new mail automatically" switch on your Email Desk page: Off stops Flock reading your new mail on its own, for every Gmail account; looking things up when you ask still works.
+- Voice and "Delete my mail data" act only for the signed-in person whose Email Desk it is.
+- Needs Flock 0.37.1.
+
 ## 3.4.0-beta.3
 
 - Fixes the update to 3.4.0-beta.2, which failed to build on type errors in a test file. No change in behaviour.

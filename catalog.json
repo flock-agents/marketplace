@@ -103,7 +103,7 @@
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
       "latestVersion": "4.4.5",
-      "latestTag": "family-calendar-v4.4.5-rc1",
+      "latestTag": "family-calendar-v4.4.5",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-08-13T15:30:00Z",
       "updatedAt": "2026-12-24T06:40:13Z"
@@ -433,9 +433,9 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.4.0-beta.3",
-      "latestTag": "email-desk-v3.4.0-beta.3",
-      "minFlockVersion": "0.32.0",
+      "latestVersion": "3.4.0",
+      "latestTag": "email-desk-v3.4.0",
+      "minFlockVersion": "0.37.1",
       "personalAssistant": {
         "always": true,
         "useCase": "email",
