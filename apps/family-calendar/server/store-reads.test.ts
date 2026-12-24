@@ -433,6 +433,12 @@ describe("two copies joined into one", () => {
     expect(changed.map((c: any) => [c.id, c.goes_on, c.ends_on])).toEqual([[other, { until: "2027-03-27" }, undefined]]);
   });
 
+  it("a time no longer known, as when a trip's stay was cancelled, is not told as another time", async () => {
+    const k = await seenStay({ title: "Coorg trip", date: "2026-12-26", startTime: "14:00" });
+    k.store.byId.get(k.stay)!.startTime = null;
+    expect(await k.brief(2)).toEqual(SILENT);
+  });
+
   it("one of two people whose names start alike, taken off, is told", async () => {
     const k = await seenStay({ title: "Delhi flight", date: "2026-12-03", people: ["Imran", "Imran Khan"] });
     k.store.byId.get(k.stay)!.people = ["Imran Khan"];

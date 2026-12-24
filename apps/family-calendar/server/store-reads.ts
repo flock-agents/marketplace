@@ -86,13 +86,13 @@ export const unanswered = (message: string): OpError => ({ error: `Flock's event
 
 /** What changed on an event since a brief last saw it: other days, another time, people taken off (an event left for everyone
  *  has nobody off), days of a repeating event called off from today on, and one that now ends sooner. A last day, a time or an
- *  end time filled in for the first time is not a change. */
+ *  end time filled in for the first time is not a change, nor is a time no longer known. */
 export function changesSince(seen: Seen, e: StoreRow, today: string): Pick<BriefChange, "moved" | "new_time" | "people_off" | "days_off" | "ends_on"> {
   const now = seenOf(e);
   const out: ReturnType<typeof changesSince> = {};
   if (seen.date !== now.date || (seen.end_date && seen.end_date !== now.end_date))
     out.moved = { was: { date: seen.date, end_date: seen.end_date ?? null }, now: { date: now.date, end_date: now.end_date } };
-  if (seen.start_time && (seen.start_time !== now.start_time || (seen.end_time && seen.end_time !== now.end_time)))
+  if (seen.start_time && now.start_time && (seen.start_time !== now.start_time || (seen.end_time && seen.end_time !== now.end_time)))
     out.new_time = { was: { start_time: seen.start_time, end_time: seen.end_time ?? null }, now: { start_time: now.start_time, end_time: now.end_time } };
   // Another spelling of a name is that person still, unless it was there beside them already: then it is someone else.
   const before = seen.who ?? [];
