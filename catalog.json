@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-22T14:00:00Z",
+  "updatedAt": "2026-12-24T06:40:13Z",
   "items": [
     {
       "slug": "linear",
@@ -102,11 +102,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "4.4.3",
+      "latestVersion": "4.4.4",
       "latestTag": "family-calendar-v4.4.4",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-22T14:00:00Z"
+      "updatedAt": "2026-12-24T06:40:13Z"
     },
     {
       "slug": "family-butler",
