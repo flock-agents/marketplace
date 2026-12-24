@@ -105,38 +105,22 @@ describe("import_events: matching", () => {
     expect(k.rows("events")).toHaveLength(2);
   });
 
-  it("rule 3: the same date, titles naming the same thing (one contains the other) and times within an hour", async () => {
+  it("titles never match: the same words, day and time with no shared identifier are two events", async () => {
     const k = await boot({ now: NOW });
-    await importOf(k, SHIVA, { ref: "a#ptm", title: "PTM", date: "2026-12-05", start_time: "10:00" });
-    const r = await importOf(k, ANKITA, { ref: "b#ptm", title: "Agastya's PTM", date: "2026-12-05", start_time: "10:30" });
-    expect(r.results[0].result).toBe("merged");
-    expect(k.rows("events")).toHaveLength(1);
+    await importOf(k, SHIVA, { ref: "a#ptm", title: "PTM", date: "2026-12-05", start_time: "10:00", who: "Agastya" });
+    const r = await importOf(k, ANKITA, { ref: "b#ptm", title: "PTM", date: "2026-12-05", start_time: "10:00", who: "Agastya" });
+    expect(r.results[0].result).toBe("added");
+    expect(k.rows("events")).toHaveLength(2);
   });
 
-  it("rule 3: word sets alike by Jaccard 0.5 or more match; one side without a time matches any time", async () => {
+  it("when unsure, keeps both: two events hold the identifier, or it is for another person", async () => {
     const k = await boot({ now: NOW });
-    await importOf(k, SHIVA, { ref: "a#expo", title: "Science exhibition at school", date: "2026-12-09", start_time: "11:00" });
-    const r = await importOf(k, ANKITA, { ref: "b#fair", title: "School science fair", date: "2026-12-09" });
-    expect(r.results[0].result).toBe("merged");
-  });
-
-  it("rule 3: times more than an hour apart, or titles that are not alike, are two events", async () => {
-    const k = await boot({ now: NOW });
-    await importOf(k, SHIVA, { ref: "a#ptm", title: "PTM", date: "2026-12-05", start_time: "10:00" });
-    expect((await importOf(k, ANKITA, { ref: "b#ptm", title: "PTM", date: "2026-12-05", start_time: "11:30" })).results[0].result).toBe("added");
-    expect((await importOf(k, ANKITA, { ref: "c#swim", title: "Swimming gala", date: "2026-12-05", start_time: "10:00" })).results[0].result).toBe("added");
-    expect(k.rows("events")).toHaveLength(3);
-  });
-
-  it("when unsure, keeps both: two events could be the one meant, or the same title for two different people", async () => {
-    const k = await boot({ now: NOW });
-    await importOf(k, SHIVA, { ref: "a#ptm", title: "PTM", date: "2026-12-05", who: "Agastya" }, { ref: "b#ptm", title: "PTM", date: "2026-12-05", who: "Meera" });
-    const other = await importOf(k, ANKITA, { ref: "d#ptm", title: "Class PTM", date: "2026-12-05", who: "Kabir" });
-    expect(other.results[0].result).toBe("added");   // for another child: not the same PTM
-    const two = await importOf(k, ANKITA, { ref: "c#ptm", title: "PTM", date: "2026-12-05", who: "Agastya" , location: "Room 4" });
-    expect(two.results[0].result).toBe("merged");     // Agastya's: only one could be meant
-    const three = await importOf(k, ANKITA, { ref: "e#ptm", title: "PTM", date: "2026-12-05" });
-    expect(three.results[0].result).toBe("added");    // for no one in particular: three could be meant
+    const ptm = { match: ["SLOT-77"], title: "PTM", date: "2026-12-05" };
+    await importOf(k, SHIVA, { ...ptm, ref: "a#ptm", who: "Agastya" }, { ...ptm, ref: "b#ptm", who: "Meera" });
+    expect(k.rows("events")).toHaveLength(2);
+    expect((await importOf(k, ANKITA, { ...ptm, ref: "c#ptm", who: "Agastya", location: "Room 4" })).results[0].result).toBe("merged");   // only one could be meant
+    expect((await importOf(k, ANKITA, { ...ptm, ref: "d#ptm", who: "Kabir" })).results[0].result).toBe("added");   // for another child
+    expect((await importOf(k, ANKITA, { ...ptm, ref: "e#ptm" })).results[0].result).toBe("added");   // for no one in particular: three could be meant
     expect(k.rows("events")).toHaveLength(4);
   });
 
@@ -147,12 +131,12 @@ describe("import_events: matching", () => {
     expect(r.results[0].result).toBe("added");
   });
 
-  it("a typed-in event matched by an import takes the source row, keeps its own fields and is still not imported", async () => {
+  it("a typed-in event is never matched by its title: the import is its own event, and the typed one is untouched", async () => {
     const k = await boot({ now: NOW });
     await k.op("add_events", { events: [{ title: "Annual Day", who: "Agastya", date: "2026-12-12", start_time: "10:00" }], added_by: "Shiva" });
     const r = await importOf(k, SHIVA, { ref: "a#annual", title: "Annual Day function", date: "2026-12-12", start_time: "09:30", who: "Agastya", location: "School hall" });
-    expect(r.results[0].result).toBe("merged");
-    expect(k.rows("events")[0]).toMatchObject({ title: "Annual Day", start_time: "10:00", location: "School hall", added_by: "Shiva", imported: 0 });
+    expect(r.results[0].result).toBe("added");
+    expect(k.rows("events").find((e) => e.title === "Annual Day")).toMatchObject({ start_time: "10:00", location: null, added_by: "Shiva", imported: 0 });
   });
 });
 
@@ -173,12 +157,20 @@ describe("import_events: cancellations", () => {
     expect(k.rows("events")).toHaveLength(1);
   });
 
-  it("another source's cancellation of the same thing cancels it too; a re-send of the first item does not bring it back", async () => {
+  it("another source's cancellation with a shared identifier cancels it too; a re-send of the first item does not bring it back", async () => {
+    const k = await boot({ now: NOW });
+    const ptm = { match: ["SLOT-77"], title: "PTM", date: "2026-12-05" };
+    await importOf(k, SHIVA, { ...ptm, ref: "a#ptm", start_time: "10:00" });
+    expect((await importOf(k, ANKITA, { ...ptm, ref: "b#ptm-off", cancelled: true })).results[0].result).toBe("cancelled");
+    expect((await importOf(k, SHIVA, { ...ptm, ref: "a#ptm", start_time: "10:00" })).results[0].result).toBe("unchanged");
+    expect(k.rows("events")[0].status).toBe("cancelled");
+  });
+
+  it("a cancellation that shares only the title and day cancels nothing", async () => {
     const k = await boot({ now: NOW });
     await importOf(k, SHIVA, { ref: "a#ptm", title: "PTM", date: "2026-12-05", start_time: "10:00" });
-    expect((await importOf(k, ANKITA, { ref: "b#ptm-off", title: "PTM", date: "2026-12-05", cancelled: true })).results[0].result).toBe("cancelled");
-    expect((await importOf(k, SHIVA, { ref: "a#ptm", title: "PTM", date: "2026-12-05", start_time: "10:00" })).results[0].result).toBe("unchanged");
-    expect(k.rows("events")[0].status).toBe("cancelled");
+    expect((await importOf(k, ANKITA, { ref: "b#ptm-off", title: "PTM", date: "2026-12-05", cancelled: true })).results[0].result).toBe("ignored");
+    expect(k.rows("events")[0].status).toBe("active");
   });
 });
 
@@ -279,15 +271,6 @@ describe("import_events: changed_at on a booking both sides know", () => {
     await importOf(k, SHIVA, mailNoTime);
     expect((await importOf(k, TRIP, { ...tripNoTime, start_time: "11:30" })).results[0].result).toBe("merged");
     expect(k.rows("events")[0]).toMatchObject({ start_time: "08:00", changed_at: null });
-  });
-
-  it("title-matched (no shared id) events keep the origin rule even with changed_at", async () => {
-    const k = await boot({ now: NOW });
-    await importOf(k, SHIVA, { ...mail, match: [], title: "Flight to Goa" });
-    const r = await importOf(k, TRIP, { ...trip, match: [], title: "Flight to Goa", start_time: "08:30" });
-    expect(r.results[0].result).toBe("merged");
-    expect(k.rows("events")).toHaveLength(1);
-    expect(k.rows("events")[0]).toMatchObject({ start_time: "08:00" });
   });
 
   it("changed_at \"yesterday-ish\" garbage is refused with a reason", async () => {

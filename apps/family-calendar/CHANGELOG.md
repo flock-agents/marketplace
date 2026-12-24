@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.4.5-beta.1
+## 4.4.6-beta.1
 
 The brief says every change, and only decided things go on the calendar (one shared event, 2026-12-24).
 
@@ -9,6 +9,7 @@ The brief says every change, and only decided things go on the calendar (one sha
 - **Decided, not discussed.** `add_events`, `import_events` and the guide say to add an event when it is booked or decided. Options still being compared, a choice still open, a suggestion nobody agreed to, a meal plan, a grocery order or a to-do are not events. A passing mention of a real dated thing is. The agent looks for the event first and changes it, never adds a second.
 - **An item's own ref is not a booking reference.** `import_events` used to send each item's ref to Flock among its booking references, so a site's id, a message's time or Flock's own event id sat beside a PNR on the event, and two events could look like different bookings. Now only `match` carries booking references. The item's own ref stays what a re-send or a correction finds the event by, and an item from Flock's own delivery names its event by `event_id`.
 - What the last brief saw is kept as before (`brief_seen`), now with each event's days, times, people and skipped days. The first brief after the update tells a move of day as before and starts telling the rest from the next one.
+- **Two events are never the same because their titles are alike.** On a Flock without its own event store, `import_events` used to join two items on one day whose titles shared words, and a cancellation could take off an event by its title. Now only the source's own ref or a shared booking reference does.
 
 ## 4.4.4
 - **Icon:** a calendar with the Family house on it, so it reads as the family's shared calendar and no longer matches Flock's plain calendar picture (owner 2026-12-23).

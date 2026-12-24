@@ -229,19 +229,6 @@ export const ITEM_FIELDS = ["ref", "event_id", "match", "kind", "title", "date",
 /** A new timed import is nudged this long before it starts. */
 export const IMPORT_REMINDER_MINUTES = 30;
 
-const STOP = new Set(["the", "a", "an", "of", "for", "to", "and", "on", "at", "in", "with", "is", "our", "your", "my", "s"]);
-/** A title as the words that name the thing: lower case, no punctuation or possessive, no small words. */
-export const titleWords = (t: string): Set<string> =>
-  new Set(t.toLowerCase().replace(/['’]s\b/g, "").replace(/[^a-z0-9ऀ-ॿ]+/g, " ").split(" ").filter((w) => w && !STOP.has(w)));
-/** Rule 3's titles: one word set contains the other, or their Jaccard is 0.5 or more. */
-export function titlesAlike(a: string, b: string): boolean {
-  const A = titleWords(a), B = titleWords(b);
-  if (!A.size || !B.size) return false;
-  const inter = [...A].filter((w) => B.has(w)).length;
-  if (inter === A.size || inter === B.size) return true;
-  return inter / (A.size + B.size - inter) >= 0.5;
-}
-const timesNear = (a: string | null, b: string | null) => !a || !b || Math.abs(toMin(a) - toMin(b)) <= 60;
 const idsOf = (m: string | null): string[] => { try { const v = JSON.parse(m ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
 /** An identifier as both sides compare it: case, spaces and hyphens ignored ("6E-512" from a mail is the trip's "6E512"). */
 const norm = (id: string) => id.trim().toLowerCase().replace(/[\s-]+/g, "");
@@ -321,10 +308,10 @@ const changedAt = (v: unknown): number | null => {
   return Number.isFinite(t) ? t : null;
 };
 
-/** The event an item is: rule 1 (same source and ref), else rule 2 (a shared identifier on the same date), else rule 3 (the same
- *  date, titles alike, times within an hour). Rules 2 and 3 look only at events that do not repeat, and take a match only when
- *  exactly one event fits: when two could be meant, or a set `who` differs, nothing matches and both are kept. */
-function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref" | "id" | "title" } | null {
+/** The event an item is: rule 1 (same source and ref), else rule 2 (a shared identifier on the same date). Never by its words.
+ *  Rule 2 looks only at events that do not repeat, and takes a match only when exactly one event fits: when two could be
+ *  meant, or a set `who` differs, nothing matches and both are kept. */
+function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref" | "id" } | null {
   const own = db.select().from(event_sources).where(and(eq(event_sources.source, source), eq(event_sources.ref, it.ref))).get();
   if (own) { const e = db.select().from(events).where(eq(events.id, own.event_id)).get(); if (e) return { hit: e, by: "ref" }; }
   const sameDay = db.select().from(events).where(eq(events.date, it.date)).all().filter((e) => !repeats(e) && !(it.who && e.who && !same(it.who, e.who)));
@@ -335,19 +322,13 @@ function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref"
   const want = new Set(it.match.concat(it.ref).map(norm));
   const hits = sameDay.filter((e) => db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all()
     .some((s) => !(s.source === source && s.ref === it.ref) && idsOf(s.match).concat(s.ref).some((m) => want.has(norm(m)))));
-  if (hits.length === 1) return { hit: hits[0], by: "id" };
-  if (hits.length > 1) return null;
-  // Found by its title alone, a booking never joins a cancelled event: a new booking after a cancellation is a new event (a
-  // cancellation of it still finds it, by title, to say nothing changed).
-  const alike = sameDay.filter((e) => titlesAlike(e.title, it.title) && timesNear(e.start_time, it.start_time) && (it.cancelled || e.status !== "cancelled"));
-  return alike.length === 1 ? { hit: alike[0], by: "title" } : null;
+  return hits.length === 1 ? { hit: hits[0], by: "id" } : null;
 }
 
 /** Whether this item's event is known to another source by a shared identifier (a booking both sides know): found by it
  *  now, or found by its own ref on an event another source row names with one of the same identifiers. */
-function bookingMatched(db: Db, eventId: string, source: string, it: Item, by: "ref" | "id" | "title"): boolean {
+function bookingMatched(db: Db, eventId: string, source: string, it: Item, by: "ref" | "id"): boolean {
   if (by === "id") return true;
-  if (by !== "ref") return false;
   const rows = db.select().from(event_sources).where(eq(event_sources.event_id, eventId)).all();
   const mine = rows.find((r) => r.source === source && r.ref === it.ref);
   const want = new Set([...it.match, it.ref, ...idsOf(mine?.match ?? null)].map(norm));
