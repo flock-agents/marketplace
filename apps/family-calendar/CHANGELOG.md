@@ -4,6 +4,7 @@
 
 The brief says every change, and only decided things go on the calendar (one shared event, 2026-12-24).
 
+- **Anyone in the family changes an event** (owner, 24 Dec). Edit and Delete show for every member who can use the calendar, not only admins. An older Flock still refuses a member's change, in its own words.
 - **The brief tells more than cancellations.** Before, it was silent when a stay moved to new days, a flight got a new time, a passenger was taken off, or one session of a weekly class was called off. `changed` now holds one entry per event with what changed: `moved` (the days it was on and is on now), `new_time` (the old and the new time), `people_off` (who no longer goes) and `days_off` (the days of a repeating event that are off). The agent says each in one plain line: "Coorg stay moved to 28-30 Dec", "Delhi flight now leaves 9:45", "No guitar class this Saturday". A move of day used to be `status: "moved"` with `was`; it is now `status: "changed"` with `moved`.
 - **A class that ends early is told.** When a repeating event gets a last day, or an earlier one, the brief says it once (`ends_on`): "Guitar class ends on 26 Dec". When that end is taken back, or moved later, the next brief says once that the class goes on (`goes_on`).
 - **A detail filled in is not a change.** A last day, a time or an end time that was empty before is not told as moved or as a new time.

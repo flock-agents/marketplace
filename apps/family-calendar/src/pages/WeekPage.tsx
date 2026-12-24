@@ -4,8 +4,8 @@ import { EventEditor } from "./EventEditor";
 import { EventRecord } from "./EventRecord";
 import { FamilyList } from "./FamilyList";
 import { useEventWrites } from "./useEventWrites";
-import { addDays, canEdit, dayStart, eventOrder, occurrences, repeats, shortDate, type EventPatch } from "./dates";
-import { NO_ROWS, dayLabel, dayTimeLabel, memberLabel, sourceLine, spanOf, todoCount, toneOf, useExtras, useMode, useRole, useStoreEvents, type Event, type Member, type Selected } from "./shared";
+import { addDays, dayStart, eventOrder, occurrences, repeats, shortDate, type EventPatch } from "./dates";
+import { NO_ROWS, dayLabel, dayTimeLabel, memberLabel, sourceLine, spanOf, todoCount, toneOf, useExtras, useMode, useStoreEvents, type Event, type Member, type Selected } from "./shared";
 
 const SR = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" } as const;
 
@@ -19,7 +19,6 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
   // Family Calendar 4.0: the week from Flock's event store (repeating and spanning events come with it); an older Flock reads
   // the app's own table, as 3.6 did.
   const mode = useMode();
-  const role = useRole();
   const access = useAccess();
   const store = mode === "store";
   const live = useStoreEvents(store ? { from, to: end } : null);
@@ -77,7 +76,7 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
             content: <EventEditor key={adding} title={`Add an event on ${dayLabel(adding)}`} names={names} date={adding} onSave={save} onCancel={() => setAdding(null)} />,
           } : null}
         />}
-      <EventRecord event={picked} extras={extras} mayChange={access.mayEdit && canEdit(role)} onChange={writes.change} onRemove={writes.remove}
+      <EventRecord event={picked} extras={extras} mayChange={access.mayEdit} onChange={writes.change} onRemove={writes.remove}
         onTodosChanged={() => void reload()} onClose={() => onSelect(null)} />
       <FamilyList family={family} selected={selected} onSelect={onSelect} />
     </Page>

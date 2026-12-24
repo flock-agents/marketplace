@@ -5,7 +5,7 @@ import { EVENT_COLUMNS, sourceLine, type Event, type Extras } from "./shared";
 interface Props {
   event: Event | null;                   // the event as it is kept (a repeating one with its first day); null: closed
   extras: Extras;                        // where each event came from and its to-dos
-  mayChange: boolean;                    // the viewer may change and delete it (app level and family role)
+  mayChange: boolean;                    // the viewer may change and delete it (their level on the app)
   onChange: (event: Event, key: string, value: unknown) => Promise<void>;
   onRemove: (event: Event) => Promise<void>;
   onTodosChanged: () => void;

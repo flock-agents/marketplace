@@ -186,8 +186,6 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
 
   // "Your Schedule" in Flock reads the family's days here (flock.app.json widgets).
   mountWidget(hono, db, cal.now, store, kit.sqlite);
-  // The viewer's role as Flock's proxy sends it (X-Flock-Role: owner, admin or member): the pages hide Edit and Delete from a member.
-  hono.get("/api/events/me", (c) => c.json({ role: c.req.header("x-flock-role")?.trim() || null }));
   hono.get("/api/events/mode", (c) => c.json(pagesStore() ? { mode: "store" } : store() ? { mode: "tables", moving: true } : { mode: "tables" }));
   mountFormRoutes(hono, cal, store);
   mountStoreReads(hono, cal, store);

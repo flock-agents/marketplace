@@ -378,7 +378,7 @@ describe("who deletes and restores (byPerson), and Flock's admins-only refusal",
     expect(store.cancels[1].byPerson).toBe("owner-name");
   });
 
-  it("a non-admin's delete and restore are refused in Flock's words, and change nothing", async () => {
+  it("a delete and restore Flock refuses are refused in Flock's words, and change nothing", async () => {
     const store = fakeStore({ people: ["u-meera", "u-admin"], admins: ["u-admin"] });
     const k = await boot({ now: NOW, store });
     const id = (await k.viewer("user:u-admin", "admin", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" })).body.id as string;
@@ -403,10 +403,9 @@ describe("who deletes and restores (byPerson), and Flock's admins-only refusal",
     expect(store.byId.get(id)!.status).toBe("active");
   });
 
-  it("the page asks for the viewer's role, and the event list carries skipDates and repeatUntil", async () => {
+  it("the event list carries skipDates and repeatUntil", async () => {
     const store = fakeStore({ people: ["u-meera", "tester"] });
     const k = await boot({ now: NOW, store });
-    expect((await k.viewer("user:u-meera", "member", "GET", "/api/events/me")).body).toEqual({ role: "member" });
     const id = (await k.owner("POST", "/api/events/form", { title: "Swim", date: "2026-12-07", repeat: "weekly" })).body.id as string;
     store.byId.get(id)!.skipDates = ["2026-12-14"]; store.byId.get(id)!.repeatUntil = "2026-12-28";
     const listed = (await k.owner("GET", "/api/events/list?from=2026-12-07&to=2026-12-31")).body.rows.find((r: any) => r.id === id);
