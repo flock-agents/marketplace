@@ -225,7 +225,7 @@ describe("the briefs", () => {
 
   it("the evening one also tells the changes and new dates (its call moves the mark past them)", () => {
     expect(evening.prompt).toContain("each of `changed`");
-    for (const p of [morning.prompt, evening.prompt]) for (const k of ["`cancelled`", "`on_again`", "`moved`", "`new_time`", "`people_off`", "`days_off`", "`ends_on`"]) expect(p, k).toContain(k);
+    for (const p of [morning.prompt, evening.prompt]) for (const k of ["`cancelled`", "`on_again`", "`moved`", "`new_time`", "`people_off`", "`days_off`", "`ends_on`", "`goes_on`"]) expect(p, k).toContain(k);
     expect(evening.prompt).toContain("each of `new`");
   });
 
@@ -283,7 +283,7 @@ describe("sample brief answers (tests/brief-samples.json)", () => {
         expect(c.date).toMatch(ymd);
         expect(["cancelled", "on_again", "changed"]).toContain(c.status);
         if (c.moved) for (const side of [c.moved.was, c.moved.now]) expect(side.date).toMatch(ymd);
-        if (c.status === "changed") expect(["moved", "new_time", "people_off", "days_off", "ends_on"].some((k) => k in c)).toBe(true);
+        if (c.status === "changed") expect(["moved", "new_time", "people_off", "days_off", "ends_on", "goes_on"].some((k) => k in c)).toBe(true);
       }
       for (const n of p.new) {
         expect(n.date).toMatch(ymd);
