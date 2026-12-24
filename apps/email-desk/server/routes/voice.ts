@@ -3,11 +3,12 @@
 // mailbox again; `GET /api/voice/events` tells the open page when a mailbox's voice state changes. The page that uses them is the app's own page (src/pages/EmailDeskPage.tsx, served by Flock from dist/).
 // Ported from Flock's Voice tab (wiki/voice-page.ts, routes/wiki.ts) and its re-crawl route (email-desk/routes/voice-crawl.ts).
 //
-// WHO REACHES IT. Flock's proxy is the only way in (the app listens on loopback): its gate (app-gate.ts) opens an app paired
-// with a person's assistant to that person alone, and admits agents too. The voice is the person's own word on how they
-// write and is trusted text in every draft, so these routes take the PERSON only: a request the proxy marks as an agent's
-// (X-Flock-Agent), as nobody's (no X-Flock-User), or as a viewer the copy was shared with (X-Flock-Role "app_viewer", or no
-// role at all) is refused. The proxy strips any incoming x-flock-* header, so none of these can be forged through it.
+// WHO REACHES IT. The voice is the person's own word on how they write and is trusted text in every draft, so these routes
+// take the copy's own PERSON only: a request the proxy marks as an agent's (X-Flock-Agent), as nobody's (no X-Flock-User), or
+// as a viewer the copy was shared with (X-Flock-Role "app_viewer", or no role at all) is refused. The proxy strips any
+// incoming x-flock-* header, but the app listens on loopback, so anything on the machine can reach its port with those
+// headers: each request must also carry the proxy's viewer signature, which Flock checks names the copy's person
+// (routes/viewer.ts ownPerson). Without it, or for anyone else, 403.
 // Agents read the voice through reply_context, never here.
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
@@ -15,6 +16,7 @@ import type { PlatformContext } from "@flock/app-sdk";
 import { EDITABLE_DIMENSIONS, editVoiceRow, forgetVoiceRow, restoreVoiceRow, voiceAccounts, voicePageFor, type VoicePageAccount } from "../voice/store";
 import { beginVoiceCrawl, voiceLearningUntil, voiceStateFor, type VoiceState } from "../voice/crawl";
 import { onVoiceChange } from "../voice/changes";
+import { ownPerson } from "./viewer";
 
 /** The stream's keep-alive, as the kit's data stream sends it: an idle stream is not dropped (and the page not reloaded). */
 export const PING_MS = 8_000;
@@ -72,15 +74,17 @@ export function voiceRoutes(platform: PlatformContext, holdBusy: () => () => voi
   const app = new Hono();
 
   app.get("/api/voice", async (c) => {
-    if (!person(c)) return c.json({ error: NOT_YOURS }, 403);
+    const own = await ownPerson(c, NOT_YOURS);
+    if ("refusal" in own) return own.refusal;
     const accounts = (await mailboxes(platform)).map((m) => voiceView(m.accountId, m.email));
     return c.json({ accounts });
   });
 
   // The page's push: `ready` once open, then a `change` each time a mailbox's voice state changes (a crawl began or ended).
   // A ping every PING_MS keeps it open for as long as the page holds it (a keep-alive inside the request, not a check).
-  app.get("/api/voice/events", (c) => {
-    if (!person(c)) return c.json({ error: NOT_YOURS }, 403);
+  app.get("/api/voice/events", async (c) => {
+    const own = await ownPerson(c, NOT_YOURS);
+    if ("refusal" in own) return own.refusal;
     return streamSSE(c, async (stream) => {
       const closed = new Promise<void>((resolve) => { stream.onAbort(resolve); if (stream.aborted) resolve(); });
       const stop = onVoiceChange((accountId) => {
@@ -102,7 +106,8 @@ export function voiceRoutes(platform: PlatformContext, holdBusy: () => () => voi
   });
 
   app.put("/api/voice", async (c) => {
-    if (!person(c)) return c.json({ error: NOT_YOURS }, 403);
+    const own = await ownPerson(c, NOT_YOURS);
+    if ("refusal" in own) return own.refusal;
     let body: Record<string, unknown> = {};
     try { body = await c.req.json(); } catch { /* answered below */ }
     const accountId = typeof body.accountId === "string" ? body.accountId.trim() : "";

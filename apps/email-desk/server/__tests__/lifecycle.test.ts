@@ -23,6 +23,7 @@ import { BOOKING_LOOKBACK } from "../routines/gather";
 import { bookingRereadKey, BOOKING_REREAD_FLAG } from "../routines/booking-reread";
 import { existsSync, writeFileSync } from "fs";
 import { removalRoutes, BUSY_REFUSAL } from "../removal";
+import { _setViewerCheckForTesting, type ViewerCheck } from "../routes/viewer";
 import { MAIL_DELETED_AT_KEY, busyReason, mailDeletedAt } from "../mail-data";
 import { beginWork, workInProgress, trackedRoutine, _resetWorkForTesting } from "../activity";
 import { recordHarvestRun } from "../platform-ops";
@@ -520,7 +521,14 @@ describe("the first read reuses the routine's run", () => {
 });
 
 describe("delete my mail data", () => {
-  const PERSON = { "x-flock-user": "u1", "x-flock-role": "member", "content-type": "application/json" };
+  /** The proxy's stamp on a page request (Flock viewer-sig.ts); here "proxy-sig:<viewer>" stands for a real signature. */
+  const stamp = (viewer: string, sig = `proxy-sig:${viewer}`) => ({ "x-flock-viewer-ts": "1766570000000", "x-flock-viewer-sig": sig });
+  const PERSON = { "x-flock-user": "u1", "x-flock-role": "member", "content-type": "application/json", ...stamp("u1") };
+  /** Flock's viewer check, as its route answers: the proxy's own signature, naming the copy's person ("u1"), else 403. */
+  const flockCheck: ViewerCheck = async ({ viewer, sig }) =>
+    sig === `proxy-sig:${viewer}` && viewer === "u1" ? { ok: true, data: { person: "u1" } } : { ok: false, status: 403, reason: "platform 403" };
+  beforeEach(() => _setViewerCheckForTesting(flockCheck));
+  afterEach(() => _setViewerCheckForTesting(null));
   let withdrawn: string[];
   let memoryCalls: number;
   function removalPlatform(): any {
@@ -558,6 +566,13 @@ describe("delete my mail data", () => {
     expect((await post({ ...PERSON, "x-flock-agent": "pa-1" }, { confirm: true })).status).toBe(403);
     expect((await post({ ...PERSON, "x-flock-role": "app_viewer" }, { confirm: true })).status).toBe(403);
     expect((await post({ "content-type": "application/json" }, { confirm: true })).status).toBe(403);
+    // A bare header straight to the app's port, a half or forged stamp, another person truly signed: all refused.
+    const bare = { "x-flock-user": "u1", "x-flock-role": "member", "content-type": "application/json" };
+    for (const headers of [bare, { ...bare, "x-flock-viewer-sig": "proxy-sig:u1" }, { ...bare, ...stamp("u1", "forged") },
+      { ...bare, "x-flock-user": "u2", ...stamp("u2") }]) {
+      expect((await post(headers, { confirm: true })).status).toBe(403);
+    }
+    expect(count("ingest_events")).toBe(1);
     expect(count("ingest_events")).toBe(1);
 
     const res = await post(PERSON, { confirm: true });

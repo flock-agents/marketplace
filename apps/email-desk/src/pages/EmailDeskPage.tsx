@@ -5,13 +5,16 @@ import {
   ToastProvider, Value, useToast,
 } from "../flock/ui";
 import { flockTheme, framedByFlock, onFlockTheme } from "../flock/ui/data/flock-host";
-import { changeVoice, deleteMailData, followVoiceChanges, loadVoice, type VoiceAccount, type VoiceChange, type VoiceRow } from "./api";
+import { changeVoice, deleteMailData, followVoiceChanges, loadReading, loadVoice, setReading, type VoiceAccount, type VoiceChange, type VoiceRow } from "./api";
 
-// Email Desk's own page is its settings: the person's mailboxes, their voice, and "Delete my mail data". Only the person
+// Email Desk's own page is its settings: whether new mail is read automatically, the person's mailboxes, their voice, and
+// "Delete my mail data". Only the person
 // reaches the data behind it (server/routes/voice.ts person()); anyone else sees the load refused.
 
 export const COPY = {
   subtitle: "Only you can see this page.",
+  readingTitle: "Read new mail automatically",
+  readingBody: "Reminders, updates and reply drafts from new mail. When off, I only read mail when you ask.",
   voiceIntro: "How your replies are written, learned from mail you sent. Change anything that is wrong. Your changes stay, even when your voice is learned again.",
   deleteIntro: "Deletes the mail this copy of Email Desk holds, and its drafts and your voice. Open reply drafts and follow-up reminders come off Home. Your assistant's memory and your other TODOs stay. Only new mail from now on is read.",
   deleted: "Your mail data is deleted.",
@@ -74,6 +77,8 @@ function EmailDesk() {
 
   return (
     <Page title={framedByFlock() ? undefined : document.title} subtitle={COPY.subtitle} width="narrow">
+      <AutomaticReading />
+
       <Section title="Your mailboxes">
         {loadError && !accounts ? <ErrorCard message={loadError} onRetry={() => void load()} />
           : !accounts ? <Skeleton variant="card" lines={2} />
@@ -106,6 +111,51 @@ function EmailDesk() {
 
       <DeleteMailData onDeleted={load} />
     </Page>
+  );
+}
+
+/** The person's switch for Flock reading their new mail on its own (the same one their Personal Assistant switches when they
+ *  say "stop reading my email"). Turning it on clears the pause. */
+function AutomaticReading() {
+  const { show } = useToast();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setOn(await loadReading());
+      setLoadError(null);
+    } catch (e) {
+      setLoadError((e as Error).message);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const change = async (next: boolean) => {
+    if (next === on || saving) return;
+    setSaving(true);
+    try {
+      setOn(await setReading(next));
+    } catch (e) {
+      show({ message: (e as Error).message, tone: "danger" });
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (loadError && on === null) return <ErrorCard message={loadError} onRetry={() => void load()} />;
+  if (on === null) return <Skeleton variant="card" lines={1} />;
+  return (
+    <Card>
+      <Row justify="between">
+        <Stack gap="xs">
+          <strong>{COPY.readingTitle}</strong>
+          <span className="ed-note">{COPY.readingBody}</span>
+        </Stack>
+        <Row gap="xs">
+          <Button size="sm" variant={on ? "app" : "ghost"} disabled={saving} onClick={() => void change(true)}>On</Button>
+          <Button size="sm" variant={on ? "ghost" : "app"} disabled={saving} onClick={() => void change(false)}>Off</Button>
+        </Row>
+      </Row>
+    </Card>
   );
 }
 
