@@ -21,12 +21,12 @@ const morning = task("Morning Briefing");
 const evening = task("Evening Reminder");
 
 describe("version", () => {
-  it("is 1.13.3 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.13.3");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.3\n/);
+  it("is 1.13.4-beta.1 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.13.4-beta.1");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.4-beta\.1\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.13.3");
-    expect(entry.latestTag).toBe("family-butler-v1.13.3");
+    expect(entry.latestVersion).toBe("1.13.4-beta.1");
+    expect(entry.latestTag).toBe("family-butler-v1.13.4-beta.1");
   });
 });
 
@@ -225,6 +225,7 @@ describe("the briefs", () => {
 
   it("the evening one also tells the changes and new dates (its call moves the mark past them)", () => {
     expect(evening.prompt).toContain("each of `changed`");
+    for (const p of [morning.prompt, evening.prompt]) for (const k of ["`cancelled`", "`on_again`", "`moved`", "`new_time`", "`people_off`", "`days_off`"]) expect(p, k).toContain(k);
     expect(evening.prompt).toContain("each of `new`");
   });
 
@@ -280,8 +281,9 @@ describe("sample brief answers (tests/brief-samples.json)", () => {
       }
       for (const c of p.changed) {
         expect(c.date).toMatch(ymd);
-        expect(["cancelled", "moved"]).toContain(c.status);
-        if (c.status === "moved") expect(c.was).toMatch(ymd);
+        expect(["cancelled", "on_again", "changed"]).toContain(c.status);
+        if (c.moved) for (const side of [c.moved.was, c.moved.now]) expect(side.date).toMatch(ymd);
+        if (c.status === "changed") expect(["moved", "new_time", "people_off", "days_off"].some((k) => k in c)).toBe(true);
       }
       for (const n of p.new) {
         expect(n.date).toMatch(ymd);
