@@ -11,6 +11,9 @@ The brief says every change, and only decided things go on the calendar (one sha
 - What the last brief saw is kept as before (`brief_seen`), now with each event's days, times, people and skipped days. The first brief after the update tells a move of day as before and starts telling the rest from the next one.
 - **Two events are never the same because their titles are alike.** On a Flock without its own event store, `import_events` used to join two items on one day whose titles shared words, and a cancellation could take off an event by its title. Now only the source's own ref or a shared booking reference does.
 
+## 4.4.5
+- The email tip says the calendar keeps getting updates from email and that it can be switched off (owner, 24 Dec).
+
 ## 4.4.4
 - **Icon:** a calendar with the Family house on it, so it reads as the family's shared calendar and no longer matches Flock's plain calendar picture (owner 2026-12-23).
 

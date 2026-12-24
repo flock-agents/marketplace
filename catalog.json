@@ -435,7 +435,7 @@
       "path": "apps/email-desk",
       "latestVersion": "3.4.1-beta.1",
       "latestTag": "email-desk-v3.4.1-beta.1",
-      "minFlockVersion": "0.32.0",
+      "minFlockVersion": "0.37.1",
       "personalAssistant": {
         "always": true,
         "useCase": "email",

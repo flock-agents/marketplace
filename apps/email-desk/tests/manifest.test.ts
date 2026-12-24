@@ -103,10 +103,10 @@ describe("Email Desk manifest", () => {
     expect(manifest.customizable).toBe(false);
     expect(marketplace.customizable).toBe(false);
     // 3.3.1 keeps no timer of its own: its owed work is jobs Flock wakes it for (platform.jobs), from 0.32.0-beta.1.
-    expect(marketplace.minFlockVersion).toBe("0.32.0");
-    expect(manifest.minFlockVersion).toBe("0.32.0");
+    expect(marketplace.minFlockVersion).toBe("0.37.1");
+    expect(manifest.minFlockVersion).toBe("0.37.1");
     const item = catalog.items.find((i: any) => i.slug === "email-desk");
-    expect(item.minFlockVersion).toBe("0.32.0");
+    expect(item.minFlockVersion).toBe("0.37.1");
     expect(item.type).toBe("app");
     expect(item.usage).toBe("app");
     // The catalog points at the last published version; a newer beta here waits for its release to move it.

@@ -132,10 +132,10 @@
     "offer": {
       "label": "Reminders for the kids' school and activities",
       "order": 2,
-      "tip": "Btw, connect your email and I'll pull school dates and other important reminders into one family calendar. Want that?",
+      "tip": "Btw, connect your email and I'll keep adding school dates and family updates to the Family Calendar. You can switch it off any time. Want that?",
       "when": "kids",
       "labelNoKids": "Reminders and important updates from your email",
-      "tipNoKids": "Btw, connect your email and I'll pull reminders and important updates into one family calendar. Want that?"
+      "tipNoKids": "Btw, connect your email and I'll keep adding family updates to the Family Calendar. You can switch it off any time. Want that?"
     },
     "setup": {
       "status": "status",

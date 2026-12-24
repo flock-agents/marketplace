@@ -29,6 +29,7 @@ import { editVoiceRow, forgetVoiceRow, restoreVoiceRow, voiceRows, OWNER_SOURCE,
 import { buildVoiceBlock, VOICE_HEADING } from "../voice/block";
 import { runMemoryExtraction, _resetWakesForTesting, _setLogForTesting as _setRoutineLogForTesting } from "../routines/memory-extraction";
 import { voiceRoutes, VOICE_CHANGES, PING_MS } from "../routes/voice";
+import { _setViewerCheckForTesting, type ViewerCheck } from "../routes/viewer";
 import { onVoiceChange } from "../voice/changes";
 import type { GatherResult, KeptMail } from "../routines/gather";
 
@@ -567,7 +568,17 @@ describe("the settings routes", () => {
     hono.route("/", voiceRoutes(f.platform) as never);
     return hono;
   };
-  const person = { "x-flock-user": "shiva", "x-flock-role": "owner" };
+  /** The proxy's stamp on a page request (Flock viewer-sig.ts); here "proxy-sig:<viewer>" stands for a real signature. */
+  const stamp = (viewer: string, sig = `proxy-sig:${viewer}`) => ({ "x-flock-viewer-ts": "1766570000000", "x-flock-viewer-sig": sig });
+  const person = { "x-flock-user": "shiva", "x-flock-role": "owner", ...stamp("shiva") };
+  /** Flock's viewer check, as its route answers: the proxy's own signature, naming the copy's person ("shiva"), else 403. */
+  let checks: Array<{ viewer: string; sig: string }>;
+  const flockCheck: ViewerCheck = async ({ viewer, sig }) => {
+    checks.push({ viewer, sig });
+    return sig === `proxy-sig:${viewer}` && viewer === "shiva" ? { ok: true, data: { person: "shiva" } } : { ok: false, status: 403, reason: "platform 403" };
+  };
+  beforeEach(() => { checks = []; _setViewerCheckForTesting(flockCheck); });
+  afterEach(() => _setViewerCheckForTesting(null));
   const put = (body: unknown, headers: Record<string, string> = person) =>
     app().request("/api/voice", { method: "PUT", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
@@ -577,11 +588,49 @@ describe("the settings routes", () => {
     const viewer = { "x-flock-user": "user:fws-42", "x-flock-role": "app_viewer" };
     expect((await app().request("/api/voice", { headers: viewer })).status).toBe(403);
     expect((await put({ accountId: A1, dimension: "sign_off", action: "edit", value: "x" }, viewer)).status).toBe(403);
-    expect((await app().request("/api/voice", { headers: { "x-flock-user": "shiva" } })).status).toBe(403);
-    // A member's own copy: the proxy says member.
-    expect((await app().request("/api/voice", { headers: { "x-flock-user": "user:fws-7", "x-flock-role": "member" } })).status).toBe(200);
+    expect((await app().request("/api/voice", { headers: { "x-flock-user": "shiva", ...stamp("shiva") } })).status).toBe(403);
+    // A member's own copy: the proxy says member, and Flock confirms the signature names the copy's person.
+    expect((await app().request("/api/voice", { headers: { "x-flock-user": "shiva", "x-flock-role": "member", ...stamp("shiva") } })).status).toBe(200);
     expect((await app().request("/api/voice", { headers: { ...person, "x-flock-agent": "butler-1" } })).status).toBe(403);
     expect((await put({ accountId: A1, dimension: "sign_off", value: "x" }, { "x-flock-agent": "butler-1" })).status).toBe(403);
+    expect(voiceRows(A1, db)).toEqual([]);
+  });
+
+  test("a bare header is no proof: no, a forged or another person's signature is refused on every route, and nothing changes", async () => {
+    await runVoiceCrawl(f.platform, A1);
+    const before = voiceRows(A1, db);
+    const bare = { "x-flock-user": "shiva", "x-flock-role": "owner" };
+    const refused = [
+      bare, // straight to the app's port, as anything on the machine could
+      { ...bare, "x-flock-viewer-sig": "proxy-sig:shiva" }, // no time
+      { ...bare, "x-flock-viewer-ts": "1766570000000" }, // no signature
+      { ...bare, ...stamp("shiva", "forged") }, // a signature the proxy did not make
+      { "x-flock-user": "user:fws-7", "x-flock-role": "member", ...stamp("user:fws-7") }, // another member, truly signed: not their copy
+    ];
+    for (const headers of refused) {
+      expect((await app().request("/api/voice", { headers })).status).toBe(403);
+      expect((await app().request("/api/voice/events", { headers })).status).toBe(403);
+      expect((await put({ accountId: A1, dimension: "sign_off", action: "edit", value: "Cheers" }, headers)).status).toBe(403);
+      expect((await put({ accountId: A1, dimension: "sign_off", action: "forget" }, headers)).status).toBe(403);
+      expect((await put({ accountId: A1, action: "relearn" }, headers)).status).toBe(403);
+    }
+    expect(voiceRows(A1, db)).toEqual(before);
+    // The bare and half-stamped requests never reached Flock; the rest were Flock's to refuse.
+    expect(new Set(checks.map((c) => c.sig))).toEqual(new Set(["forged", "proxy-sig:user:fws-7"]));
+  });
+
+  test("the person's own signed request is let in, and Flock is asked about that very signature", async () => {
+    expect((await app().request("/api/voice", { headers: person })).status).toBe(200);
+    expect(checks).toEqual([{ viewer: "shiva", sig: "proxy-sig:shiva" }]);
+  });
+
+  test("a Flock that can't confirm the viewer lets nobody in", async () => {
+    for (const r of [{ ok: false, skipped: true, reason: "not_configured" }, { ok: false, status: 404, reason: "platform 404" }] as const) {
+      _setViewerCheckForTesting(async () => r as any);
+      expect((await app().request("/api/voice", { headers: person })).status).toBe(503);
+    }
+    _setViewerCheckForTesting(async () => ({ ok: false, reason: "unreachable" }));
+    expect((await put({ accountId: A1, dimension: "sign_off", action: "edit", value: "x" })).status).toBe(502);
     expect(voiceRows(A1, db)).toEqual([]);
   });
 
