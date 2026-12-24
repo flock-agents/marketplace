@@ -84,6 +84,7 @@
     {
       "slug": "family-calendar",
       "type": "app",
+      "critical": true,
       "usage": "app",
       "name": "Family Calendar",
       "description": "Family events, schedules, and reminders at a glance",
@@ -102,7 +103,7 @@
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
       "latestVersion": "4.4.3",
-      "latestTag": "family-calendar-v4.4.3",
+      "latestTag": "family-calendar-v4.4.4",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-08-13T15:30:00Z",
       "updatedAt": "2026-12-22T14:00:00Z"
@@ -390,6 +391,7 @@
     {
       "slug": "slack-desk",
       "type": "app",
+      "critical": true,
       "usage": "app",
       "name": "Slack Desk",
       "description": "Builds memory from your Slack conversations and surfaces tasks you missed. Reads only, never posts",
@@ -415,6 +417,7 @@
     {
       "slug": "email-desk",
       "type": "app",
+      "critical": true,
       "usage": "app",
       "name": "Email Desk",
       "description": "Reads your Gmail into your assistant's memory and drafts replies in your voice for you to send. Nothing sends without you",
@@ -456,6 +459,7 @@
     {
       "slug": "calendar-desk",
       "type": "app",
+      "critical": true,
       "usage": "app",
       "name": "Private Calendar",
       "description": "Reads your Google Calendar into your calendar in Flock and sends a prep note before meetings. Nothing is written back to Google",
@@ -787,6 +791,7 @@
     {
       "slug": "planner",
       "type": "app",
+      "critical": true,
       "usage": "template",
       "name": "Meal Planner",
       "description": "The family's meals for the week, day by day, with the groceries for them ordered on the family's grocery app, the everyday items and the family's recipe book; not for school runs, chores or appointments.",
@@ -837,6 +842,7 @@
     {
       "slug": "fitness",
       "type": "app",
+      "critical": true,
       "usage": "template",
       "name": "Fitness",
       "description": "One person's fitness dashboard: goals in focus, workout plan, planned meals, water, history and an exercise library, with optional tracker sync (Zepp).",
