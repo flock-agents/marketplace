@@ -1,7 +1,7 @@
 // The words the pages show for a dish, a meal, a cart, an order, a pantry item and a recipe. No React and no
 // library import here, so the wording is tested on its own. The dates, the grocery apps' names and a dish's line are the
 // server's own. The app an item is bought on is never named on the Pantry or the item page.
-import { addDays, clockText, dayLabel, todayStr, weekdayOf } from "../../server/dates";
+import { addDays, clockText, dayLabel, mondayOf, todayStr, weekdayOf } from "../../server/dates";
 import { APP_NAMES, SUBSCRIPTION_UNNAMED, SYNC_ASK_COOLDOWN_MIN, type GroceryApp } from "../../server/db/constants";
 import { dishText, forAll, lastTimeText, type LastTime } from "../../server/dishText";
 
@@ -19,14 +19,23 @@ export function textList<T = string>(v: unknown): T[] {
 }
 
 
+/** What a meal not planned says; why is its note. */
+export const NOT_PLANNED = "Not planned";
+
+/** What not planning a meal does, said before it is done. */
+export const offText = (dishes: number): string => `Nothing is cooked or bought for it.${dishes ? ` ${dishes === 1 ? "Its dish comes" : "Its dishes come"} back if you plan it again.` : ""}`;
+
+/** A meal put back in the plan with no dishes to bring back: the planner picks them now, and the page shows them when they come. */
+export const planningText = (slot: string): string => `Planning ${slot.toLowerCase()} now. It shows here in a minute.`;
+
 /** A meal as the Week page lists it: its dishes' names, each once, and under them only what differs from "everyone eats
  *  it": the meal's note, a dish's portions note ("Idli: two eggs for Kiran"), or who a dish is for when that is not everyone
  *  at home ("Milk for Zara") or who skips it; its people's variations, who is off it and its packed boxes (the server's
  *  notes, as the chat says them); and how a dish went last time when the family said something about it ("Bhindi, last time:
  *  too oily"). `everyone`: the names of the people at home. */
-export function mealLines(m: { ordered_in?: boolean; note?: string | null; notes?: string[]; dishes: { name: string; for_people?: string[] | null; not_for?: string[]; portion_note?: string | null; last_time?: LastTime | null }[] },
+export function mealLines(m: { ordered_in?: boolean; skip?: string | null; note?: string | null; notes?: string[]; dishes: { name: string; for_people?: string[] | null; not_for?: string[]; portion_note?: string | null; last_time?: LastTime | null }[] },
   everyone: readonly string[] = []): { title: string; secondary: string | undefined } {
-  if (m.ordered_in) return { title: "Ordered in", secondary: m.note?.trim() || undefined };
+  if (m.ordered_in) return { title: NOT_PLANNED, secondary: m.note?.trim() || undefined };
   const key = (v: string) => v.trim().toLowerCase();
   const names: string[] = [], under: string[] = m.note?.trim() ? [m.note.trim()] : [];
   for (const d of m.dishes) {
@@ -274,8 +283,18 @@ export function linkWeek(hash: string): string | null {
   return w && addDays(w, 0) === w && weekdayOf(w) === "Mon" ? w : null;
 }
 
-/** A day's Plates page (owner, 22 Dec): "#/plates?date=2026-12-22". */
-export const platesLink = (date: string): string => `#/plates?date=${date}`;
+/** The Week page on the week of that Monday. */
+export const weekHash = (monday: string): string => `#/week?week=${monday}`;
+
+/** The seven days the Week page shows: next week, Monday to Sunday, when the address names it; else today and the six days after. */
+export function weekRange(hash: string, today: string): { next: boolean; from: string; to: string } {
+  const nextWeek = addDays(mondayOf(today), 7), next = linkWeek(hash) === nextWeek;
+  const from = next ? nextWeek : today;
+  return { next, from, to: addDays(from, 6) };
+}
+
+/** A day's Plates page (owner, 22 Dec): "#/plates?date=2026-12-22", with the week its list was open on (`week`: its Monday) to go back to. */
+export const platesLink = (date: string, week?: string): string => `#/plates?date=${date}${week ? `&week=${week}` : ""}`;
 /** The day a Plates page link names, or null when it names none (or not a real date). */
 export function platesDate(hash: string): string | null {
   const d = /^#\/plates\?(?:.*&)?date=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(hash)?.[1];

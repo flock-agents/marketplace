@@ -6,7 +6,10 @@ import { weekdayOf } from "../dates";
 import { datesFrom } from "./calendar";
 import type { RoutineMeal, SlotOff } from "./types";
 
-export type SlotDay = { date: string; meal: string; off: SlotOff["how"] | null };
+export type SlotDay = { date: string; meal: string; off: SlotOff["how"] | null; /** Why it is off, in the family's words. */ reason?: string };
+
+/** A slot named as a box: extra to the meals at home, so none that day is nothing eaten. */
+export const BOX_NAME = /\b(box|tiffin|dabba)\b/i;
 
 const onDay = (date: string, weekdays?: string[], dates?: string[]): boolean =>
   dates?.length ? dates.includes(date) : !weekdays?.length || weekdays.includes(weekdayOf(date));
@@ -15,8 +18,10 @@ const onDay = (date: string, weekdays?: string[], dates?: string[]): boolean =>
 export const happens = (s: RoutineMeal, date: string): boolean => onDay(date, s.weekdays, s.dates) && !(s.except ?? []).includes(date);
 
 /** How the slot is not cooked that day, when the family said so; null: it is cooked. */
-export const offOn = (s: RoutineMeal, date: string): SlotOff["how"] | null =>
-  (s.off ?? []).find((o) => (o.dates?.length || o.weekdays?.length) && onDay(date, o.weekdays, o.dates))?.how ?? null;
+export const offOn = (s: RoutineMeal, date: string): SlotOff["how"] | null => offAt(s, date)?.how ?? null;
+/** The off entry that holds for the slot that day, with its reason. */
+export const offAt = (s: RoutineMeal, date: string): SlotOff | null =>
+  (s.off ?? []).find((o) => (o.dates?.length || o.weekdays?.length) && onDay(date, o.weekdays, o.dates) && !(o.from && date < o.from) && !(o.except ?? []).includes(date)) ?? null;
 
 /** Default times of the main meals (minutes from midnight), right for most families: Breakfast 9:00, Lunch 13:00, Dinner 20:00.
  *  A time the family gave for a meal wins; these only stand in when none is saved. */
@@ -92,7 +97,7 @@ export function inSlotOrder<T>(meals: readonly RoutineMeal[], items: readonly T[
 
 /** Is there a slot-day: the slot happens that date, or the family said it is not cooked that date (an off day). A cook's
  *  Mon to Sat dinner "ordered in on Sundays" still has its Sunday dinner, ordered in; an `except` date has none. */
-const onDate = (s: RoutineMeal, date: string): boolean => happens(s, date) || (!!offOn(s, date) && !(s.except ?? []).includes(date));
+export const onDate = (s: RoutineMeal, date: string): boolean => happens(s, date) || (!!offOn(s, date) && !(s.except ?? []).includes(date));
 
 /** The family's slots that have a day on `date`, in their saved order (the Week page shows only these, besides any meal saved). */
 export const slotsOnDate = (meals: readonly RoutineMeal[], date: string): string[] => meals.filter((s) => onDate(s, date)).map((s) => s.name);
@@ -100,5 +105,8 @@ export const slotsOnDate = (meals: readonly RoutineMeal[], date: string): string
 /** Every slot-day from `from` for `days` days, date by date in the family's slot order. */
 export function slotDays(meals: readonly RoutineMeal[], from: string, days: number): SlotDay[] {
   const slots = slotsOf(meals).filter((s) => s.planned !== false); // an unplanned slot never gets a day
-  return datesFrom(from, days).flatMap((date) => slots.filter((s) => onDate(s, date)).map((s) => ({ date, meal: s.name, off: offOn(s, date) })));
+  return datesFrom(from, days).flatMap((date) => slots.filter((s) => onDate(s, date)).map((s) => {
+    const off = offAt(s, date);
+    return { date, meal: s.name, off: off?.how ?? null, ...(off?.reason ? { reason: off.reason } : {}) };
+  }));
 }

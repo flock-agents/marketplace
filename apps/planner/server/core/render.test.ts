@@ -235,7 +235,7 @@ describe("nutrition lines in the plan message", () => {
     expect(text.match(/Curd/g)).toHaveLength(1);
     // Eaten out: no plate, not listed, not counted.
     const out: PlannedMeal[] = [{ ...plan[0]!, status: "eat_out", dishes: [], plates: [] }];
-    expect(daysText(out, h.tree, undefined, undefined, addedShown(h))).toBe("*Thursday*\n• Dinner: eating out");
+    expect(daysText(out, h.tree, undefined, undefined, addedShown(h))).toBe("*Thursday*\n• Dinner: not planned (eating out)");
     // Tracking off: added dishes are not counted, nor listed.
     const off = house({ ...tracked, nutrition: undefined, added: [curd("2026-12-03", "Dinner")] });
     expect(daysText(plan, off.tree, undefined, undefined, addedShown(off))).toBe("*Thursday*\n• Dinner: Phulka, Dal");

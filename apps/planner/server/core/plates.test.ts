@@ -197,6 +197,20 @@ describe("a menu edit on the Week page keeps each person's plate in step (live r
     expect(k.planner.week.plans.list(DAY, DAY)[0]!.plates.map((p) => p.dishes)).toEqual([["Khichdi"], ["Khichdi"], ["Khichdi"]]);
   });
 
+  // Owner, 24 Dec: a meal is planned or it is not, and why is only its note; a way of eating saved before then is that note.
+  it("a meal not planned is one state, whatever the reason; the family's own note wins", async () => {
+    const k = await boot({ now: NOW });
+    const DAY = "2026-12-03", at = { date: DAY, slot: "Lunch" };
+    k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Rajma"], plates: [{ who: "yogesh", dishes: ["Rajma"] }] }], "app");
+    const lunch = async () => ((await k.owner("GET", "/api/weeks/2026-11-30")).body as any).days.flatMap((d: any) => d.meals).find((m: any) => m.date === DAY && m.slot === "Lunch");
+    for (const [skip, reason, note] of [["skipped", null, null], ["skipped", "Vacation", "Vacation"], ["ordered_in", null, "Ordering in"], ["eaten_out", "Dev's birthday", "Dev's birthday"]]) {
+      expect((await k.owner("POST", "/api/slot-days", { ...at, skip, reason })).status).toBe(200);
+      expect(await lunch()).toMatchObject({ skip: "skipped", note, ordered_in: true, dishes: [] });
+    }
+    expect((await k.owner("POST", "/api/slot-days", { ...at, skip: null })).status).toBe(200);
+    expect((await lunch())?.skip ?? null).toBeNull();
+  });
+
   // Re-review 6, R6-1 (rv/menuedit.test.ts).
   it("a plate the edit empties takes the new menu's shared dishes (never left as a fast)", async () => {
     const k = await boot({ now: NOW });

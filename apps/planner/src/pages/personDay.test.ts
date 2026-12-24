@@ -51,20 +51,17 @@ describe("a person's day", () => {
     expect(d.dot).toBe("off");
     expect(kcalSub(d)).toBe("3 meals");
   });
-  it("a meal eaten out, ordered in, or one they are away from: home meals only, no verdict", () => {
-    for (const [meals, note] of [[[meal("Breakfast"), meal("Lunch"), meal("Dinner", "eaten_out")], "Eaten out"],
-      [[meal("Breakfast"), meal("Lunch"), meal("Dinner", "ordered_in")], "Ordered in"],
+  it("a meal taken off the plan, or one they are away from: home meals only, no verdict", () => {
+    for (const [meals, note] of [[[meal("Breakfast"), meal("Lunch"), meal("Dinner", "skipped")], "Not planned"],
       [[meal("Breakfast"), meal("Lunch"), meal("Dinner")], "Away"]] as const) {
       const d = personDay(arjun, "2026-12-17", SLOTS, meals, [plate("Breakfast", 500, 20), plate("Lunch", 1900, 25)]);
       expect([d.homeOnly, d.meals[2]!.note, d.bars.map((b) => b.state), d.dot, kcalSub(d)]).toEqual([true, note, ["calm", "calm"], null, "home meals only"]);
     }
   });
-  it("a skipped meal or one not planned is not 'home meals only'; a dish with no numbers is partial", () => {
-    const d = personDay(arjun, "2026-12-17", SLOTS, [meal("Breakfast"), meal("Lunch", "skipped")], [plate("Breakfast", 500, 20)]);
-    expect([d.homeOnly, d.meals.map((m) => m.note)]).toEqual([false, [null, "Skipped", "Not planned"]]);
+  it("a box off the plan (no school), or a meal not planned yet, is not 'home meals only'; a dish with no numbers is partial", () => {
+    const d = personDay(arjun, "2026-12-17", ["Breakfast", "Lunch box", "Dinner"], [meal("Breakfast"), meal("Lunch box", "skipped")], [plate("Breakfast", 500, 20)]);
+    expect([d.homeOnly, d.meals.map((m) => m.note)]).toEqual([false, [null, "Not planned", "Not planned"]]);
     expect([d.empty, d.bars.map((b) => b.state)]).toEqual([false, ["within", "short"]]);
-    const s = personDay(arjun, "2026-12-17", SLOTS, [meal("Breakfast"), meal("Lunch", "skipped"), meal("Dinner")], [plate("Breakfast", 500, 20), plate("Dinner", 900, 45)]);
-    expect([s.homeOnly, s.bars.map((b) => b.state), s.dot]).toEqual([false, ["within", "met"], "ok"]);
     const p = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((x) => meal(x)), [plate("Breakfast", 500, 20, ["Chutney"]), plate("Lunch", 500, 20), plate("Dinner", 500, 20)]);
     expect([p.partial, p.homeOnly, p.bars.map((b) => b.state), kcalSub(p)]).toEqual([true, false, ["calm", "calm"], "some dishes not counted"]);
   });
