@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-24T00:00:00Z",
+  "updatedAt": "2026-12-24T06:40:13Z",
   "items": [
     {
       "slug": "linear",
@@ -106,7 +106,7 @@
       "latestTag": "family-calendar-v4.4.5-rc1",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-24T00:00:00Z"
+      "updatedAt": "2026-12-24T06:40:13Z"
     },
     {
       "slug": "family-butler",
