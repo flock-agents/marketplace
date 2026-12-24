@@ -98,7 +98,7 @@ describe("Email Desk manifest", () => {
 
   test("marketplace file and catalog item agree", () => {
     expect(marketplace.name).toBe("email-desk");
-    expect(marketplace.version).toBe("3.3.3");
+    expect(marketplace.version).toBe("3.4.1-beta.1");
     // Not customizable (soft-and-hard app updates, 2026-12-16): every copy runs this code; the listing says the same.
     expect(manifest.customizable).toBe(false);
     expect(marketplace.customizable).toBe(false);

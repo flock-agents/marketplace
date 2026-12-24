@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.4.1-beta.1
+
+- Removed an unused copy of Flock's old word rules for bookings and cancellations. Nothing the app does changes.
+
 ## 3.3.3
 - Release of the betas below as a plain version.
 
