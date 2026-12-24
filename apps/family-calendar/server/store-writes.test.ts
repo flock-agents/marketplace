@@ -198,9 +198,11 @@ describe("import_events writes through the store", () => {
     expect(r.members_added).toEqual(["Aarav"]);
     const flight = store.puts[0].item;
     expect(store.puts[0].source).toBe("typed:t");
-    expect(flight).toMatchObject({ ref: "email:p1:m1", refs: ["6E512", "m1"], title: "Flight to Goa", startTime: "06:10", people: ["Aarav"], label: "Shiva's email",
+    expect(flight).toMatchObject({ ref: "email:p1:m1", refs: ["6E512"], title: "Flight to Goa", startTime: "06:10", people: ["Aarav"], label: "Shiva's email",
       details: { travellers: ["Aarav R"] }, sourceAt: new Date("2026-12-01T09:00:00+05:30").toISOString() });
     // Left out, never sent: the store keeps what another source said.
+    // An item's own ref is its source's ref, never a booking reference: one with no match sends no refs at all.
+    expect("refs" in store.puts[1].item).toBe(false);
     expect("location" in flight).toBe(false);
     expect("reminderMinutes" in flight).toBe(false);
     expect(store.puts[1].item.kind).toBe("deadline");
@@ -223,9 +225,14 @@ describe("import_events writes through the store", () => {
     const store = fakeStore();
     const k = await boot({ now: NOW, store });
     const trip = (store.as("trip:tp", { ref: "b1", title: "Train 06555", date: "2026-12-25", refs: ["4560634299"] }) as any).data.id;
-    // Flock's mail delivery sends the PNR as the item's ref, with no match list.
-    const r = await k.op("import_events", { source: "email:p1", items: [{ ref: "4560634299", title: "Train to Varkala", date: "2026-12-25", start_time: "21:15" }] });
+    // The booking reference is given as such (match); the item's own ref is only its source's id for it.
+    const r = await k.op("import_events", { source: "email:p1", items: [{ ref: "m7", match: ["4560634299"], title: "Train to Varkala", date: "2026-12-25", start_time: "21:15" }] });
     expect(r.results[0]).toMatchObject({ result: "merged", id: trip });
+    expect(store.live()).toHaveLength(1);
+    expect(store.puts.at(-1)!.item.refs).toEqual(["4560634299"]);
+    // A re-send finds it by its own ref, with no booking reference at all.
+    const again = await k.op("import_events", { source: "email:p1", items: [{ ref: "m7", title: "Train to Varkala", date: "2026-12-25", start_time: "21:30" }] });
+    expect(again.results[0]).toMatchObject({ result: "updated", id: trip });
     expect(store.live()).toHaveLength(1);
   });
 
@@ -255,6 +262,8 @@ describe("import_events writes through the store", () => {
     const r = await k.op("import_events", { source: "flock-events", items: [{ ref: "chat-1", event_id: party, title: "Eva's birthday party", date: "2026-12-13", start_time: "16:00" }] });
     expect(r.results[0]).toMatchObject({ result: "updated", id: party });
     expect(store.puts.at(-1)!.opts).toEqual({ eventId: party });
+    // Neither the item's own ref nor Flock's event id goes along as a booking reference.
+    expect("refs" in store.puts.at(-1)!.item).toBe(false);
     expect(store.live()).toHaveLength(1);
     // A re-send finds it by its own ref now.
     const again = await k.op("import_events", { source: "flock-events", items: [{ ref: "chat-1", title: "Eva's birthday party", date: "2026-12-13", start_time: "16:30" }] });
