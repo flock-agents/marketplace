@@ -17,7 +17,7 @@ import * as K from "./kinds";
 import { placeState, placeTally, tally, type TallyRow } from "./tally";
 import { ensureStoreTables, STORE_TABLES, storeOf } from "./store";
 import { importToStore } from "./store-writes";
-import { storeBrief } from "./store-reads";
+import { storeBrief, unanswered } from "./store-reads";
 import { prepRows, storeBookingTravellers, storePlanDone, storeTripOfferEvents } from "./store-prep";
 
 type Db = BunSQLiteDatabase<any>;
@@ -952,7 +952,8 @@ export function getBookingTravellers(cal: Cal, p: Record<string, unknown>): { tr
 export async function tripOffers(cal: Cal) {
   const store = storeOf(cal.platform());
   // The events first: reading them moves an offer's event joined into another to that one.
-  const all: EventRow[] = store ? (await prepRows(cal, store)) ?? [] : tableTravel(cal).all;
+  const all: EventRow[] | null = store ? await prepRows(cal, store) : tableTravel(cal).all;
+  if (!all) return unanswered("its events could not be read");
   const rows = cal.kit.sqlite.query("SELECT * FROM trip_offers WHERE state IN ('handed', 'asked', 'yes') ORDER BY first_date, rowid").all() as TripOfferRow[];
   return { offers: rows.map((o) => { const ids = idsOf(o.event_ids); return { state: o.state, ...offerFacts(o, all.filter((e) => ids.includes(e.id)).sort(byStart)) }; }) };
 }

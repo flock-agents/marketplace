@@ -81,6 +81,9 @@ const seenOf = (e: StoreRow) => ({ date: e.date, end_date: lastDay(e), start_tim
   skip: repeats(e) ? e.skipDates ?? [] : undefined, until: repeats(e) ? e.repeatUntil ?? null : undefined });
 const readSeen = (v: Seen | string): Seen => (typeof v === "string" ? { date: v } : v);
 
+/** The answer of an operation that needed Flock's events and did not get them. */
+export const unanswered = (message: string): OpError => ({ error: `Flock's event store did not answer: ${message}. Ask again in a minute.`, code: "APP_UNAVAILABLE", status: 503 });
+
 /** What changed on an event since a brief last saw it: other days, another time, people taken off (an event left for everyone
  *  has nobody off), days of a repeating event called off from today on, and one that now ends sooner. A last day, a time or an
  *  end time filled in for the first time is not a change. */
@@ -91,7 +94,9 @@ export function changesSince(seen: Seen, e: StoreRow, today: string): Pick<Brief
     out.moved = { was: { date: seen.date, end_date: seen.end_date ?? null }, now: { date: now.date, end_date: now.end_date } };
   if (seen.start_time && (seen.start_time !== now.start_time || (seen.end_time && seen.end_time !== now.end_time)))
     out.new_time = { was: { start_time: seen.start_time, end_time: seen.end_time ?? null }, now: { start_time: now.start_time, end_time: now.end_time } };
-  const off = now.who.length ? (seen.who ?? []).filter((n) => !now.who.some((m) => samePerson(n, m))) : [];
+  // Another spelling of a name is that person still, unless it was there beside them already: then it is someone else.
+  const before = seen.who ?? [];
+  const off = now.who.length ? before.filter((n) => !now.who.some((m) => m === n || (samePerson(n, m) && !before.includes(m)))) : [];
   if (off.length) out.people_off = off;
   const days = seen.skip ? (now.skip ?? []).filter((d) => d >= today && !seen.skip!.includes(d)) : [];
   if (days.length) out.days_off = days;
@@ -113,7 +118,6 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
   const day = kind === "morning" ? today : addDays(today, 1);
   const listed = await listRows(s, sqlite, today, addDays(today, 365), addDays);
   // Nothing is marked as told when Flock did not answer: the next brief says it all.
-  const unanswered = (message: string): OpError => ({ error: `Flock's event store did not answer: ${message}. Ask again in a minute.`, code: "APP_UNAVAILABLE", status: 503 });
   if (!listed.ok) return unanswered(listed.message);
   const live = listed.data.filter((e) => e.status !== "cancelled");
   const labels = new Map<string, string[]>();
@@ -135,7 +139,7 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
     toldEnds: getMeta<Record<string, string>>(sqlite, "brief_ended") ?? {},
   });
   const before = readKept();
-  const joins = await followJoins(sqlite, s, [...new Set([...Object.keys(before.seen), ...Object.keys(before.toldOff)])].filter((id) => !liveIds.has(id)));
+  const joins = await followJoins(sqlite, s, [...new Set([...Object.keys(before.seen), ...Object.keys(before.toldOff), ...Object.keys(before.toldEnds)])].filter((id) => !liveIds.has(id)));
   if (!joins.ok) return unanswered(joins.message);
   const { seen, toldOff, toldEnds } = readKept();
   const changed: BriefChange[] = [];
@@ -173,7 +177,7 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
     if (toldOff[e.id]) { changed.push({ id: e.id, title: e.title, date: e.date, status: "on_again" }); continue; }
     const was = seen[e.id];
     const what: Partial<BriefChange> = was ? changesSince(was, e, today) : {};
-    if (toldEnds[e.id] && (!e.repeatUntil || e.repeatUntil > toldEnds[e.id]!)) what.goes_on = { until: e.repeatUntil ?? null };
+    if (toldEnds[e.id] && (!e.repeatUntil || e.repeatUntil > toldEnds[e.id]!)) { what.goes_on = { until: e.repeatUntil ?? null }; delete what.ends_on; }
     if (Object.keys(what).length) changed.push({ id: e.id, title: e.title, date: e.date, status: "changed", ...what });
   }
   const due = kind === "morning"

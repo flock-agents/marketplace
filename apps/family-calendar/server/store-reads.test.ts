@@ -421,6 +421,24 @@ describe("two copies joined into one", () => {
     expect(await k.brief(6)).toEqual(SILENT);
   });
 
+  it("a class told as ending, joined into one seen with no end that now ends later, is told once as going on", async () => {
+    const CLASS = { title: "Guitar class", date: "2026-11-07", repeat: "weekly" };
+    const k = await seenStay(CLASS);
+    const other = k.put("email:mail", CLASS, 1);
+    k.store.byId.get(k.stay)!.repeatUntil = "2026-12-26";
+    await k.brief(2);
+    k.store.join(other, k.stay);
+    k.store.byId.get(other)!.repeatUntil = "2027-03-27";
+    const { changed } = await k.op("brief", { kind: "evening" });
+    expect(changed.map((c: any) => [c.id, c.goes_on, c.ends_on])).toEqual([[other, { until: "2027-03-27" }, undefined]]);
+  });
+
+  it("one of two people whose names start alike, taken off, is told", async () => {
+    const k = await seenStay({ title: "Delhi flight", date: "2026-12-03", people: ["Imran", "Imran Khan"] });
+    k.store.byId.get(k.stay)!.people = ["Imran Khan"];
+    expect((await k.brief(2)).changed.map((c: any) => c.people_off)).toEqual([["Imran"]]);
+  });
+
   it("an event joined twice between two briefs is followed to the one kept", async () => {
     const k = await seenStay();
     const second = k.put("whatsapp:x", STAY, 1), booking = k.put("email:mail", BOOKING, 1);

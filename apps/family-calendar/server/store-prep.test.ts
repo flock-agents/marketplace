@@ -132,6 +132,14 @@ describe("an event planned and offered, then joined into its booking", () => {
     expect((await listed.op("trip_offers")).offers.map((o: any) => o.events.map((e: any) => e.title))).toEqual([["Stay at Coorg Hills"]]);
   });
 
+  it("Flock not answering is said, never read as an offer with no travel", async () => {
+    const k = await joinedStay("handed"), api = k.store.events as any, get = api.get;
+    api.get = async () => ({ ok: false, code: "unavailable", message: "down" });
+    for (const ask of [() => k.op("trip_offers"), () => k.op("trip_offer_events", { offer_id: "o1" })]) expect(await ask()).toMatchObject({ code: "APP_UNAVAILABLE", status: 503 });
+    api.get = get;
+    expect((await k.op("trip_offer_events", { offer_id: "o1" })).events).toHaveLength(1);
+  });
+
   it("when the booking is in an offer of its own, it stays in that one alone", async () => {
     const k = await joinedStay("handed", { offer: true });
     await k.op("trip_offers");

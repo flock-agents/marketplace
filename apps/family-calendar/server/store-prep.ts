@@ -13,7 +13,7 @@ import * as K from "./kinds";
 import { placeState } from "./tally";
 import { listRows, markPlanned, planMarks, toRow, type StoreApi, type StoreRow } from "./store";
 import { followJoins } from "./store-joins";
-import { sourceLabels } from "./store-reads";
+import { sourceLabels, unanswered } from "./store-reads";
 import { fileSteps } from "./store-writes";
 
 const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -238,16 +238,17 @@ export async function storeTravel(cal: Cal, store: StoreApi, rows?: StoreRow[] |
 /** trip_offer_events over the store: the offer's events with each source and the booking refs the event holds. */
 export async function storeTripOfferEvents(cal: Cal, store: StoreApi, offer: { id: string; state: string; first_date: string; last_date: string }) {
   const snap = await storeTravel(cal, store);
+  if (!snap) return unanswered("its events could not be read");
   // Read after the events: an event joined into another is in the offer by that one's id from then on.
   const types = typesOf(cal.kit.sqlite);
   const offers = (cal.kit.sqlite.query("SELECT id, event_ids FROM trip_offers").all() as { id: string; event_ids: string }[]).map((o) => ({ id: o.id, ids: idsOf(o.event_ids) }));
   const ids = offers.find((o) => o.id === offer.id)?.ids ?? [];
   const offered = new Set(offers.flatMap((o) => o.ids));
-  const tripSourced = new Set((snap?.sources ?? []).filter((s) => s.source.startsWith("trip:")).map((s) => s.event_id));
+  const tripSourced = new Set(snap.sources.filter((s) => s.source.startsWith("trip:")).map((s) => s.event_id));
   const span: [string, string] = [addDays(offer.first_date, -3), addDays(offer.last_date, 3)];
   const end = (e: StoreRow) => lastDay(e) ?? e.date;
-  const own = (snap?.all ?? []).filter((e) => ids.includes(e.id));
-  const later = (snap?.all ?? []).filter((e) => !offered.has(e.id) && !tripSourced.has(e.id) && (types[e.id] === "journey" || types[e.id] === "stay") && e.status !== "cancelled" && e.date <= span[1] && end(e) >= span[0]);
+  const own = snap.all.filter((e) => ids.includes(e.id));
+  const later = snap.all.filter((e) => !offered.has(e.id) && !tripSourced.has(e.id) && (types[e.id] === "journey" || types[e.id] === "stay") && e.status !== "cancelled" && e.date <= span[1] && end(e) >= span[0]);
   const list = [...own, ...later].sort((a, b) => a.date.localeCompare(b.date) || (a.start_time ?? "").localeCompare(b.start_time ?? ""));
   const events = await Promise.all(list.map(async (e) => {
     const r = await store.get(e.id);
