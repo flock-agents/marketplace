@@ -73,7 +73,7 @@ export async function storeTodoDone(c: Context, s: StoreApi, b: { event_id: stri
 }
 
 /** An event as a brief last saw it (fc_meta brief_seen): what the next brief compares it with. One kept by a version before
- *  4.4.4 is its day alone, so only a move of its first day is told from it. */
+ *  4.4.5 is its day alone, so only a move of its first day is told from it. */
 type Seen = { date: string; end_date?: string | null; start_time?: string | null; end_time?: string | null; who?: string[]; skip?: string[] };
 const seenOf = (e: StoreRow): Required<Seen> => ({ date: e.date, end_date: lastDay(e), start_time: e.start_time, end_time: e.end_time, who: peopleOf(e.who), skip: e.skipDates ?? [] });
 const readSeen = (v: Seen | string): Seen => (typeof v === "string" ? { date: v } : v);

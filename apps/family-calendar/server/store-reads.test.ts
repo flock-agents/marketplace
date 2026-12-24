@@ -185,7 +185,7 @@ describe("the brief's changed lines", () => {
     expect([b.changed, b.new.map((e: any) => e.title)]).toEqual([[], ["Dentist"]]);
   });
 
-  it("what a brief before 4.4.4 kept (each event's day alone) tells a move of day and nothing it cannot know", async () => {
+  it("what a brief before 4.4.5 kept (each event's day alone) tells a move of day and nothing it cannot know", async () => {
     const k = await seenByBrief();
     k.kit.sqlite.run("UPDATE fc_meta SET value = ? WHERE key = 'brief_seen'", [JSON.stringify({ [k.ids.flight]: "2026-12-03", [k.ids.guitar]: "2026-11-07", [k.ids.stay]: "2026-12-20" })]);
     k.put("f1", { title: "Delhi flight", date: "2026-12-03", startTime: "09:45", people: ["Farida"] });
