@@ -229,7 +229,7 @@ export const ITEM_FIELDS = ["ref", "event_id", "match", "kind", "title", "date",
 /** A new timed import is nudged this long before it starts. */
 export const IMPORT_REMINDER_MINUTES = 30;
 
-const idsOf = (m: string | null): string[] => { try { const v = JSON.parse(m ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
+export const idsOf = (m: string | null): string[] => { try { const v = JSON.parse(m ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
 /** An identifier as both sides compare it: case, spaces and hyphens ignored ("6E-512" from a mail is the trip's "6E512"). */
 const norm = (id: string) => id.trim().toLowerCase().replace(/[\s-]+/g, "");
 
@@ -709,14 +709,15 @@ export function endsAt(e: { date: string; end_date?: string | null; start_time: 
 export const endedBefore = (e: Parameters<typeof endsAt>[0], nowLocal: string): boolean => { const end = endsAt(e); return end != null && end < nowLocal; };
 
 /** One event that changed since the last brief, once: `cancelled`, `on_again` (one a brief told as cancelled) or `changed`,
- *  which says each thing that changed: `moved` (other days), `new_time`, `people_off` (who no longer goes) and `days_off`
- *  (days of a repeating event called off). */
+ *  which says each thing that changed: `moved` (other days), `new_time`, `people_off` (who no longer goes), `days_off`
+ *  (days of a repeating event called off) and `ends_on` (a repeating event that now ends sooner: its last day). */
 export interface BriefChange {
   id: string; title: string; date: string; status: "cancelled" | "on_again" | "changed";
   moved?: { was: { date: string; end_date: string | null }; now: { date: string; end_date: string | null } };
   new_time?: { was: { start_time: string; end_time: string | null }; now: { start_time: string | null; end_time: string | null } };
   people_off?: string[];
   days_off?: string[];
+  ends_on?: string;
 }
 
 /** The day's events (and, in the morning, the to-dos showing) for the family's morning or evening brief, with what imports added, moved or cancelled since the
@@ -947,9 +948,10 @@ export function getBookingTravellers(cal: Cal, p: Record<string, unknown>): { tr
 /** The offers handed to the agent and not turned down, with their ids and travel: the answer may come in another chat than the
  *  wake's, and `trip_offer_answer` and `trip_offer_events` take the id. */
 export async function tripOffers(cal: Cal) {
-  const rows = cal.kit.sqlite.query("SELECT * FROM trip_offers WHERE state IN ('handed', 'asked', 'yes') ORDER BY first_date, rowid").all() as TripOfferRow[];
   const store = storeOf(cal.platform());
+  // The events first: reading them moves an offer's event joined into another to that one.
   const all: EventRow[] = store ? (await prepRows(cal, store)) ?? [] : tableTravel(cal).all;
+  const rows = cal.kit.sqlite.query("SELECT * FROM trip_offers WHERE state IN ('handed', 'asked', 'yes') ORDER BY first_date, rowid").all() as TripOfferRow[];
   return { offers: rows.map((o) => { const ids = idsOf(o.event_ids); return { state: o.state, ...offerFacts(o, all.filter((e) => ids.includes(e.id)).sort(byStart)) }; }) };
 }
 

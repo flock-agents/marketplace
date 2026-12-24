@@ -3,7 +3,8 @@
 import { describe, it, expect } from "bun:test";
 import { boot, fakeStore } from "./testkit";
 import { DUE_PROMPT, dueReminders, planPrepRoutine, routines, tripOfferRoutine } from "./routines";
-import { prepInCore } from "./store";
+import { setMeta } from "./calendar";
+import { markPlanned, prepInCore } from "./store";
 
 // Monday 23 Nov 2026, 3:30 pm.
 const NOW = new Date(2026, 10, 23, 15, 30);
@@ -97,5 +98,52 @@ describe("until then, the routines run over the store's events", () => {
     k.store.as("email:mail", { ref: "F1", title: "Flight to Goa", date: "2026-11-28", startTime: "10:00" });
     await planPrepRoutine(k.ctx, NOW);
     expect(k.wakes).toEqual([]);
+  });
+});
+
+describe("an event planned and offered, then joined into its booking", () => {
+  const DATE = "2026-11-28";
+  /** The family's stay, planned as a stay and in a trip offer (`state`), then joined into the mail's booking for it. */
+  async function joinedStay(state: "due" | "handed", booking: { date?: string; offer?: boolean } = {}) {
+    const k = await start(), { sqlite } = k.kit;
+    const stay = (k.store.as("chat:family", { ref: "c1", title: "Coorg stay", date: DATE }) as any).data.id as string;
+    const booked = (k.store.as("email:mail", { ref: "b", title: "Stay at Coorg Hills", date: booking.date ?? DATE }) as any).data.id as string;
+    const offer = (id: string, ids: string[], s: string) => sqlite.run("INSERT INTO trip_offers (id, event_ids, first_date, last_date, title_line, state) VALUES (?, ?, ?, ?, '', ?)", [id, JSON.stringify(ids), DATE, DATE, s]);
+    setMeta(sqlite, "types", { [stay]: "stay", ...(booking.offer ? { [booked]: "stay" } : {}) });
+    markPlanned(sqlite, stay, 1, DATE);
+    offer("o1", [stay], state);
+    if (booking.offer) offer("o2", [booked], state);
+    k.store.join(booked, stay);
+    return Object.assign(k, { stay, booked, idsIn: (id: string) => JSON.parse((sqlite.query("SELECT event_ids FROM trip_offers WHERE id = ?").get(id) as any).event_ids) });
+  }
+
+  it("a waiting trip offer is still handed over, with the booking", async () => {
+    const k = await joinedStay("due");
+    await tripOfferRoutine(k.ctx, NOW);
+    expect(k.wakes).toHaveLength(1);
+    expect(k.wakes[0].data.offers.map((o: any) => [o.offer_id, o.events.map((e: any) => e.title)])).toEqual([["o1", ["Stay at Coorg Hills"]]]);
+    expect(k.idsIn("o1")).toEqual([k.booked]);
+  });
+
+  it("one handed over already still has its event, with its type, when the agent reads it", async () => {
+    const read = await joinedStay("handed");
+    expect((await read.op("trip_offer_events", { offer_id: "o1" })).events.map((e: any) => [e.id, e.type])).toEqual([[read.booked, "stay"]]);
+    const listed = await joinedStay("handed");
+    expect((await listed.op("trip_offers")).offers.map((o: any) => o.events.map((e: any) => e.title))).toEqual([["Stay at Coorg Hills"]]);
+  });
+
+  it("when the booking is in an offer of its own, it stays in that one alone", async () => {
+    const k = await joinedStay("handed", { offer: true });
+    await k.op("trip_offers");
+    expect([k.idsIn("o1"), k.idsIn("o2")]).toEqual([[], [k.booked]]);
+  });
+
+  it("it is not planned again, unless the booking is on another day", async () => {
+    const same = await joinedStay("handed");
+    await planPrepRoutine(same.ctx, NOW);
+    expect(same.wakes).toEqual([]);
+    const moved = await joinedStay("handed", { date: "2026-11-30" });
+    await planPrepRoutine(moved.ctx, NOW);
+    expect(moved.wakes[0].data.events.map((e: any) => [e.id, e.change, e.type])).toEqual([[moved.booked, "moved", "stay"]]);
   });
 });

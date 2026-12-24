@@ -11,13 +11,12 @@
 import { eq } from "drizzle-orm";
 import { STORE_MOVE_CHANGE } from "./db/constants";
 import { event_sources, todos } from "./db/schema";
-import { basisOf, getMeta, setMeta, todoRef, typesOf, type Cal } from "./calendar";
+import { basisOf, getMeta, idsOf, setMeta, todoRef, typesOf, type Cal } from "./calendar";
 import { realEvents } from "./samples";
 import { adoptSteps, itemOf, keepAlias, keepRef, markPlanned, refsFor, storeOf, type AdoptStep } from "./store";
 import { importRef } from "./store-writes";
 
 export const MIGRATED_KEY = "store_migrated";
-const idsOf = (m: string | null): string[] => { try { const v = JSON.parse(m ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
 const STEP_STATUS: Record<string, AdoptStep["status"]> = { open: "open", done: "done", withdrawn: "dismissed", covered: "dismissed" };
 
 export type MigrateResult = { done: boolean; ran: boolean; events: number; steps: number; reason?: string };

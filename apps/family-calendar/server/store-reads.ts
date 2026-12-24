@@ -2,10 +2,11 @@
 // the brief. The app sees only its own group's events, from every source (Flock's owner rule); each event's steps come on
 // the event itself (contract E). An older Flock with no store keeps 3.6's reads (calendar.ts, getEvents.ts, widget.ts).
 import type { Context, Hono } from "hono";
-import { addDays, isoDate, lastDay, occurrences, pad } from "../src/pages/dates";
+import { addDays, isoDate, lastDay, occurrences, pad, repeats } from "../src/pages/dates";
 import { endedBefore, getMeta, setMeta, type BriefChange, type Cal, type OpError } from "./calendar";
 import { defaultShowFrom } from "./db/reminder-events";
-import { adoptSteps, listRows, peopleOf, type StoreApi, type StoreEvent, type StoreRow } from "./store";
+import { adoptSteps, listRows, peopleOf, toRow, type StoreApi, type StoreEvent, type StoreRow } from "./store";
+import { followJoins } from "./store-joins";
 
 const realDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -73,36 +74,41 @@ export async function storeTodoDone(c: Context, s: StoreApi, b: { event_id: stri
 }
 
 /** An event as a brief last saw it (fc_meta brief_seen): what the next brief compares it with. One kept by a version before
- *  4.4.6 is its day alone, so only a move of its first day is told from it. */
-type Seen = { date: string; end_date?: string | null; start_time?: string | null; end_time?: string | null; who?: string[]; skip?: string[] };
-const seenOf = (e: StoreRow): Required<Seen> => ({ date: e.date, end_date: lastDay(e), start_time: e.start_time, end_time: e.end_time, who: peopleOf(e.who), skip: e.skipDates ?? [] });
+ *  4.4.6 is its day alone, so only a move of its first day is told from it. `skip` and `until` (its last day, null when it
+ *  has none) are a repeating event's only. */
+type Seen = { date: string; end_date?: string | null; start_time?: string | null; end_time?: string | null; who?: string[]; skip?: string[]; until?: string | null };
+const seenOf = (e: StoreRow) => ({ date: e.date, end_date: lastDay(e), start_time: e.start_time, end_time: e.end_time, who: peopleOf(e.who),
+  skip: repeats(e) ? e.skipDates ?? [] : undefined, until: repeats(e) ? e.repeatUntil ?? null : undefined });
 const readSeen = (v: Seen | string): Seen => (typeof v === "string" ? { date: v } : v);
-/** True when the two are on a shared day. */
-const sharesDay = (a: Seen, b: Required<Seen>): boolean => a.date <= (b.end_date ?? b.date) && b.date <= (a.end_date ?? a.date);
 
-/** What changed on a live event since a brief last saw it: other days, another time (a first time is not a change), people
- *  taken off (an event left for everyone has nobody off), and days of a repeating event called off from today on. */
-export function changesSince(seen: Seen, e: StoreRow, today: string): Pick<BriefChange, "moved" | "new_time" | "people_off" | "days_off"> {
+/** What changed on an event since a brief last saw it: other days, another time, people taken off (an event left for everyone
+ *  has nobody off), days of a repeating event called off from today on, and one that now ends sooner. A last day, a time or an
+ *  end time filled in for the first time is not a change, nor is one day's event joined into the series it is a day of. */
+export function changesSince(seen: Seen, e: StoreRow, today: string): Pick<BriefChange, "moved" | "new_time" | "people_off" | "days_off" | "ends_on"> {
   const now = seenOf(e);
   const out: ReturnType<typeof changesSince> = {};
-  if (seen.date !== now.date || (seen.end_date !== undefined && seen.end_date !== now.end_date))
+  const dayOfSeries = repeats(e) && occurrences(e, seen.date, seen.date).length > 0;
+  if (!dayOfSeries && (seen.date !== now.date || (seen.end_date && seen.end_date !== now.end_date)))
     out.moved = { was: { date: seen.date, end_date: seen.end_date ?? null }, now: { date: now.date, end_date: now.end_date } };
-  if (seen.start_time && (seen.start_time !== now.start_time || (seen.end_time ?? null) !== now.end_time))
+  if (seen.start_time && (seen.start_time !== now.start_time || (seen.end_time && seen.end_time !== now.end_time)))
     out.new_time = { was: { start_time: seen.start_time, end_time: seen.end_time ?? null }, now: { start_time: now.start_time, end_time: now.end_time } };
   const still = new Set(now.who.map((n) => n.toLowerCase()));
   const off = still.size ? (seen.who ?? []).filter((n) => !still.has(n.toLowerCase())) : [];
   if (off.length) out.people_off = off;
-  const days = seen.skip ? now.skip.filter((d) => d >= today && !seen.skip!.includes(d)) : [];
+  const days = seen.skip ? (now.skip ?? []).filter((d) => d >= today && !seen.skip!.includes(d)) : [];
   if (days.length) out.days_off = days;
+  if (seen.until !== undefined && now.until && (seen.until === null || now.until < seen.until)) out.ends_on = now.until;
   return out;
 }
 
 /** The brief (calendar.ts brief) read from the store: the day's events with their open to-dos, the to-dos already showing in
  *  the morning, what came in since the last brief, and what changed since the brief last saw it, whoever changed it and
- *  whatever day it is on: cancelled, on other days, at another time, people taken off, a day of a repeating event called off.
+ *  whatever day it is on: cancelled, on other days, at another time, people taken off, a day of a repeating event called off, a
+ *  repeating event ended sooner.
  *  A cancelled event is told that once, in `changed` only (owner 2026-12-21); one no brief ever saw is not told at all, and
- *  one told so that is on again is said once too. An event the store no longer has was joined with another (Flock deletes
- *  the copy, it does not cancel it): it is not told, and the event it became, new here on a shared day, is not news. */
+ *  one told so that is on again is said once too. An event Flock joined into another is that other from then on: what the
+ *  family was told of it is what the kept one is compared with, so the join itself is silent (followJoins). An event the store
+ *  no longer has left the group: nothing is said of it. */
 export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "evening"): Promise<Record<string, unknown> | OpError> {
   const { sqlite } = cal.kit;
   const now = cal.now(), today = isoDate(now);
@@ -118,25 +124,45 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
   const today_ = live.filter((e) => occurrences(e, day, day).length).sort((a, b) => (a.start_time ?? "").localeCompare(b.start_time ?? "") || a.title.localeCompare(b.title));
   const mark = getMeta<number>(sqlite, "brief_mark") ?? 0;
   const nowLocal = `${today}T${hhmm(now)}`;
-  // What the brief last saw of its events (the store keeps no earlier day or time, nor when an event was cancelled).
-  const seen = Object.fromEntries(Object.entries(getMeta<Record<string, Seen | string>>(sqlite, "brief_seen") ?? {}).map(([id, v]) => [id, readSeen(v)]));
-  const changed: BriefChange[] = [];
-  // Cancelled: an event the brief saw that is no longer on. One the store could not give is kept for the next brief; one
-  // the store no longer has was joined with another.
-  const unread: Record<string, Seen> = {};
-  const joined: Seen[] = [];
   const liveIds = new Set(live.map((e) => e.id));
-  // The ones told as cancelled, each with its last day: kept until that is over (a year for a series with no end).
-  const toldOff = getMeta<Record<string, string>>(sqlite, "brief_cancelled") ?? {};
+  // What the brief last saw of its events (the store keeps no earlier day or time, nor when an event was cancelled), and the
+  // ones told as cancelled, each with its last day: kept until that is over (a year for a series with no end). Read again once
+  // the ones no longer live were asked for: one joined into another is there by that one's id.
+  const readKept = () => ({
+    seen: Object.fromEntries(Object.entries(getMeta<Record<string, Seen | string>>(sqlite, "brief_seen") ?? {}).map(([id, v]) => [id, readSeen(v)])),
+    toldOff: getMeta<Record<string, string>>(sqlite, "brief_cancelled") ?? {},
+  });
+  const before = readKept();
+  const answers = await followJoins(sqlite, s, [...new Set([...Object.keys(before.seen), ...Object.keys(before.toldOff)])].filter((id) => !liveIds.has(id)));
+  const { seen, toldOff } = readKept();
+  const changed: BriefChange[] = [];
+  // Cancelled: an event the brief saw that is no longer on. One the store could not give is kept for the next brief.
+  const unread: Record<string, Seen> = {};
   const off = Object.fromEntries(Object.entries(toldOff).filter(([id, last]) => !liveIds.has(id) && last >= today));
-  for (const id of Object.keys(seen).filter((id) => !liveIds.has(id))) {
-    const r = await s.get(id);
-    if (!r.ok) { if (r.code === "not_found") joined.push(seen[id]!); else unread[id] = seen[id]!; continue; }
-    if (r.data.status !== "cancelled") continue;
+  for (const id of Object.keys(seen).filter((id) => !liveIds.has(id) && !toldOff[id])) {
+    const r = answers.get(id)!;
+    if (!r.ok) { if (r.code !== "not_found") unread[id] = seen[id]!; continue; }
+    if (r.data.status !== "cancelled") {
+      // A series whose new last day is already past is no longer live: its end is still told.
+      const { ends_on } = changesSince(seen[id]!, toRow(r.data), today);
+      if (ends_on) changed.push({ id, title: r.data.title, date: r.data.date, status: "changed", ends_on });
+      continue;
+    }
     changed.push({ id, title: r.data.title, date: r.data.date, status: "cancelled" });
     off[id] = r.data.repeat === "none" ? r.data.endDate ?? r.data.date : r.data.repeatUntil ?? addDays(today, 365);
   }
-  const fresh = live.filter((e) => Date.parse(e.created_at) > mark && !seen[e.id] && !endedBefore(e, nowLocal) && !joined.some((j) => sharesDay(j, seenOf(e))));
+  // New: one no brief told, added since the last brief, or older but only now the group's: a private booking that the group's
+  // new event was joined into has that event's source, first seen after the last brief.
+  const keptBefore = getMeta(sqlite, "brief_seen") !== null;   // none: no brief kept what it saw yet, so an old event is not news
+  const cameSince = async (e: StoreRow): Promise<boolean> => {
+    if (Date.parse(e.created_at) > mark) return true;
+    if (!keptBefore) return false;
+    const r = await s.get(e.id);
+    return r.ok && (r.data.sources ?? []).some((x) => x.firstSeenAt > mark);
+  };
+  const untold = live.filter((e) => !seen[e.id] && !toldOff[e.id] && !endedBefore(e, nowLocal));
+  const came = await Promise.all(untold.map(cameSince));
+  const fresh = untold.filter((_, i) => came[i]);
   await labelsOf([...today_, ...fresh].map((e) => e.id));
   const events = today_.map((e) => {
     const mine = open(e);
@@ -144,9 +170,9 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
       sources: labels.get(e.id) ?? [], added_by: e.added_by, todos: { open: mine.length, titles: mine.map((t) => t.title) } };
   });
   const news = fresh.map((e) => ({ id: e.id, title: e.title, date: e.date, sources: labels.get(e.id) ?? [] }));
-  // On again: one a brief told as cancelled, said once.
-  for (const e of live) if (toldOff[e.id]) changed.push({ id: e.id, title: e.title, date: e.date, status: "on_again" });
   for (const e of live) {
+    // On again: one a brief told as cancelled, said once.
+    if (toldOff[e.id]) { changed.push({ id: e.id, title: e.title, date: e.date, status: "on_again" }); continue; }
     const was = seen[e.id];
     const what = was ? changesSince(was, e, today) : {};
     if (Object.keys(what).length) changed.push({ id: e.id, title: e.title, date: e.date, status: "changed", ...what });

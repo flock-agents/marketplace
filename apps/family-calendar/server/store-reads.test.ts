@@ -150,6 +150,28 @@ describe("the brief's changed lines", () => {
     expect(await k.told()).toEqual([]);
   });
 
+  it("a last day or an end time filled in for the first time is not a change", async () => {
+    const k = await seenByBrief();
+    k.put("p1", { title: "Picnic", date: "2026-11-29", endDate: "2026-11-30", startTime: "11:00" });
+    expect(await k.told()).toEqual([]);
+    k.put("p1", { title: "Picnic", date: "2026-11-29", endTime: "16:00" });
+    expect(await k.told()).toEqual([]);
+  });
+
+  for (const [what, until] of [["later on", "2026-12-26"], ["on a day already past", "2026-11-21"]] as const) {
+    it(`a weekly class now ending ${what} is told once, with its last day; its end reached is not told`, async () => {
+      const k = await seenByBrief();
+      k.store.byId.get(k.ids.guitar)!.repeatUntil = until;
+      // Flock's list leaves out a series that is over.
+      const api = k.store.events as any, list = api.list;
+      api.list = async (r: any) => { const l = await list(r); return { ...l, data: l.data.filter((e: any) => !e.repeatUntil || e.repeatUntil >= r.from) }; };
+      expect(await k.told()).toEqual([{ id: k.ids.guitar, title: "Guitar class", date: "2026-11-07", status: "changed", ends_on: until }]);
+      expect(await k.told()).toEqual([]);
+      k.setNow(new Date(2026, 11, 28, 8, 0));
+      expect(await k.told()).toEqual([]);
+    });
+  }
+
   it("a person taken off is named; people added, or an event left for everyone, take nobody off", async () => {
     const k = await seenByBrief();
     k.put("f1", { title: "Delhi flight", date: "2026-12-03", people: ["Farida", "imran", "Nani"] });
@@ -196,39 +218,151 @@ describe("the brief's changed lines", () => {
 });
 
 describe("two copies joined into one", () => {
-  /** The family's own "Coorg stay" was seen by a brief; then a booking's copy of it comes in and Flock joins the two. */
-  async function joinedStay(opts: { keep: "family" | "booking"; bookingDate?: string }) {
+  const HOUR = 3600_000, T0 = NOW().getTime();
+  const STAY = { title: "Coorg stay", date: "2026-12-26", endDate: "2026-12-28" }, BOOKING = { ...STAY, title: "Stay at Coorg Hills" };
+
+  /** A calendar whose clock is `hours` after the first brief: `put` writes as a source at that time, `brief` asks for a brief. */
+  async function calendar() {
     const store = fakeStore(), k = await boot({ now: NOW, store });
-    const family = (store.as("chat:family", { ref: "c1", title: "Coorg stay", date: "2026-12-26", endDate: "2026-12-28" }) as any).data.id as string;
-    store.as("email:mail", { ref: "m2", title: "Sports day", date: "2026-12-05" });
-    await k.op("brief", { kind: "morning" });
-    const booking = (store.as("email:mail", { ref: "b7", title: "Stay at Coorg Hills", date: opts.bookingDate ?? "2026-12-26", endDate: "2026-12-28", label: "Meenal's email" }) as any).data.id as string;
-    store.byId.get(booking)!.createdAt = NOW().getTime() + 1000;
-    // Flock's join: the absorbed copy is deleted, never cancelled, and its sources move onto the one kept.
-    const [kept, gone] = opts.keep === "family" ? [family, booking] : [booking, family];
-    for (const s of store.sources) if (s.eventId === gone) s.eventId = kept;
-    store.byId.delete(gone);
-    return Object.assign(k, { store, kept });
+    const put = (source: string, item: object, hours: number): string => {
+      const { id, created } = (store.as(source, { ref: source, ...item } as any) as any).data;
+      if (created) { store.byId.get(id)!.createdAt = T0 + hours * HOUR; store.sources.at(-1)!.firstSeenAt = T0 + hours * HOUR; }
+      return id;
+    };
+    const brief = async (hours: number) => {
+      k.setNow(new Date(T0 + hours * HOUR));
+      const b = await k.op("brief", { kind: "evening" });
+      return { changed: b.changed, news: b.new.map((e: any) => e.id) };
+    };
+    return Object.assign(k, { store, put, brief });
+  }
+  const SILENT = { changed: [], news: [] };
+  /** The family's own "Coorg stay", seen by a brief. */
+  async function seenStay(item: object = STAY) {
+    const k = await calendar();
+    const stay = k.put("chat:family", item, -1);
+    await k.brief(0);
+    return Object.assign(k, { stay });
   }
 
   for (const keep of ["family", "booking"] as const) {
-    it(`the ${keep}'s copy kept: nothing is told as cancelled, changed or new, and the pages list it once`, async () => {
-      const k = await joinedStay({ keep });
-      const b = await k.op("brief", { kind: "evening" });
-      expect([b.changed, b.new]).toEqual([[], []]);
+    it(`a stay a brief saw, joined with its new booking, the ${keep}'s copy kept: silent, listed once, and a later change is told`, async () => {
+      const k = await seenStay();
+      const booking = k.put("email:mail", BOOKING, 1);
+      const [kept, gone] = keep === "family" ? [k.stay, booking] : [booking, k.stay];
+      k.store.join(kept, gone);
+      expect(await k.brief(2)).toEqual(SILENT);
       const list = await k.owner("GET", "/api/events/list?from=2026-12-20&to=2026-12-31");
-      expect(list.body.rows.map((r: any) => [r.id, r.status])).toEqual([[k.kept, "active"]]);
-      // Nor in the brief after, and a later change to the one kept is told as any other.
-      expect((await k.op("brief", { kind: "evening" })).changed).toEqual([]);
-      k.store.byId.get(k.kept)!.date = "2026-12-27";
-      expect((await k.op("brief", { kind: "evening" })).changed.map((c: any) => [c.id, c.status])).toEqual([[k.kept, "changed"]]);
+      expect(list.body.rows.map((r: any) => [r.id, r.status])).toEqual([[kept, "active"]]);
+      expect(await k.brief(4)).toEqual(SILENT);
+      k.store.byId.get(kept)!.date = "2026-12-27";
+      expect((await k.brief(6)).changed.map((c: any) => [c.id, c.status])).toEqual([[kept, "changed"]]);
     });
   }
 
-  it("a new event on other days than the one that went is still news", async () => {
-    const k = await joinedStay({ keep: "booking", bookingDate: "2027-01-10" });
-    const b = await k.op("brief", { kind: "evening" });
-    expect([b.changed, b.new.map((e: any) => e.title)]).toEqual([[], ["Stay at Coorg Hills"]]);
+  it("two events a brief saw, joined and then cancelled: told once", async () => {
+    const k = await calendar();
+    const stay = k.put("chat:family", STAY, -1), booking = k.put("email:mail", BOOKING, -1);
+    await k.brief(0);
+    k.store.join(booking, stay);
+    k.put("email:mail", { ...BOOKING, status: "cancelled" }, 1);
+    expect((await k.brief(2)).changed).toEqual([{ id: booking, title: BOOKING.title, date: BOOKING.date, status: "cancelled" }]);
+    expect(await k.brief(4)).toEqual(SILENT);
+  });
+
+  it("one told as cancelled and joined after that is told once as on again, by the kept event", async () => {
+    const k = await seenStay();
+    k.put("chat:family", { ...STAY, status: "cancelled" }, 1);
+    expect((await k.brief(2)).changed.map((c: any) => c.status)).toEqual(["cancelled"]);
+    const booking = k.put("email:mail", { ...BOOKING, status: "cancelled" }, 3);
+    k.store.join(booking, k.stay);
+    expect(await k.brief(4)).toEqual(SILENT);
+    k.put("email:mail", { ...BOOKING, status: "booked" }, 5);
+    expect(await k.brief(6)).toEqual({ changed: [{ id: booking, title: BOOKING.title, date: BOOKING.date, status: "on_again" }], news: [] });
+    expect(await k.brief(8)).toEqual(SILENT);
+  });
+
+  it("one a brief saw, joined and then cancelled, is told as cancelled, then once as on again", async () => {
+    const k = await seenStay();
+    const booking = k.put("email:mail", BOOKING, 1);
+    k.store.join(booking, k.stay);
+    k.put("email:mail", { ...BOOKING, status: "cancelled" }, 1);
+    expect((await k.brief(2)).changed.map((c: any) => [c.id, c.status])).toEqual([[booking, "cancelled"]]);
+    k.put("email:mail", { ...BOOKING, status: "booked" }, 3);
+    expect((await k.brief(4)).changed.map((c: any) => [c.id, c.status])).toEqual([[booking, "on_again"]]);
+    expect(await k.brief(6)).toEqual(SILENT);
+  });
+
+  for (const [what, bookedAt] of [["a new booking that then moved", 1], ["an older private booking on other days", -50]] as const) {
+    it(`one a brief saw, joined into ${what}: told as moved from the days the family knows`, async () => {
+      const k = await calendar();
+      const stay = k.put("chat:family", STAY, -1);
+      await k.brief(0);
+      const booking = k.put("email:mail", { ...BOOKING, date: "2026-12-27", endDate: "2026-12-29" }, bookedAt);
+      k.store.join(booking, stay);
+      expect(await k.brief(2)).toEqual({ news: [], changed: [{ id: booking, title: BOOKING.title, date: "2026-12-27", status: "changed",
+        moved: { was: { date: "2026-12-26", end_date: "2026-12-28" }, now: { date: "2026-12-27", end_date: "2026-12-29" } } }] });
+      expect(await k.brief(4)).toEqual(SILENT);
+    });
+  }
+
+  it("one a brief saw, joined into a booking at another time: told as a new time; a first time is silent", async () => {
+    for (const [startTime, changes] of [["07:10", 1], [undefined, 0]] as const) {
+      const k = await seenStay({ title: "Delhi flight", date: "2026-12-03", ...(startTime ? { startTime } : {}) });
+      const booking = k.put("email:mail", { title: "Flight to Delhi", date: "2026-12-03", startTime: "09:45", endTime: "12:30" }, 1);
+      k.store.join(booking, k.stay);
+      const { changed } = await k.brief(2);
+      expect(changed.length).toBe(changes);
+      if (changes) expect(changed[0].new_time).toEqual({ was: { start_time: "07:10", end_time: null }, now: { start_time: "09:45", end_time: "12:30" } });
+    }
+  });
+
+  it("a group event new since the last brief, joined into an older private booking, is new once", async () => {
+    const k = await calendar();
+    await k.brief(0);
+    const stay = k.put("chat:family", STAY, 1), booking = k.put("email:mail", BOOKING, -50);
+    k.store.join(booking, stay);
+    expect(await k.brief(2)).toEqual({ changed: [], news: [booking] });
+    expect(await k.brief(4)).toEqual(SILENT);
+  });
+
+  it("an old event no brief saw, with nothing new about it, is not news", async () => {
+    const k = await calendar();
+    await k.brief(0);
+    k.put("email:mail", BOOKING, -50);
+    expect(await k.brief(2)).toEqual(SILENT);
+  });
+
+  it("one day's event joined into the series it is a day of is silent, whatever days of the series are off or its end", async () => {
+    const k = await seenStay({ title: "Guitar on Saturday", date: "2026-11-28" });
+    const series = k.put("email:mail", { title: "Guitar class", date: "2026-11-07", repeat: "weekly" }, 1);
+    Object.assign(k.store.byId.get(series)!, { skipDates: ["2026-12-05"], repeatUntil: "2027-03-27" });
+    k.store.join(series, k.stay);
+    expect(await k.brief(2)).toEqual(SILENT);
+  });
+
+  it("an event joined twice between two briefs is followed to the one kept", async () => {
+    const k = await seenStay();
+    const second = k.put("whatsapp:x", STAY, 1), booking = k.put("email:mail", BOOKING, 1);
+    k.store.join(second, k.stay);
+    k.store.join(booking, second);
+    expect(await k.brief(2)).toEqual(SILENT);
+  });
+
+  it("an event that left the group is not told, and an unrelated new one on its day is", async () => {
+    const k = await seenStay({ title: "Surprise dinner", date: "2026-12-05" });
+    k.store.byId.delete(k.stay);
+    const sports = k.put("email:mail", { title: "Sports day", date: "2026-12-05" }, 1);
+    expect(await k.brief(2)).toEqual({ changed: [], news: [sports] });
+    expect(await k.brief(4)).toEqual(SILENT);
+  });
+
+  it("what a brief before 4.4.6 kept (the day alone) moves to the kept event too, and tells nothing it cannot know", async () => {
+    const k = await seenStay();
+    k.kit.sqlite.run("UPDATE fc_meta SET value = ? WHERE key = 'brief_seen'", [JSON.stringify({ [k.stay]: STAY.date })]);
+    const booking = k.put("email:mail", { ...BOOKING, startTime: "14:00" }, 1);
+    k.store.join(booking, k.stay);
+    expect(await k.brief(2)).toEqual(SILENT);
   });
 });
 

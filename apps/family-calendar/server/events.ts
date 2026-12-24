@@ -10,7 +10,7 @@ import { addDays, isoDate, monthlyByProblem, normaliseEvent, parseClock, parseDa
 import { extras, setTodoDone, syncTodos, type Cal, type TasksPlatform } from "./calendar";
 import { mountWidget } from "./widget";
 import { mountStoreReads, storeExtras, storeTodoDone } from "./store-reads";
-import { cancelAsPerson, isAdminsOnly, itemOf, keepRef, listRows, personIdOf, putAsPerson, restoreAsPerson, refOf, storeOf, type StoreApi, type StoreRow } from "./store";
+import { cancelAsPerson, isAdminsOnly, itemOf, keepRef, listRows, personIdOf, putAsPerson, refFrom, refOf, restoreAsPerson, storeOf, type StoreApi, type StoreRow } from "./store";
 import { moveDone } from "./store-migrate";
 
 type Db = BunSQLiteDatabase<any>;
@@ -370,6 +370,8 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     if (ref) return { ref };
     const got = await s.get(id);
     if (!got.ok) return { res: c.json({ ok: false, reason: got.code === "not_found" ? "No such event" : got.message }, got.code === "not_found" ? 404 : 502) };
+    const joined = refFrom(sqlite, got.data, cal.appId);
+    if (joined) return { ref: joined };
     return { res: c.json({ ok: false, reason: `This event came from ${sourceWords(got.data.sources)}: ask the assistant in the chat to change it.` }, 409) };
   };
   const failed = (c: Context, message: string) => c.json({ ok: false, reason: `Flock did not take it: ${message}` }, 502);
@@ -468,6 +470,12 @@ async function addToStore(cal: Cal, s: StoreApi, shared: Checked[], people: Chec
   const rows: { id: string; row: Record<string, any> }[] = [];
   let made = 0, updated = 0;
   const problems: string[] = [];
+  const ownRef = async (id: string): Promise<string | null> => {
+    const ref = refOf(sqlite, id);
+    if (ref) return ref;
+    const got = await s.get(id);
+    return got.ok ? refFrom(sqlite, got.data, cal.appId) : null;
+  };
   for (const e of shared) {
     const names = e.who.map((n) => nameOf.get(n.toLowerCase()) ?? n);
     for (const date of e.dates) {
@@ -480,11 +488,15 @@ async function addToStore(cal: Cal, s: StoreApi, shared: Checked[], people: Chec
       const forThem = (x: StoreRow) => { const xs = whoNames(x.who); return names.length ? xs.some((n) => names.some((m) => same(n, m))) : !xs.length; };
       const hits = existing.filter((x) => x.status !== "cancelled" && sameSlot(x) && forThem(x));
       const had = hits[0];
-      const hadRef = had ? refOf(sqlite, had.id) : null;
+      const hadRef = had ? await ownRef(had.id) : null;
       // Only this app's own rows with no steps fold: folding one with steps, or another source's, would cut those links.
-      const folded = hadRef ? hits.slice(1).filter((x) => !x.steps.length && refOf(sqlite, x.id)) : [];
+      const folded: { x: StoreRow; ref: string }[] = [];
+      for (const x of hadRef ? hits.slice(1).filter((h) => !h.steps.length) : []) {
+        const xRef = await ownRef(x.id);
+        if (xRef) folded.push({ x, ref: xRef });
+      }
       const all: string[] = [];
-      for (const n of [...whoNames(had?.who), ...names, ...folded.flatMap((x) => whoNames(x.who))]) if (!all.some((m) => same(m, n))) all.push(n);
+      for (const n of [...whoNames(had?.who), ...names, ...folded.flatMap(({ x }) => whoNames(x.who))]) if (!all.some((m) => same(m, n))) all.push(n);
       const who = all.length ? all.join(WHO_JOIN) : null;
       if (had && !hadRef) { rows.push({ id: had.id, row: had }); continue; }   // another source's event: on the calendar already
       const base = had ?? { title: e.title, date, repeat: e.repeat, start_time: e.start_time, end_time: null, location: null, notes: null, reminder_minutes: null, kind: "event", monthly_by: null, end_date: null,
@@ -502,8 +514,8 @@ async function addToStore(cal: Cal, s: StoreApi, shared: Checked[], people: Chec
       const reminder = e.reminder_minutes !== undefined ? e.reminder_minutes : had ? had.reminder_minutes : e.start_time && nudgedByDefault(e.repeat) ? DEFAULT_REMINDER_MINUTES : null;
       const kept = { ...row, id: put.data.id, reminder_minutes: reminder };
       if (had) existing[existing.indexOf(had)] = { ...had, ...kept } as StoreRow; else existing.push({ ...(kept as any), status: "active", steps: [] });
-      for (const x of folded) {
-        const r = await s.cancel({ ref: refOf(sqlite, x.id)!, sourceAt: cal.now().toISOString() });
+      for (const { x, ref: xRef } of folded) {
+        const r = await s.cancel({ ref: xRef, sourceAt: cal.now().toISOString() });
         if (r.ok) existing.splice(existing.indexOf(x), 1);
       }
       rows.push({ id: put.data.id, row: kept });

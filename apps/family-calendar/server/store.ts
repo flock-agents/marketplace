@@ -214,6 +214,13 @@ export function refOf(sqlite: Database, eventId: string): string | null {
   const r = sqlite.query("SELECT ref FROM fc_store_refs WHERE event_id = ? AND alias_of IS NULL ORDER BY at, rowid LIMIT 1").get(eventId) as { ref: string } | null;
   return r?.ref ?? null;
 }
+/** This app's own ref as the store event itself has it (its `typed:<appId>` source), kept from then on; null: the app did not
+ *  write it. After a join the kept event has the gone one's sources, so a person's own event stays theirs to change. */
+export function refFrom(sqlite: Database, e: StoreEvent, appId: string | undefined): string | null {
+  const own = [...(e.sources ?? [])].sort((a, b) => a.firstSeenAt - b.firstSeenAt).find((s) => s.source === `typed:${appId ?? ""}`);
+  if (own) keepRef(sqlite, own.sourceRef, e.id, "import");
+  return refOf(sqlite, e.id);
+}
 /** How each store event this app wrote came in. */
 export function originsOf(sqlite: Database): Map<string, Origin> {
   const out = new Map<string, Origin>();

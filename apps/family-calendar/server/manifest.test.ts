@@ -29,7 +29,7 @@ describe("the agent's interface", () => {
     for (const f of [...EVENT_FIELDS, ...MEMBER_FIELDS, "events", "members", "added_by"]) { expect(desc("add_events"), f).toContain(f); expect(guide, f).toContain(f); }
     for (const f of [...ITEM_FIELDS, "source", "label", "items"]) expect(desc("import_events"), f).toContain(f);
     for (const f of [...STEP_FIELDS, "planId", "event", "type"]) expect(desc("plan_done"), f).toContain(f);
-    for (const f of ["kind", "morning", "evening", "todos_due", "changed", "new", "on_again", "moved", "new_time", "people_off", "days_off"]) expect(desc("brief"), f).toContain(f);
+    for (const f of ["kind", "morning", "evening", "todos_due", "changed", "new", "on_again", "moved", "new_time", "people_off", "days_off", "ends_on"]) expect(desc("brief"), f).toContain(f);
     // Booked or decided, never only discussed: said where the agent adds events and where a reading routine sends them.
     for (const op of ["add_events", "import_events"]) for (const f of ["booked or decided", "being compared", "never add a second", "meal plan", "parent-teacher meeting"]) expect(desc(op), `${op}: ${f}`).toContain(f);
     expect(readFileSync(join(import.meta.dir, "agent-guide.md"), "utf8")).toContain("booked or decided");

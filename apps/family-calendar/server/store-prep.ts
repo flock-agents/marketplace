@@ -5,13 +5,14 @@
 // Home to-do), the plan marks in fc_store_plan, the trip sources from the store's sources.
 import { addDays, isoDate, lastDay, pad, repeats } from "../src/pages/dates";
 import {
-  basisOf, getMeta, habitsOf, markPlanAnswered, markTripOffers, openPlan, PLAN_MESSAGE, PLAN_HORIZON_DAYS, PLAN_MAX_CHARS, PLAN_MAX_EVENTS, PLAN_WAIT_MS, setMeta, stepRefusal, typesOf,
+  basisOf, getMeta, habitsOf, idsOf, markPlanAnswered, markTripOffers, openPlan, PLAN_MESSAGE, PLAN_HORIZON_DAYS, PLAN_MAX_CHARS, PLAN_MAX_EVENTS, PLAN_WAIT_MS, setMeta, stepRefusal, typesOf,
   type Cal, type Habits, type OpError, type PlanRecord, type TravelSnap, type Wake,
 } from "./calendar";
 import { defaultShowFrom } from "./db/reminder-events";
 import * as K from "./kinds";
 import { placeState } from "./tally";
 import { listRows, markPlanned, planMarks, toRow, type StoreApi, type StoreRow } from "./store";
+import { followJoins } from "./store-joins";
 import { sourceLabels } from "./store-reads";
 import { fileSteps } from "./store-writes";
 
@@ -21,11 +22,17 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const refuse = (error: string, status = 400): OpError => ({ error, code: "APP_REFUSED", status });
 
-/** The store's events from a month back to a year ahead: what prep and the trip offers look at. */
+/** The store's events from a month back to a year ahead: what prep and the trip offers look at. A planned or offered event
+ *  still to come that is not among them may have been joined into another: its plan mark, type and offer go to that one. */
 export async function prepRows(cal: Cal, store: StoreApi): Promise<StoreRow[] | null> {
-  const today = isoDate(cal.now());
-  const r = await listRows(store, cal.kit.sqlite, addDays(today, -31), addDays(today, 365), addDays);
-  return r.ok ? r.data : null;
+  const { sqlite } = cal.kit, today = isoDate(cal.now());
+  const r = await listRows(store, sqlite, addDays(today, -31), addDays(today, 365), addDays);
+  if (!r.ok) return null;
+  const planned = [...planMarks(sqlite)].filter(([, m]) => m.plan_basis >= today).map(([id]) => id);
+  const offered = (sqlite.query("SELECT event_ids FROM trip_offers WHERE last_date >= ?").all(today) as { event_ids: string }[]).flatMap((o) => idsOf(o.event_ids));
+  const listed = new Set(r.data.map((e) => e.id));
+  await followJoins(sqlite, store, [...new Set([...planned, ...offered])].filter((id) => !listed.has(id)));
+  return r.data;
 }
 
 /** The steps of these events, as the habits tally reads them (kind and place per step). */
@@ -217,12 +224,13 @@ export async function storeTravel(cal: Cal, store: StoreApi, rows?: StoreRow[] |
 }
 
 /** trip_offer_events over the store: the offer's events with each source and the booking refs the event holds. */
-export async function storeTripOfferEvents(cal: Cal, store: StoreApi, offer: { id: string; state: string; first_date: string; last_date: string; event_ids: string }) {
-  const types = typesOf(cal.kit.sqlite);
-  let ids: string[] = [];
-  try { ids = JSON.parse(offer.event_ids); } catch { /* none */ }
+export async function storeTripOfferEvents(cal: Cal, store: StoreApi, offer: { id: string; state: string; first_date: string; last_date: string }) {
   const snap = await storeTravel(cal, store);
-  const offered = new Set((cal.kit.sqlite.query("SELECT event_ids FROM trip_offers").all() as { event_ids: string }[]).flatMap((r) => { try { return JSON.parse(r.event_ids) as string[]; } catch { return []; } }));
+  // Read after the events: an event joined into another is in the offer by that one's id from then on.
+  const types = typesOf(cal.kit.sqlite);
+  const offers = (cal.kit.sqlite.query("SELECT id, event_ids FROM trip_offers").all() as { id: string; event_ids: string }[]).map((o) => ({ id: o.id, ids: idsOf(o.event_ids) }));
+  const ids = offers.find((o) => o.id === offer.id)?.ids ?? [];
+  const offered = new Set(offers.flatMap((o) => o.ids));
   const tripSourced = new Set((snap?.sources ?? []).filter((s) => s.source.startsWith("trip:")).map((s) => s.event_id));
   const span: [string, string] = [addDays(offer.first_date, -3), addDays(offer.last_date, 3)];
   const end = (e: StoreRow) => lastDay(e) ?? e.date;

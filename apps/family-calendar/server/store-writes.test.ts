@@ -186,6 +186,37 @@ describe("add_events writes through the store", () => {
   });
 });
 
+describe("a person's own event that Flock joined into another source's", () => {
+  const STAY = { title: "Coorg stay", date: "2026-12-26" };
+  /** An event this app wrote, joined into the booking a mail brought. */
+  async function joined(write: "form" | "add") {
+    const store = fakeStore({ people: ["tester"] }), k = await boot({ now: NOW, store });
+    const own = write === "form" ? (await k.owner("POST", "/api/events/form", STAY)).body.id : (await k.op("add_events", { events: [{ ...STAY }] })).events[0].id;
+    const booking = (store.as("email:mail", { ref: "b", ...STAY, location: "Coorg Hills" }) as any).data.id as string;
+    store.join(booking, own);
+    return Object.assign(k, { store, own, booking });
+  }
+
+  it("is still theirs to change, delete and restore on the page, by the id it has now or the one it had", async () => {
+    const k = await joined("form");
+    // The booking's id first: the app learns the join from the event's own sources. The gone id answers the same event.
+    for (const [id, date] of [[k.booking, "2026-12-27"], [k.own, "2026-12-28"]]) {
+      expect((await k.owner("PATCH", `/api/events/form/${id}`, { ...STAY, date })).body).toEqual({ ok: true, id: k.booking });
+      expect(k.store.live().map((e) => [e.id, e.date])).toEqual([[k.booking, date]]);
+    }
+    expect((await k.owner("DELETE", `/api/events/form/${k.booking}`)).body).toEqual({ ok: true, result: "cancelled" });
+    expect((await k.owner("POST", `/api/events/form/${k.booking}/restore`)).status).toBe(200);
+    expect(k.store.live().length).toBe(1);
+  });
+
+  it("add_events sent again changes it, as before the join", async () => {
+    const k = await joined("add");
+    const r = await k.op("add_events", { events: [{ ...STAY, notes: "Take the red bag" }] });
+    expect([r.added, r.updated, r.events[0].id]).toEqual([0, 1, k.booking]);
+    expect(k.store.live().map((e) => [e.id, e.notes])).toEqual([[k.booking, "Take the red bag"]]);
+  });
+});
+
 describe("import_events writes through the store", () => {
   it("each item is put under its source's ref, with its booking refs, only the fields it gives, and a re-send updates it", async () => {
     const store = fakeStore();
