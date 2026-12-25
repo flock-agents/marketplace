@@ -102,7 +102,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   remember_product: { fields: ["item", "app", "product_id", "name_on_app", "pack", "pack_amount", "pack_unit", "price", "image"], need: ["item", "app", "product_id", "name_on_app"] },
   shop_connected: { fields: ["app", "name", "account", "skill", "routine", "how"], need: ["app", "routine", "how"] },
   read_orders: { fields: ["app", "account"], need: ["app"] },
-  orders_page: { fields: ["read", "page", "orders", "next", "done"], need: ["read", "page", "orders"] },
+  orders_page: { fields: ["read", "page", "orders", "next", "done", "failed", "retry"], need: ["read", "page", "orders"] },
   read_status: { fields: [] },
   save_recipe: { fields: ["recipe_id", "name", "links", "notes", "ingredients", "tags", "for", "thumbnail"] },
   set_dish_video: { fields: ["dish", "dish_id", "url", "title", "thumbnail", "remove"] },

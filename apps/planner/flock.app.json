@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.9.0-beta.1",
+  "version": "5.9.0-beta.2",
   "minFlockVersion": "0.35.1",
   "type": "fullstack",
   "access": "private",
@@ -981,7 +981,7 @@
       },
       {
         "name": "orders_page",
-        "description": "A page job's answer: only in a background job the planner started to read one page of a shop's past orders, never otherwise. { read: the read id the job gave, page: the page number the job gave, orders: [{ id, date: YYYY-MM-DD, link?, items?: an order with no link of its own, opened from the list and read there: [{ item, product (at most 60 characters), pack, count }], [] when nothing is kept }], next: the next page's URL or how to reach it (or where to go on from), else null, done: true when there is no next page or the page shows an order older than the start date }. An order with items is imported by the planner itself. Answers { ok, taken }.",
+        "description": "A page job's answer: only in a background job the planner started to read one page of a shop's past orders, never otherwise. { read: the read id the job gave, page: the page number the job gave, orders: [{ id, date: YYYY-MM-DD, link?, items?: an order with no link of its own, opened from the list and read there: [{ item, product (at most 60 characters), pack, count }], [] when nothing is kept }], next: the next page's URL or how to reach it (or where to go on from), else null, done: true when there is no next page or the page shows an order older than the start date, failed?: why the page could not be read, with orders: [] (never an empty list alone for a page that could not be read), retry?: false beside failed when trying again right now cannot help }. An empty page needs done: true, failed or next. An order with items is imported by the planner itself. Answers { ok, taken }.",
         "use": "Only in a page job the planner started, once, with that page's orders.",
         "input": {
           "type": "object",
@@ -1068,6 +1068,20 @@
             "done": {
               "type": "boolean",
               "description": "No more pages to read"
+            },
+            "failed": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Why the page could not be read, in a few words"
+            },
+            "retry": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "Beside failed: false when trying again right now cannot help (signed out)"
             }
           },
           "required": [
@@ -1080,7 +1094,7 @@
       },
       {
         "name": "read_status",
-        "description": "What the planner is reading of the shops' past orders, and how each shop's last read ended. {}. Answers { reads: [{ app, name, account, account_name, state: reading | done | stopped, started_at, finished_at, pages, listed, imported, stopped_reason }] }. Read-only.",
+        "description": "What the planner is reading of the shops' past orders, and how each shop's last read ended. {}. Answers { reads: [{ app, name, account, account_name, state: reading | done | stopped, started_at, finished_at, pages, listed, imported, stopped_reason }] }. stopped: the orders could not be read this time, which is not the same as no orders; the planner tries again before the next morning message. stopped_reason is for you, never repeated to the family. Read-only.",
         "use": "When the family asks whether their orders are read, or what is still being read.",
         "input": {
           "type": "object",
