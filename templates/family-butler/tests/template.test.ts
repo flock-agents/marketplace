@@ -23,7 +23,7 @@ const evening = task("Evening Reminder");
 describe("version", () => {
   it("is 1.13.4 in the manifest, the changelog's newest entry and the catalog", () => {
     expect(manifest.version).toBe("1.13.4");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.4-beta\.1\n/);
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.4\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
     expect(entry.latestVersion).toBe("1.13.4");
     expect(entry.latestTag).toBe("family-butler-v1.13.4");

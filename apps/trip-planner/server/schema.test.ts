@@ -117,7 +117,7 @@ describe("the manifest", () => {
     // catalog.json is generated (gen-schemas) and carries the version, not the Flock it needs.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
-      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.14\.0-beta\.1\n/); continue; }
+      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.14\.0\n/); continue; }
       if (f === "catalog.json") { expect([f, json(f).version]).toEqual([f, "0.14.0"]); continue; }
       expect([f, json(f).version, json(f).minFlockVersion]).toEqual([f, "0.14.0", MIN_FLOCK]);
     }
