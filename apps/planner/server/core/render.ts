@@ -6,11 +6,18 @@ import { chatName } from "./names";
 import { ASSISTANT } from "./householdStore";
 import { mealRank } from "./slots";
 import { addedAt, knownDays, tracked, type DayNumbers, type DishNumbers, type NutritionTarget } from "./nutrition";
-import { platesFor, presentAt } from "./presence";
+import { lineage, platesFor, presentAt } from "./presence";
 import { numbersRun } from "./nutritionText";
-import type { Household, PlannedMeal, RoutineMeal, TreeNode } from "./types";
+import type { Household, PlannedMeal, RoutineMeal, SlotOff, TreeNode } from "./types";
 
-const STATUS_WORDS: Record<Exclude<PlannedMeal["status"], "cook">, string> = { eat_out: "eating out", order_in: "ordering in", leftovers: "leftovers", skip: "no meal" };
+/** A meal is planned or it is not; why is only a note (owner, 24 Dec: "arent they just notes for not planned"). A status saved by
+ *  the read, the plan or before then ("order_in") is that note when the family gave none of their own. */
+const STATUS_NOTE: Record<SlotOff["how"], string | null> = { eat_out: "eating out", order_in: "ordering in", leftovers: "leftovers", skip: null };
+export const offNote = (how: SlotOff["how"], reason: string | null | undefined): string | null => reason?.trim() || STATUS_NOTE[how];
+const awayText = (m: PlannedMeal): string => {
+  const why = m.status === "cook" ? null : offNote(m.status, m.note);
+  return why ? `not planned (${why})` : "not planned";
+};
 
 /** Names joined, each once: one person can be two entries of an old household. */
 const andNames = (all: string[]): string => {
@@ -62,7 +69,7 @@ export function addedShown(h: Household): AddedShown {
  *  for Evani, Lauki sabzi". Plates, boxes and packing never show. A dish the family added for someone (`added`) comes last, for them,
  *  marked so (live run 10: "Curd for Ekta (added)"). */
 export function mealText(m: PlannedMeal, tree: readonly TreeNode[], boxed?: (dish: string, who: string) => boolean, added?: AddedShown): string {
-  if (m.status !== "cook") return `${m.meal}: ${STATUS_WORDS[m.status]}`;
+  if (m.status !== "cook") return `${m.meal}: ${awayText(m)}`;
   // A person with no name of their own is said as the owner says them ("your husband", "the kids"): names.ts chatName.
   const name = (who: string) => chatName(tree, who);
   // A dish made for someone that their own box that day already holds goes only on the box's line (`boxed`), never twice.
@@ -175,7 +182,7 @@ export type MealFact = { date: string; day: string; meal: string; for?: string; 
 /** A meal's dishes in full, each with who has it: nothing for a dish everyone at the meal has, "not for Riya" for one most have,
  *  "for Riya" for one only some have. The meal's own plates decide, never what else a person eats that day. */
 function dishesInFull(m: PlannedMeal, tree: readonly TreeNode[]): string {
-  if (m.status !== "cook") return STATUS_WORDS[m.status];
+  if (m.status !== "cook") return awayText(m);
   if (!m.dishes.length) return "no dishes yet";
   const names = (plates: PlannedMeal["plates"]) => andNames(plates.map((p) => chatName(tree, p.who)));
   return m.dishes.map((dish) => {
@@ -191,7 +198,8 @@ function dishesInFull(m: PlannedMeal, tree: readonly TreeNode[]): string {
 function someOnly(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
   const who = m.status === "cook" ? m.plates.map((p) => p.who) : [];
   if (!who.length || who.includes("household")) return [];
-  const has = (n: TreeNode | undefined): boolean => !!n && (who.includes(n.id) || has(tree.find((x) => x.id === n.parent)));
+  // Through lineage: a household saved as its own parent is climbed once, never for ever.
+  const has = (n: TreeNode): boolean => lineage(tree, n.id).some((x) => who.includes(x.id));
   // By name: the owner's own node and their named one are one person.
   const people = (ns: readonly TreeNode[]) => new Set(ns.map((n) => low(n.name) || n.id)).size;
   const home = tree.filter((n) => n.kind === "person" && n.presence?.usuallyHome !== false);

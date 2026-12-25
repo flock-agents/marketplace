@@ -7,7 +7,7 @@ import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import type { Stored } from "./householdStore";
-import { factsSay, SEND_PLAN } from "./routes";
+import { factsSay, UPDATE_SAY, SEND_PLAN } from "./routes";
 import { GROCERY_DUE } from "../setupFocus";
 import { namedLeftOut, PLAN_FITS, restPlanned } from "./cycle";
 import { FIRST_PLAN_CLOSE } from "./keep";
@@ -53,9 +53,15 @@ describe("a change after the first plan: update_plan, facts, never the plan sent
     expect([...model.calls[0]!.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1])).toEqual(["2026-12-03|Dinner"]);
     expect(done.facts.changed).toEqual([{ date: "2026-12-03", day: "Thursday", meal: "Dinner", dishes: "Curd rice" }]);
     expect(done.facts.meals).toBeUndefined();
-    expect(done.facts_say).toBe(factsSay());
+    expect(done.facts_say).toBe(factsSay() + UPDATE_SAY);
     expect(JSON.stringify(done)).not.toContain("send_to");
     expect(done.kept).toBeUndefined();
+  });
+
+  it("a meal named in lower case is the same meal", async () => {
+    const k = await home(fakeModel({ plan: [{ meals: [meal("2026-12-03", "Dinner", ["Curd rice"])] }] }));
+    const done = await k.op("update_plan", { change: "curd rice on Thursday", meals: [{ date: "2026-12-03", meal: "dinner" }] });
+    expect(done.facts.changed).toEqual([{ date: "2026-12-03", day: "Thursday", meal: "Dinner", dishes: "Curd rice" }]);
   });
 
   it("a request the plan already fits: no message, the fit as a fact", async () => {

@@ -24,7 +24,7 @@ export const kcalText = (n: number): string => whole(Math.round(n / 10) * 10);
 
 /** A meal of the day as the page has it: its slot, whether it is cooked at home, and why not. */
 export type DayMeal = { slot: string; ordered_in: boolean; skip: string | null; dishes: readonly unknown[] };
-/** One meal for a person: their plate's numbers and its dishes with their portions, or why there are none ("Eaten out", "Away",
+/** One meal for a person: their plate's numbers and its dishes with their portions, or why there are none ("Away",
  *  …); `box` when it is a packed box (drawn as a two-part tiffin). */
 export type MealCell = { slot: string; numbers: Numbers | null; note: string | null; dishes: PlateDish[]; own: OwnDish[]; box: boolean };
 /** A stated number for one nutrient, worked out for the day: the bar's value and its end, and its verdict ("6 g short of her 80 g",
@@ -40,9 +40,6 @@ export type PersonDay = { person: NutritionPerson; total: Numbers; meals: MealCe
   /** The tab's dot: off a stated number that day (amber), meeting every one (green), else none. */ dot: "off" | "ok" | null };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-const SKIP_WORDS: Record<string, string> = { eaten_out: "Eaten out", ordered_in: "Ordered in", leftovers: "Leftovers", skipped: "Skipped" };
-/** A meal not counted for that reason means the day's numbers are not the whole day. A skipped meal is nothing eaten. */
-const NOT_ALL_COUNTED = new Set(["Eaten out", "Ordered in", "Leftovers", "Away"]);
 const zero = (): Numbers => ({ kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fibre_g: 0 });
 /** A meal drawn as a box: a packed plate, or a slot named as one ("Snack box", "Tiffin"). */
 const isBox = (slot: string, packed: boolean) => packed || /\b(box|tiffin|dabba)\b/i.test(slot);
@@ -129,12 +126,13 @@ export function personDay(person: NutritionPerson, date: string, slots: readonly
     const plate = mine.find((p) => same(p.meal, slot));
     if (plate) return cell(slot, plate);
     const m = meals.find((x) => same(x.slot, slot));
-    const why = !m || (!m.ordered_in && !m.dishes.length) ? "Not planned" : m.ordered_in ? SKIP_WORDS[m.skip ?? "ordered_in"] ?? "Not at home" : "Away";
+    const why = !m || m.ordered_in || !m.dishes.length ? "Not planned" : "Away";
     return { slot, numbers: null, note: why, dishes: [], own: [], box: isBox(slot, false) };
   });
   // A plate in a slot the house does not list (an extra meal) still counts, as its own plate.
   for (const p of mine) if (!slots.some((s) => same(s, p.meal))) cells.push(cell(p.meal, p));
-  const homeOnly = cells.some((c) => c.note !== null && NOT_ALL_COUNTED.has(c.note));
+  // A meal the family took off the plan is still eaten somewhere, as one they are away from is; a box that is off is not (no school).
+  const homeOnly = cells.some((c) => c.note === "Away" || (c.note !== null && !c.box && meals.some((m) => same(m.slot, c.slot) && m.ordered_in)));
   const partial = mine.some((p) => p.unknown.length > 0);
   const empty = !mine.length && !homeOnly;
   const notReady = mine.length > 0 && partial && Object.values(total).every((v) => v === 0);

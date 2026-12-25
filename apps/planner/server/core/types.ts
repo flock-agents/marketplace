@@ -10,7 +10,8 @@ import type { AddedDish, NutritionTarget, Portion, Tracking } from "./nutrition"
 /** A stay (visitors) or a time away, with explicit inclusive dates as the model resolved them; meals: [] for every meal. */
 export type DatedPresence = { from: string; to: string; meals?: string[]; words?: string | null };
 
-/** When a node is at the table: usually home or a visitor, plus stays and times away with dates. */
+/** When a node is at the table: usually home or a visitor, plus stays and times away with dates. A stay of someone usually home:
+ *  they are home for those meals, whatever the routine says of that day (a child on holiday has lunch at home; mealDays.ts). */
 export type Presence = { usuallyHome: boolean; stays?: DatedPresence[]; away?: DatedPresence[] };
 /** A presence as the read writes it: `drop` takes a stay or time away (by its from and to) out, for a correction. */
 export type PresenceChange = Partial<Presence> & { drop?: { from: string; to: string }[] };
@@ -79,8 +80,9 @@ export type TreeNode = {
   appetite?: string;
 };
 
-/** A meal not cooked at home on some days of a slot: eaten out, ordered in, or skipped. */
-export type SlotOff = { weekdays?: string[]; dates?: string[]; how: "eat_out" | "order_in" | "leftovers" | "skip" };
+/** A meal not planned on some days of a slot: eaten out, ordered in, or skipped. `reason`: why, in the family's words, only shown.
+ *  With weekdays: from `from` on (none: always), never on `except` dates. */
+export type SlotOff = { weekdays?: string[]; dates?: string[]; from?: string; except?: string[]; reason?: string; how: "eat_out" | "order_in" | "leftovers" | "skip" };
 /** A slot: a meal of the family's day in their own name (Breakfast, Evening snack, Sunday brunch, a festival dinner), with the
  *  days it happens as the model wrote them: `weekdays` ("Mon".."Sun"; none: every day), or only `dates`; never on `except`
  *  dates; `off`: the days it is eaten out, ordered in or skipped. A time and what they generally eat there, in their words. */

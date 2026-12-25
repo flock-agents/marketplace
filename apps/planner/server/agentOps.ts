@@ -20,6 +20,9 @@ export const ROUTES: Record<string, Route> = {
   tell: (p) => ({ method: "POST", path: "/api/tell", body: p }),
   plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
   update_plan: (p) => ({ method: "POST", path: "/api/update-plan", body: p }),
+  // Meals not planned, and who eats at home, on dates: saved as given, nothing planned again (core/mealDays.ts).
+  skip_meals: (p) => ({ method: "POST", path: "/api/skip-meals", body: p }),
+  set_eating: (p) => ({ method: "POST", path: "/api/set-eating", body: p }),
   get_plan: (p) => ({ method: "POST", path: "/api/get-plan", body: p }),
   // New dishes for a need, checked and with numbers; saves nothing until a keep (core/find.ts).
   search_meal_options: (p) => ({ method: "POST", path: "/api/search-meal-options", body: p }),
@@ -73,6 +76,8 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   joiner_apps: { fields: ["apps", "connect_offered"] },
   plan: { fields: ["from", "days", "week_start", "replan"] },
   update_plan: { fields: ["change", "meals"], need: ["change", "meals"] },
+  skip_meals: { fields: ["from", "to", "weekdays", "meals", "reason", "undo"], need: ["from"] },
+  set_eating: { fields: ["who", "eating", "from", "to", "meals"], need: ["who", "eating", "from"] },
   get_plan: { fields: ["from", "days"] },
   search_meal_options: { fields: ["who", "need", "meals", "keep"] },
   set_tracking: { fields: ["on", "who"], need: ["on"] },

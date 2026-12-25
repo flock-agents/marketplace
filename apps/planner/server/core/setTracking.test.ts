@@ -7,6 +7,7 @@ import { boot } from "../testkit";
 import { checkFields } from "../agentOps";
 import { fakeModel, numbersAnswer, numbersAsked } from "./fakeModel.fixture";
 import { keepReadNumbers } from "../dishBook";
+import { plateNumbers } from "./nutrition";
 import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-02T10:00:00");
@@ -239,12 +240,15 @@ describe("the nutrition facts are whole days", () => {
     expect(ravi.partial).toBeUndefined();
   });
 
-  it("a leftovers meal on that day makes the day partial", async () => {
-    const plan = PLAN.map((m) => (m.date === "2026-12-03" && m.meal === "Dinner" ? { ...m, status: "leftovers" as const, dishes: [], plates: [] } : m));
+  it("a meal not planned that day makes the day partial, whatever the reason; a box off the plan does not", async () => {
+    for (const status of ["leftovers", "eat_out", "order_in", "skip"] as const) {
+    const plan = PLAN.map((m) => (m.date === "2026-12-03" && m.meal === "Dinner" ? { ...m, status, dishes: [], plates: [] } : m));
     const { k } = await home(fakeModel({ read: [question("Lunch")] }), on(HOUSE_ALL), plan, true, true);
     const r = await k.op("tell", { lines: [{ id: "q", text: "what's for lunch tomorrow?", who: "Ravi" }] });
     const ravi = r.facts.nutrition.find((x: any) => x.person === "Ravi" && x.date === "2026-12-03");
     expect(ravi.kcal).toBe(450);
     expect(ravi.partial).toBe(true);
+    }
+    expect(plateNumbers([{ date: "2026-12-03", meal: "Lunch box", status: "skip", dishes: [], plates: [] }], on(HOUSE_ALL), () => null, { off: true })).toEqual([]);
   });
 });
