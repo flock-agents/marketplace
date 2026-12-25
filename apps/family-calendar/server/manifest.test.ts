@@ -83,7 +83,7 @@ describe("the agent's interface", () => {
 
   it("declares an empty routine list, so Flock takes an older version's routines away, and needs a Flock that prepares", () => {
     expect(manifest.routines).toEqual([]);   // a missing list would leave them running
-    expect(manifest.minFlockVersion).toBe("0.37.1-beta.9");
+    expect(manifest.minFlockVersion).toBe("0.37.1");
     for (const t of [instructions, guide]) expect(t).not.toMatch(/plan-prep|wakes you when/);
   });
 
@@ -94,7 +94,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "setup_answered"] });
     for (const op of manifest.agentInterface.setup.joiner.tools) expect(operations.map((o) => o.name), op).toContain(op);
     expect(manifest.agentInterface.setup).toMatchObject({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
-    expect(manifest.version).toBe("4.5.0-beta.1");
+    expect(manifest.version).toBe("4.5.0");
     // Not customizable (soft-and-hard app updates, 2026-12-16): every copy runs this code.
     expect(manifest.customizable).toBe(false);
   });

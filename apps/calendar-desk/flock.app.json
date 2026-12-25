@@ -1,6 +1,6 @@
 {
   "name": "Private Calendar",
-  "version": "3.2.0-beta.1",
+  "version": "3.2.0",
   "customizable": false,
   "usage": "app",
   "slug": "calendar-desk",
@@ -11,7 +11,7 @@
   "bundled": false,
   "deletable": true,
   "apiPrefix": "/api",
-  "minFlockVersion": "0.37.1-beta.9",
+  "minFlockVersion": "0.37.1",
   "events": true,
   "_comment": "Runs OUT OF PROCESS like Slack Desk, on @flock/app-sdk (platform-supplied into node_modules). No clock of its own: the app registers one-off jobs with Flock (the next Google read, a first read's retry, the move into the event store) and hears events.saved. Flock prepares the events (3.2): routines is an empty list on purpose, so an update takes the older version's away.",
   "config": {

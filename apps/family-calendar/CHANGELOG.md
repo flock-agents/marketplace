@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.5.0-beta.1
+## 4.5.0
 
 Flock prepares the events now, so the app's own routines are gone (2026-12-25). Needs Flock 0.37.1-beta.9.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0-beta.1
+## 1.5.0
 
 Needs Flock 0.37.1-beta.8, whose own copy of this shop has no scripts either.
 
