@@ -21,7 +21,7 @@ describe("add_events", () => {
     const k = await boot({ now: NOW });
     const r = await k.op("add_events", { events: CLASSES });
     expect(r.error).toBeUndefined();
-    expect(r).toMatchObject({ added: 7, updated: 0, members_added: ["Agastya"], samples_cleared: 0 });
+    expect(r).toMatchObject({ added: 7, members_added: ["Agastya"], samples_cleared: 0 });
     // Each begins on the first such day from today (Fri 20 Nov): Art today, Chess and Keyboard tomorrow.
     expect(r.events.map((e: any) => [e.title, e.date, e.repeat, e.start_time, e.end_time])).toEqual([
       ["Skating class", "2026-11-24", "weekly", "16:00", "17:30"], ["Skating class", "2026-11-26", "weekly", "16:00", "17:30"],
@@ -63,8 +63,6 @@ describe("add_events", () => {
       ["Dentist", "Ankita", "2026-11-27", "none", 60, "event", "Shiva"], ["Grandma's birthday", null, "1950-12-05", "yearly", null, "event", "Shiva"],
       ["Swimming", "Agastya", "2027-01-04", "weekly", null, "event", "Shiva"], ["School run", "Shiva", "2026-11-23", "weekly", null, "event", "Shiva"],
       ["Society maintenance", null, "2026-12-05", "monthly", null, "deadline", "Ankita"]]);
-    // A yearly one sent again is the same event (its day of the year), whatever year the call names.
-    expect((await k.op("add_events", { events: [{ title: "Grandma's birthday", date: "2026-12-05", repeat: "yearly", notes: "Cake" }] })).updated).toBe(1);
     expect(k.rows("members").map((m) => [m.name, m.colour, m.emoji])).toEqual([["Ankita", "info", "👩"], ["Gowri Shankar", "info", "👴"], ["Agastya", "success", null], ["Shiva", "warning", null]]);
     // A member named again is changed, not doubled.
     await k.op("add_events", { events: [{ title: "Walk", who: "Gowri Shankar", weekdays: ["Mon"] }], members: [{ name: "gowri shankar", colour: "danger" }] });
@@ -88,20 +86,6 @@ describe("add_events", () => {
     expect(by("Swimming")).toEqual([15]);
     expect(by("Fee due")).toEqual([30]);
     expect(by("Committee")).toEqual([30]);
-  });
-
-  it("the same event sent again changes the one there; a weekly one keeps the day it began", async () => {
-    let now = NOW();
-    const k = await boot({ now: () => now });
-    await k.op("add_events", { events: CLASSES });
-    now = new Date(2026, 10, 30, 9);   // ten days on, the call is repeated with one change
-    const r = await k.op("add_events", { events: [{ ...CLASSES[0], end_time: "17:00", reminder: null }, CLASSES[1]] });
-    expect(r).toMatchObject({ added: 0, updated: 3, members_added: [] });
-    const events = k.rows("events");
-    expect(events).toHaveLength(7);
-    expect(events.filter((e) => e.title === "Skating class").map((e) => [e.date, e.end_time, e.reminder_minutes])).toEqual([["2026-11-24", "17:00", null], ["2026-11-26", "17:00", null]]);
-    // Another time of day is another event.
-    expect((await k.op("add_events", { events: [{ ...CLASSES[1], start_time: "18:00" }] })).added).toBe(1);
   });
 
   it("refuses the whole call, naming each event and field, and writes nothing", async () => {
@@ -204,17 +188,6 @@ describe("add_events: a monthly event on a weekday of the month", () => {
       expect(r.error).toContain(said);
     expect(k.rows("events")).toEqual([]);
   });
-
-  it("a monthly event first kept by date, sent again with monthly_by, is changed, not doubled", async () => {
-    const k = await boot({ now: NOW });
-    await k.op("add_events", { events: [{ title: "Society committee meeting", date: "2026-12-06", repeat: "monthly", start_time: "11:00" }] });
-    const r = await k.op("add_events", { events: [{ title: "Society committee meeting", date: "2026-12-06", repeat: "monthly", monthly_by: "weekday", start_time: "11:00" }] });
-    expect(r).toMatchObject({ added: 0, updated: 1 });
-    expect(k.rows("events").map((e) => [e.date, e.monthly_by])).toEqual([["2026-12-06", "weekday"]]);
-    // Sent again later with another first Sunday: the same meeting.
-    expect((await k.op("add_events", { events: [{ title: "Society committee meeting", date: "2027-01-03", repeat: "monthly", monthly_by: "weekday", start_time: "11:00" }] })).updated).toBe(1);
-    expect(k.rows("events")).toHaveLength(1);
-  });
 });
 
 describe("add_events: an event over several days", () => {
@@ -246,19 +219,6 @@ describe("add_events: an event over several days", () => {
       expect(r.error).toContain(said);
     expect(k.rows("events")).toEqual([]);
   });
-
-  it("the trip first kept as one day, sent again with its end_date, is changed, not doubled", async () => {
-    const k = await boot({ now: NOW });
-    await k.op("add_events", { events: [{ title: "Goa", date: "2026-12-20", notes: "Goa from 20 to 23 December" }] });
-    const r = await k.op("add_events", { events: [{ title: "Goa", date: "2026-12-20", end_date: "2026-12-23", notes: null }] });
-    expect(r).toMatchObject({ added: 0, updated: 1 });
-    expect(k.rows("events").map((e) => [e.date, e.end_date, e.notes])).toEqual([["2026-12-20", "2026-12-23", null]]);
-    // Left out, the last day stays; null takes it away.
-    await k.op("add_events", { events: [{ title: "Goa", date: "2026-12-20", location: "Panjim" }] });
-    expect(k.rows("events")[0].end_date).toBe("2026-12-23");
-    await k.op("add_events", { events: [{ title: "Goa", date: "2026-12-20", end_date: null }] });
-    expect(k.rows("events")[0].end_date).toBeNull();
-  });
 });
 
 // Live run 2026-12-06: the owner said chess, keyboard, skating and arts were for "both" kids, and each landed once per kid, so
@@ -276,29 +236,10 @@ describe("add_events: a class several kids share", () => {
     expect(k.rows("members").map((m) => m.name)).toEqual(["Agastya", "Amudha"]);
   });
 
-  it("sent once per kid in one call, is still one event; other times or places stay apart", async () => {
+  it("is left as sent when the call has it once per kid: whether they are one is Flock's to decide", async () => {
     const k = await boot({ now: NOW });
-    const r = await k.op("add_events", { events: [
-      { ...both, who: "Agastya" }, { ...both, who: "Amudha" },
-      { title: "Skating", who: "Agastya", weekdays: ["Tue"], start_time: "16:00" }, { title: "Skating", who: "Amudha", weekdays: ["Tue"], start_time: "17:00" },
-      { title: "Swimming", who: "Agastya", weekdays: ["Mon"], start_time: "07:00", location: "Club pool" }, { title: "Swimming", who: "Amudha", weekdays: ["Mon"], start_time: "07:00", location: "School pool" },
-    ] });
-    expect(r.added).toBe(6);
-    expect(k.rows("events").map((e) => [e.title, e.who, e.start_time, e.location])).toEqual([
-      ["Chess", "Agastya, Amudha", "10:30", null], ["Chess", "Agastya, Amudha", "10:30", null],
-      ["Skating", "Agastya", "16:00", null], ["Skating", "Amudha", "17:00", null],
-      ["Swimming", "Agastya", "07:00", "Club pool"], ["Swimming", "Amudha", "07:00", "School pool"]]);
-  });
-
-  it("sent again for both, folds the rows a run made one per kid into one; one kid sent again doubles nothing", async () => {
-    const k = await boot({ now: NOW });
-    await k.op("add_events", { events: [{ ...both, who: "Agastya" }] });
-    await k.op("add_events", { events: [{ ...both, who: "Amudha" }] });
-    expect(k.rows("events")).toHaveLength(4);   // the live shape: a row per kid per day
-    const r = await k.op("add_events", { events: [{ ...both, who: ["Agastya", "Amudha"] }] });
-    expect(r).toMatchObject({ added: 0, updated: 2 });
-    expect(k.rows("events").map((e) => [e.title, e.who, e.date])).toEqual([["Chess", "Agastya, Amudha", "2026-11-21"], ["Chess", "Agastya, Amudha", "2026-11-22"]]);
-    expect(await k.op("add_events", { events: [{ ...both, who: "Amudha" }] })).toMatchObject({ added: 0, updated: 2 });
-    expect(k.rows("events").map((e) => e.who)).toEqual(["Agastya, Amudha", "Agastya, Amudha"]);
+    await k.op("add_events", { events: [{ ...both, who: "Agastya" }, { ...both, who: "Amudha" }] });
+    expect((await k.op("add_events", { events: [{ ...both, who: ["Agastya", "Amudha"] }] })).added).toBe(2);
+    expect(k.rows("events").map((e) => e.who)).toEqual(["Agastya", "Agastya", "Amudha", "Amudha", "Agastya, Amudha", "Agastya, Amudha"]);
   });
 });

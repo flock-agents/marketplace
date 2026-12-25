@@ -4,7 +4,7 @@
 import { Hono } from "hono";
 import type { PlatformContext } from "@flock/app-sdk";
 import { getStore } from "./store";
-import { person } from "./routes/voice";
+import { ownPerson } from "./routes/viewer";
 import { busyReason, deleteMailData } from "./mail-data";
 
 const NOT_YOURS = "Only you can delete your mail data.";
@@ -30,7 +30,9 @@ async function knownAccounts(platform: PlatformContext | null): Promise<string[]
 export function removalRoutes(platform: () => PlatformContext | null): Hono {
   const app = new Hono();
   app.post("/api/mail-data/delete", async (c) => {
-    if (!person(c)) return c.json({ error: NOT_YOURS }, 403);
+    // The copy's own person, as the proxy signed them and Flock confirms (routes/viewer.ts): a bare header is no proof.
+    const own = await ownPerson(c, NOT_YOURS);
+    if ("refusal" in own) return own.refusal;
     let body: Record<string, unknown> = {};
     try { body = await c.req.json(); } catch { /* answered below */ }
     if (body.confirm !== true) return c.json({ error: NEEDS_CONFIRM }, 400);

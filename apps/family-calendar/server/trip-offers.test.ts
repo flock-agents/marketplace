@@ -1,102 +1,7 @@
-// The due-reminders routine: what came due since the last run is handed to the agent as facts, never as words to send, once. 3.0: no
-// "evening before" (the 9 pm brief covers tomorrow), a deadline is spoken of a week before, a cancelled event never.
+// The trip offers an older version's routine handed over: read and answered by the agent's operations.
 import { describe, it, expect } from "bun:test";
-import { boot } from "./testkit";
-import { DUE_PROMPT, dueBetween, dueReminders, REMINDED_KEY } from "./routines";
-import { getMeta } from "./calendar";
-
-const SKATING = { who: "Agastya", title: "Skating class", kind: "event", end_date: null, start_time: "16:00", end_time: "17:30", location: null, notes: "Gowri Shankar drops and picks up" };
-const at = (day: number, hour: number, min = 0) => new Date(2026, 10, day, hour, min);
-
-/** The family's week as add_events put it there, a fee due by a day, and a routine run as Flock makes it. */
-async function start() {
-  const k = await boot({ now: () => at(20, 17, 30) });
-  await k.op("add_events", { events: [
-    // A weekly class is nudged only when the call asks (3.1.1: a weekly routine has no nudge by default).
-    { title: "Skating class", who: "Agastya", weekdays: ["Tue", "Thu"], start_time: "16:00", end_time: "17:30", notes: "Gowri Shankar drops and picks up", reminder: 30 },
-    { title: "School", who: "Agastya", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], start_time: "07:30", end_time: "15:00" },
-    { title: "Keyboard class", who: "Agastya", weekdays: ["Sat"], start_time: "16:00", location: "Music school", reminder: 60 },
-    { title: "Art class", who: "Agastya", weekdays: ["Fri"], start_time: "17:00", reminder: null },
-    { title: "Grandma's birthday", date: "1950-11-28", repeat: "yearly" },
-    { title: "School fee due", date: "2026-12-03", kind: "deadline", who: "Shiva" }] });
-  const wakes: { message: string; data: any }[] = [];
-  let ok = true;
-  const ctx = { kit: k.kit, wakeAgent: async (message: string, data?: unknown) => { if (ok) wakes.push({ message, data }); return ok ? { ok: true } : { ok: false, reason: "busy" }; } };
-  return Object.assign(k, { ctx, wakes, run: (now: Date) => dueReminders(ctx, now), fail: (v: boolean) => { ok = !v; }, state: () => getMeta(k.kit.sqlite, REMINDED_KEY) });
-}
-
-describe("due-reminders", () => {
-  it("a timed event is nudged its minutes before (30 unless it says), once; nothing the evening before", async () => {
-    const k = await start();
-    await k.run(at(23, 18, 45));
-    await k.run(at(23, 19, 0));                       // Monday 7 pm: once the evening before Tuesday's skating, now nothing
-    expect(k.wakes).toEqual([]);
-    await k.run(at(24, 15, 30));                      // Tuesday 3:30 pm: skating at 4
-    expect(k.wakes).toEqual([{ message: DUE_PROMPT, data: { today: "2026-11-24", reminders: [{ ...SKATING, date: "2026-11-24", day: "today" }] } }]);
-    await k.run(at(24, 15, 45));
-    expect(k.wakes).toHaveLength(1);
-    expect(k.state()).toEqual({ until: "2026-11-24T15:45" });
-  });
-
-  it("a weekly routine (school) is never nudged: it is only on the calendar (owner 2026-11-24)", async () => {
-    const k = await start();
-    await k.run(at(23, 6, 45));
-    await k.run(at(23, 7, 30));                       // Monday morning: school at 7:30, nothing sent
-    expect(k.wakes).toEqual([]);
-  });
-
-  it("an hour before when it says so; none when it says none; a yearly all-day event has no nudge", async () => {
-    const k = await start();
-    await k.run(at(21, 15, 0));                       // Saturday 3 pm: keyboard at 4
-    expect(k.wakes[0].data.reminders).toMatchObject([{ who: "Agastya", title: "Keyboard class", day: "today", start_time: "16:00", location: "Music school" }]);
-    await k.run(at(27, 16, 30));                      // Friday: art class at 5 has no nudge
-    await k.run(at(27, 19, 0));
-    expect(JSON.stringify(k.wakes)).not.toContain("Art class");
-    expect(JSON.stringify(k.wakes)).not.toContain("birthday");
-  });
-
-  it("a deadline is spoken of a week before, at 9 in the morning, for the one it is for", async () => {
-    const k = await start();
-    await k.run(at(26, 8, 45));
-    await k.run(at(26, 9, 0));                        // Thursday 26 Nov: the fee is due Thursday 3 Dec
-    expect(k.wakes.map((w) => w.data.reminders)).toMatchObject([[{ who: "Shiva", title: "School fee due", kind: "deadline", date: "2026-12-03", day: "Thu" }]]);
-  });
-
-  it("a trip over several days is nudged before its first day only, and says its last", async () => {
-    const k = await start();
-    await k.op("add_events", { events: [{ title: "Goa trip", date: "2026-12-20", end_date: "2026-12-23", start_time: "09:00" }] });
-    expect(dueBetween(k.kit.db, "2026-12-20T08:15", "2026-12-20T08:30")).toMatchObject([{ who: null, title: "Goa trip", date: "2026-12-20", end_date: "2026-12-23", start_time: "09:00", at: "2026-12-20T08:30" }]);
-    for (const d of ["21", "22", "23"]) expect(dueBetween(k.kit.db, `2026-12-${d}T08:15`, `2026-12-${d}T08:30`)).toEqual([]);
-  });
-
-  it("a cancelled event is never spoken of", async () => {
-    const k = await start();
-    k.kit.sqlite.run("UPDATE events SET status = 'cancelled' WHERE title = 'Keyboard class'");
-    await k.run(at(21, 15, 0));
-    expect(k.wakes).toEqual([]);
-  });
-
-  it("a wake that did not go is a failed run and is tried again; a long stop sends no backlog", async () => {
-    const k = await start();
-    await k.run(at(24, 15, 15));
-    k.fail(true);
-    await expect(k.run(at(24, 15, 30))).rejects.toThrow("the agent was not woken: busy");
-    expect(k.state()).toEqual({ until: "2026-11-24T15:15" });
-    k.fail(false);
-    await k.run(at(24, 15, 45));
-    expect(k.wakes.map((w) => w.data.reminders.length)).toEqual([1]);
-    // Stopped for two days: only the last hour is looked at.
-    await k.run(at(26, 15, 30));
-    expect(k.wakes[1].data.reminders).toEqual([{ ...SKATING, date: "2026-11-26", day: "today" }]);
-    expect(dueBetween(k.kit.db, "2026-11-26T15:30", "2026-11-26T15:45")).toEqual([]);
-  });
-});
-
-// 3.2: the trip-offer routine tells Butler once, in a wake of its own after plan-prep, of each offer due, as facts; the family's answer is stored on the offer with trip_offer_answer and is final.
-import { readFileSync } from "fs";
-import { join } from "path";
+import { boot, oldOfferRun } from "./testkit";
 import { planPrep } from "./calendar";
-import { TRIP_OFFER_PROMPT, tripOfferRoutine } from "./routines";
 
 describe("trip-offer", () => {
   const FLIGHT = { title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", end_date: null, start_time: "07:10", location: "Kempegowda International Airport" };
@@ -112,28 +17,15 @@ describe("trip-offer", () => {
     let ok = true;
     const wakeAgent = async (message: string, data?: unknown) => { if (ok) wakes.push({ message, data }); return ok ? { ok: true } : { ok: false, reason: "busy" }; };
     const offerId = k.rows("trip_offers")[0].id as string;
-    return Object.assign(k, { wakes, offerId, run: () => tripOfferRoutine({ kit: k.kit, wakeAgent }), fail: (v: boolean) => { ok = !v; } });
+    return Object.assign(k, { wakes, offerId, run: () => oldOfferRun({ kit: k.kit, wakeAgent }), fail: (v: boolean) => { ok = !v; } });
   }
 
   it("the agent gets each trip as facts, once, and decides itself; handed, never called asked, once the wake was taken", async () => {
     const k = await offered();
     await k.run();
-    expect(k.wakes).toEqual([{ message: TRIP_OFFER_PROMPT, data: { offers: [{ offer_id: k.offerId, first_date: "2027-01-14", last_date: "2027-01-17", events: [STAY, FLIGHT] }] } }]);
+    expect(k.wakes).toEqual([{ message: "trip offers", data: { offers: [{ offer_id: k.offerId, first_date: "2027-01-14", last_date: "2027-01-17", events: [STAY, FLIGHT] }] } }]);
     expect(k.rows("trip_offers")[0]).toMatchObject({ state: "handed" });
     expect(k.rows("trip_offers")[0].asked_at).toBeNumber();
-  });
-
-  it("a due reminder is always told, only the words are the agent's; nothing invites silence", () => {
-    expect(DUE_PROMPT).toContain("tell them each one, in your own words, with names, dates, times and places exactly as given");
-    expect(DUE_PROMPT).toContain("These are the family's own reminders from their calendar, a person's request, so each one is said.");
-    expect(DUE_PROMPT).not.toMatch(/NOTHING_NEW|yours to decide|week ahead|word for word/);
-  });
-
-  it("a trip offer says it is new and nobody was told; whether, what and how is the agent's, silence allowed", () => {
-    expect(TRIP_OFFER_PROMPT).toContain("nobody has told the family about it or asked them, even if an earlier trip in this chat looks like it");
-    expect(TRIP_OFFER_PROMPT).toContain("Whether to say anything, what and how is yours to decide, in your own words; names, dates, times and places stay exactly as given.");
-    expect(TRIP_OFFER_PROMPT).toContain("reply exactly NOTHING_NEW");
-    expect(TRIP_OFFER_PROMPT).not.toMatch(/word for word|as it is/);
   });
 
   it("a wake that did not go is a failed run: the offer stays due and goes on the next run", async () => {
@@ -249,13 +141,5 @@ describe("trip-offer", () => {
     expect(r.events[1]).toMatchObject({ location: "Kempegowda International Airport", status: "active", sources: [{ source: "email:shiva", label: "Shiva's email", match: [] }] });
     expect(r.events[0].sources[0].match).toEqual(["TAJ7781"]);
     expect(await k.op("trip_offer_events", { offer_id: "nope" })).toMatchObject({ code: "APP_REFUSED", status: 404 });
-  });
-
-  it("3.3.0: the manifest's trip-offer routine runs the handler daily at 9:35 (4.3.1: right after plan_done too), no prompt of its own, and the app never posts itself", () => {
-    const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
-    const r = manifest.routines.find((x: any) => x.id === "trip-offer");
-    expect(r).toMatchObject({ handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 9 * * *" } });
-    expect(r.prompt).toBeUndefined();
-    expect(manifest.chat).toEqual({ placement: "side" });
   });
 });

@@ -94,8 +94,8 @@ async function movePrep(ctx: RoutineCtx, time: string | null): Promise<boolean> 
 /** How many days ahead, today included, the plan is kept filled (owner, 11 Dec: "meals planned for next 7 days"). */
 export const ROLLING_DAYS = 7;
 
-/** The rolling top-up (cycle.ts topUp), at the start of the morning run: today and the six days after it, each day with no
- *  planned meal planned, today only from the meals at least FIRST_PLAN_LEAD_HOURS away. Normally
+/** The rolling top-up (cycle.ts topUp), at the start of the morning run: today and the six days after it, each meal with nothing
+ *  saved for it planned, today only from the meals at least FIRST_PLAN_LEAD_HOURS away. Normally
  *  that is the one new day at the end; a gap (a first week that ran out) fills itself on the first run. Days with meals are
  *  never touched; with none missing there is no model call. Never throws: a failure is logged and the reminder goes on with
  *  what is planned. */

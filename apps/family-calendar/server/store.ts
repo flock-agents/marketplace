@@ -23,6 +23,8 @@ export interface StoreEvent {
   timezone?: string | null; repeat: string; monthlyBy: "date" | "weekday" | "last_weekday" | null; location: string | null; fromPlace: string | null; toPlace: string | null;
   people: string[]; details: Record<string, unknown>; refs: string[]; status: "active" | "cancelled"; statusAt: string | null; reminderMinutes: number | null;
   skipDates?: string[]; repeatUntil?: string | null;
+  /** Short names Flock found to be someone it has by a longer one, by the short name in small letters (a later Flock). */
+  calledAs?: Record<string, string>;
   version?: string; createdAt: number; updatedAt: number;
   steps?: StoreStep[]; checks?: Record<string, unknown>;
   sources?: { source: string; sourceRef: string; label: string | null; firstSeenAt: number; lastSeenAt: number }[];
@@ -41,7 +43,7 @@ export type StoreCancelResult = { id: string; result: "cancelled" | "partial" | 
 /** adoptSteps' step (contract E). */
 export interface AdoptStep { key: string; kind: string; title: string; due_date?: string | null; due_time?: string | null; status: "open" | "done" | "dismissed"; todo?: { source_ref: string } }
 
-/** platform.events as this app uses it. adoptSteps and prepInCore come with prep in core (contract E): feature-detected. */
+/** platform.events as this app uses it. adoptSteps comes with prep in core (contract E): feature-detected. */
 export interface StoreApi {
   /** `opts` (SDK 0.12.0): an older SDK ignores them, an older Flock refuses them (putAsPerson sends again without). */
   put(item: StorePutItem, opts?: StorePutOptions): Promise<StoreResult<StorePutResult>>;
@@ -50,7 +52,6 @@ export interface StoreApi {
   list(range: { from: string; to: string; includeCancelled?: boolean }): Promise<StoreResult<StoreEvent[]>>;
   get(id: string): Promise<StoreResult<StoreEvent>>;
   adoptSteps?(eventId: string, steps: AdoptStep[]): Promise<unknown>;
-  prepInCore?(): Promise<unknown>;
 }
 
 /** The event store this Flock gives the app, or null on an older Flock (the app then runs as 3.6 did). */
@@ -78,10 +79,10 @@ export async function putAsPerson(store: StoreApi, item: StorePutItem, opts: Sto
   return r;
 }
 
-/** Flock's refusal of a person's change (Flock 0.29: `admins_only`, not an admin of the group, always final; `by_person_not_allowed`, not of the group at all): its
+/** Flock's refusal of a person's change (Flock 0.29: `admins_only`, a person who may not change the group's events, always final; `by_person_not_allowed`, not of the group at all): its
  *  words are the reason to show. Judged by the code alone, so rewording the message never turns a refusal into a bypass. */
 export const isAdminsOnly = (r: { code: string; message: string }): boolean => r.code === "admins_only" || r.code === "by_person_not_allowed";
-/** Delete as a person: `byPerson` tells Flock who, and Flock refuses a non-admin. An older Flock that knows no byPerson, or a
+/** Delete as a person: `byPerson` tells Flock who, and Flock refuses one who may not. An older Flock that knows no byPerson, or a
  *  person it does not place in the group, gets the plain cancel, as before. */
 export async function cancelAsPerson(store: StoreApi, req: { ref: string; sourceAt?: string | null }, byPerson: string | undefined): Promise<StoreResult<StoreCancelResult>> {
   if (!byPerson) return store.cancel(req);
@@ -108,22 +109,6 @@ export const personIdOf = (user: string | null | undefined): string | null => {
   return v && !v.includes(":") ? v : null;
 };
 
-/** True once Flock runs prep for this app's owner (contract E). A Flock without the call, or a call that fails: false, so
- *  the app's own prep routines keep running. */
-export async function prepInCore(platform: unknown): Promise<boolean> {
-  const ev = storeOf(platform);
-  if (!ev || typeof ev.prepInCore !== "function") return false;
-  try {
-    const r = (await ev.prepInCore()) as unknown;
-    if (typeof r === "boolean") return r;
-    const res = r as { ok?: boolean; data?: unknown } | null;
-    if (res?.ok === true) return res.data === true || (res.data as { core?: unknown } | null)?.core === true;
-    return false;
-  } catch {
-    return false;
-  }
-}
-
 /** The store's steps for an event, or null when this Flock cannot take them (no adoptSteps yet). */
 export async function adoptSteps(store: StoreApi, eventId: string, steps: AdoptStep[]): Promise<boolean> {
   if (!steps.length) return true;
@@ -141,49 +126,14 @@ export async function adoptSteps(store: StoreApi, eventId: string, steps: AdoptS
 /** fc_store_refs: each ref this app writes under (its `typed:<appId>` source), the store event it names and where it came from
  *  (form, add, import, migrated, migrated-import). A row with alias_of is another name for a ref (a moved event's second source):
  *  a write under it goes under the ref it names. fc_store_plan: when a store event was last planned by plan-prep, and for what
- *  date and time (the 3.6 events' planned_at and plan_basis). fc_store_live: the store events the app has seen live (not
- *  cancelled), from any source, so the routines' start rule (starts.ts), which app-kit calls synchronously, can read the store's
- *  side from here. */
+ *  date and time (the 3.6 events' planned_at and plan_basis). fc_store_live: unused since 4.5.0 (it told the routines when to start); kept so an update drops
+ *  nothing. */
 export const STORE_TABLES = ["fc_store_refs", "fc_store_plan", "fc_store_live"];
 export function ensureStoreTables(sqlite: Database) {
   sqlite.exec(`CREATE TABLE IF NOT EXISTS fc_store_refs (ref TEXT PRIMARY KEY, event_id TEXT, origin TEXT NOT NULL, alias_of TEXT, at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS fc_store_refs_event ON fc_store_refs(event_id);
     CREATE TABLE IF NOT EXISTS fc_store_plan (event_id TEXT PRIMARY KEY, planned_at INTEGER NOT NULL, plan_basis TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS fc_store_live (event_id TEXT PRIMARY KEY, at INTEGER NOT NULL)`);
-}
-
-// ---- The store events seen live (fc_store_live) ------------------------------------------------------------------------------
-// Kept up to date wherever the app reads the store (listRows) or writes a person's event to it (keepRef, form and add): a live
-// event is noted, one the store answers cancelled is dropped. An event outside every range the app has read stays as last seen.
-
-let firstLive: (() => void) | null = null;
-/** Told when the app first sees a live store event (the table goes from empty to not): index.ts makes app-kit check `starts`. */
-export function onFirstLiveStoreEvent(fn: (() => void) | null) { firstLive = fn; }
-
-/** True once the app has seen a live event in the store. False before the table exists (app-kit checks before the app's boot). */
-export function hasLiveStoreEvent(sqlite: Database): boolean {
-  try { return !!sqlite.query("SELECT 1 FROM fc_store_live LIMIT 1").get(); } catch { return false; }
-}
-
-/** Note what the store answered: each live event kept, each cancelled one dropped. Tells onFirstLiveStoreEvent's listener when
- *  the first live one lands. Never throws: a read never fails for this. */
-export function noteStoreEvents(sqlite: Database, events: { id: string; status: string }[]) {
-  if (!events.length) return;
-  try {
-    const before = hasLiveStoreEvent(sqlite);
-    const at = Date.now();
-    sqlite.transaction(() => {
-      for (const e of events) {
-        if (e.status === "cancelled") sqlite.run("DELETE FROM fc_store_live WHERE event_id = ?", [e.id]);
-        else sqlite.run("INSERT OR IGNORE INTO fc_store_live (event_id, at) VALUES (?, ?)", [e.id, at]);
-      }
-    })();
-    if (!before && hasLiveStoreEvent(sqlite) && firstLive) {
-      try { firstLive(); } catch (err) { console.warn(`[family-calendar] first store event listener failed: ${(err as Error)?.message ?? err}`); }
-    }
-  } catch (err) {
-    console.warn(`[family-calendar] could not note the store's events: ${(err as Error)?.message ?? err}`);
-  }
 }
 
 export type Origin = "form" | "add" | "import" | "migrated" | "migrated-import";
@@ -194,9 +144,6 @@ const TYPED_ORIGINS = new Set<Origin>(["form", "add", "migrated"]);
 export function keepRef(sqlite: Database, ref: string, eventId: string, origin: Origin) {
   sqlite.run(`INSERT INTO fc_store_refs (ref, event_id, origin, alias_of, at) VALUES (?, ?, ?, NULL, ?)
     ON CONFLICT(ref) DO UPDATE SET event_id = excluded.event_id`, [ref, eventId, origin, Date.now()]);
-  // A person's own event (the form, add_events) is live as written; an import or a move may be a cancelled one, so those
-  // wait for a read of the store to say.
-  if (origin === "form" || origin === "add") noteStoreEvents(sqlite, [{ id: eventId, status: "active" }]);
 }
 /** `alias` is written under `primary` from now on. */
 export function keepAlias(sqlite: Database, alias: string, primary: string) {
@@ -213,6 +160,13 @@ export function primaryRef(sqlite: Database, ref: string): string {
 export function refOf(sqlite: Database, eventId: string): string | null {
   const r = sqlite.query("SELECT ref FROM fc_store_refs WHERE event_id = ? AND alias_of IS NULL ORDER BY at, rowid LIMIT 1").get(eventId) as { ref: string } | null;
   return r?.ref ?? null;
+}
+/** This app's own ref as the store event itself has it (its `typed:<appId>` source), kept from then on; null: the app did not
+ *  write it. After a join the kept event has the gone one's sources, so a person's own event stays theirs to change. */
+export function refFrom(sqlite: Database, e: StoreEvent, appId: string | undefined): string | null {
+  const own = [...(e.sources ?? [])].sort((a, b) => a.firstSeenAt - b.firstSeenAt).find((s) => s.source === `typed:${appId ?? ""}`);
+  if (own) keepRef(sqlite, own.sourceRef, e.id, "import");
+  return refOf(sqlite, e.id);
 }
 /** How each store event this app wrote came in. */
 export function originsOf(sqlite: Database): Map<string, Origin> {
@@ -234,7 +188,7 @@ export function markPlanned(sqlite: Database, eventId: string, at: number, basis
 /** A store event as the app's code reads an event row, plus its steps (contract E). `who` is its people, joined as the app
  *  joins them; `kind` is the app's (deadline or event; `store_kind` keeps the store's own); `imported` is 1 unless a person
  *  typed it into this app. */
-export type StoreRow = EventRow & { skipDates?: string[]; repeatUntil?: string | null; store_kind: string; steps: StoreStep[]; refs: string[]; version: string | null };
+export type StoreRow = EventRow & { skipDates?: string[]; repeatUntil?: string | null; calledAs?: Record<string, string>; store_kind: string; steps: StoreStep[]; refs: string[]; version: string | null };
 export function toRow(e: StoreEvent, origins?: Map<string, Origin>): StoreRow {
   const origin = origins?.get(e.id);
   const travellers = Array.isArray(e.details?.travellers) ? (e.details.travellers as unknown[]).filter((x) => typeof x === "string") : [];
@@ -248,7 +202,7 @@ export function toRow(e: StoreEvent, origins?: Map<string, Origin>): StoreRow {
     planned_at: null, plan_basis: null, imported: origin && TYPED_ORIGINS.has(origin) ? 0 : 1,
     monthly_by: e.monthlyBy ?? null, end_date: e.endDate ?? null, changed_at: e.statusAt ? Date.parse(e.statusAt) || null : null,
     travellers: travellers.length ? JSON.stringify(travellers) : null,
-    ...(e.skipDates?.length ? { skipDates: e.skipDates } : {}), ...(e.repeatUntil ? { repeatUntil: e.repeatUntil } : {}),
+    ...(e.skipDates?.length ? { skipDates: e.skipDates } : {}), ...(e.repeatUntil ? { repeatUntil: e.repeatUntil } : {}), ...(e.calledAs ? { calledAs: e.calledAs } : {}),
     store_kind: e.kind, steps: Array.isArray(e.steps) ? e.steps : [], refs: Array.isArray(e.refs) ? e.refs : [], version: e.version ?? null,
   };
 }
@@ -267,6 +221,13 @@ export function storeRef(ref: string): string {
 
 /** The names in a `who`, as the app joins them ("Agastya, Amudha"). */
 export const peopleOf = (who: string | null | undefined): string[] => (who ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+export const nameKey = (n: string): string => n.trim().replace(/\s+/g, " ").toLowerCase();
+/** Whether two names may be one person under two spellings: the same name, or one is the
+ *  other and a further word ("Imran", "Imran Khan"). */
+export function samePerson(a: string, b: string): boolean {
+  const x = nameKey(a), y = nameKey(b);
+  return x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `);
+}
 
 /** An app row's fields as a store item (the form, add_events and the move from 3.6). Text is cut to the store's limits. */
 export function itemOf(ref: string, r: { title: string; date: string; end_date?: string | null; repeat?: string | null; monthly_by?: string | null; start_time?: string | null; end_time?: string | null;
@@ -300,6 +261,5 @@ export async function listRows(store: StoreApi, sqlite: Database, from: string, 
     if (!r.ok) return r;
     for (const e of r.data) if (!seen.has(e.id)) seen.set(e.id, toRow(e, origins));
   }
-  noteStoreEvents(sqlite, [...seen.values()]);
   return { ok: true, data: [...seen.values()] };
 }

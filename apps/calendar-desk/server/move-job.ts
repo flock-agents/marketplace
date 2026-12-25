@@ -1,4 +1,4 @@
-// The 3.0 move into Flock's event store until it is done: tried at start and at each daily run, and after a refusal or
+// The 3.0 move into Flock's event store until it is done: tried at start, with each read and when events are saved, and after a refusal or
 // a failure again by a one-off job "move", on a doubling wait from 10 minutes up to 6 hours.
 import type { PlatformContext } from "@flock/app-sdk";
 import { moveToStore } from "./central";

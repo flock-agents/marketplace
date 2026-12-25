@@ -218,7 +218,7 @@ describe("a week of shopping", () => {
       expect((r.facts.open_questions ?? []).map((q: any) => q.id)).toEqual(questions);
       for (const id of questions) await k.op("question_asked", { id });
 
-      table.push({ day, which, meals: meals.map((m) => (due.find((x) => x.meal === m.meal)!.status === "cook" ? m.meal : `${m.meal} (${m.dishes})`)),
+      table.push({ day, which, meals: meals.map((m) => (due.find((x) => x.meal === m.meal)!.status === "cook" ? m.meal : `${m.meal}: ${m.dishes}`)),
         added: r.added.map((a: any) => a.item), cart, ordered: r.facts.ordered ?? [] });
       await after[key]?.(r);
     }
@@ -236,8 +236,8 @@ describe("a week of shopping", () => {
       [TUE, "morning", ALL, ["milk", "curd"], ["kabuli chana", "milk", "curd"]],
       [WED, "morning", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"]],
       [THU, "morning", ALL, [], []],
-      [FRI, "morning", ["Breakfast", "Lunch", "Dinner (ordering in)"], ["milk", "curd", "bread"], ["milk", "curd", "bread"]],
-      [SAT, "morning", ["Breakfast", "Lunch (eating out)", "Dinner"], [], []],
+      [FRI, "morning", ["Breakfast", "Lunch", "Dinner: not planned (ordering in)"], ["milk", "curd", "bread"], ["milk", "curd", "bread"]],
+      [SAT, "morning", ["Breakfast", "Lunch: not planned (eating out)", "Dinner"], [], []],
       [SUN, "morning", [], ["atta", "milk", "curd", "bread"], []],
     ]);
 

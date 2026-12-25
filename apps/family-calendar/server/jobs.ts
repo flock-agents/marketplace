@@ -1,156 +1,55 @@
-// The app's own jobs with Flock (platform.jobs): the app keeps no timer of its own. Flock wakes it for them.
-// - `storeChanged` hears Flock's events.saved (any source saving an event: the Butler's event_put, mail, a trip, the app's
-//   own form). It reads the saved events, so the routines' start rule sees the first one (app-kit checks `starts` on the
-//   change it is told of) and open pages read the events again. Then, for each routine the owner has on, it re-arms the saved
-//   events' nudges, plans the ones that came in, and hands over any trip offer waiting.
-// - `nudge` (one-off `nudge:<event id>` at the event's nudge time): sends what has come due, then arms the event's next one.
-//   A failed send goes again (`nudge-retry`); a failed daily arming too (`nudgeArm`, `nudge-arm-retry`).
-// - `planPrepNext` (one-off `plan-prep-next`): plans what is still waiting, once the open plan is answered or overdue.
-// - `tripOffers` (one-off `trip-offers`, right after plan_done): hands the trip offers due to the agent.
-// A routine switched off (initialize, or a wake Flock refuses as off) takes its jobs with it (flock-jobs.ts).
-// Every handler is safe to run twice: a reminder goes once (fc_meta reminders_until), an offer is asked once, a planned event
-// is not offered again.
-import type { Database } from "bun:sqlite";
-import { addDays, isoDate } from "../src/pages/dates";
+// The app's own work with Flock (platform.jobs): it keeps no timer. Since 4.5.0 Flock itself prepares the events (reminders,
+// what to do before them, trip offers), so the app has no routine and wakes nobody. What is left:
+// - `storeChanged` hears Flock's events.saved (any source saving an event) and tells open pages to read the events again.
+// - `storeMove` (one-off `store-move`): the first start's move into Flock's event store, again while it is not finished.
 import { STORE_EVENTS_CHANGE } from "./db/constants";
-import type { KitLike, TasksPlatform } from "./calendar";
-import {
-  armAllNudgesOrRetry, armNudgesFor, armTripOffers, dueReminders, NUDGE_ARM_HANDLER, NUDGE_HANDLER, PLAN_NEXT_HANDLER, planNextAfterDone,
-  planPrepRoutine, tripOfferRoutine, TRIP_OFFERS_HANDLER,
-} from "./routines";
-import { cancelRoutineJobs, jobsOf, NUDGE_RETRY_KEY, nudgeEventOf, routineWake, scheduleJob, type JobsApi } from "./flock-jobs";
-import { listRows, noteStoreEvents, storeOf, toRow, type StoreApi, type StoreRow } from "./store";
-import { noteEnabledRoutines, routineOn } from "./switches";
+import type { Cal, KitLike } from "./calendar";
+import { ensureMigrated, moveDone } from "./store-migrate";
 
-/** A job run's context as the kit hands it over, and the item it is for (the SDK's JobWakeItem, as far as the app reads it). */
-export type JobCtx = { kit: KitLike; platform?: TasksPlatform };
-export type JobItem =
-  | { kind: "job"; key: string; dueAt?: string; payload?: unknown }
-  | { kind: "event"; payloads: Array<Record<string, unknown>>; overflow: boolean };
+type Res<T = unknown> = { ok: true; data: T } | { ok: false; reason?: string };
+/** platform.jobs as the app uses it. */
+interface JobsApi {
+  schedule(key: string, job: { handler: string; at?: string }): Promise<Res>;
+  cancel(key: string): Promise<Res>;
+  on(event: "events.saved", handler: string): Promise<Res>;
+  list(): Promise<Res<{ jobs: { key: string }[] }>>;
+}
+const jobsOf = (platform: unknown): JobsApi | null => (platform as { jobs?: JobsApi } | null | undefined)?.jobs ?? null;
 
 export const STORE_CHANGED_HANDLER = "storeChanged";
-const NUDGE_RETRY_MS = 15 * 60_000;
-/** A failed send is tried again this many times, 15 minutes apart, while its reminders are still within the look-back. */
-const NUDGE_RETRIES = 3;
+export const STORE_MOVE_HANDLER = "storeMove";
+export const STORE_MOVE_KEY = "store-move";
+const MOVE_RETRY_MS = 6 * 3600_000;
 
-/** Subscribes the app to events.saved. Registering again replaces it, so every `initialize` does it. */
-export async function registerJobs(platform: unknown): Promise<void> {
-  const r = await jobsOf(platform)?.on("events.saved", STORE_CHANGED_HANDLER);
-  if (r && !r.ok) console.warn(`[family-calendar] could not hear Flock's saved events: ${r.reason ?? "no answer"}`);
+/** Moves the app's old events into Flock's event store; not finished, it goes again in 6 hours. */
+export async function storeMove(cal: Cal): Promise<void> {
+  if (moveDone(cal.kit.sqlite)) return;
+  await ensureMigrated(cal);
+  if (moveDone(cal.kit.sqlite)) return;
+  const r = await jobsOf(cal.platform())?.schedule(STORE_MOVE_KEY, { handler: STORE_MOVE_HANDLER, at: new Date(cal.now().getTime() + MOVE_RETRY_MS).toISOString() });
+  if (r && !r.ok) console.warn(`[family-calendar] the move into Flock's event store will wait for the next start: ${r.reason ?? "no answer"}`);
 }
 
-/** `initialize` (every boot when paired, when an account is added, and whenever the owner toggles or edits a routine): what is
- *  on (a routine turned off takes its jobs with it), the subscription, and the day's nudges (so an update or a long stop never
- *  waits for the next daily run). */
-export async function initialize(kit: KitLike, ctx: { enabledRoutines?: string[]; platform: unknown }, now: Date = new Date()): Promise<void> {
-  for (const id of noteEnabledRoutines(kit.sqlite, ctx.enabledRoutines)) await cancelRoutineJobs(ctx.platform, id);
-  await registerJobs(ctx.platform);
-  if (routineOn(kit.sqlite, "due-reminders")) await armAllNudgesOrRetry({ kit, platform: ctx.platform as TasksPlatform }, now);
+/** `initialize` (every boot when paired): the jobs an older version's routines left with Flock go, and the app hears saved
+ *  events. Registering again replaces it. */
+export async function initialize(platform: unknown): Promise<void> {
+  const jobs = jobsOf(platform);
+  if (!jobs) return;
+  const listed = await jobs.list();
+  if (listed.ok) for (const { key } of listed.data.jobs) if (key !== STORE_MOVE_KEY) await jobs.cancel(key);
+  const r = await jobs.on("events.saved", STORE_CHANGED_HANDLER);
+  if (!r.ok) console.warn(`[family-calendar] could not hear Flock's saved events: ${r.reason ?? "no answer"}`);
 }
 
-/** The ids events.saved names; null when Flock kept no ids (overflow: read in full). */
-function savedIds(item: Extract<JobItem, { kind: "event" }>): string[] | null {
-  if (item.overflow) return null;
-  return [...new Set(item.payloads.flatMap((p) => (Array.isArray(p.ids) ? p.ids.filter((x): x is string => typeof x === "string") : [])))];
-}
-
-/** Each saved event as it is now (null: gone), noted live or not for the start rule. An event Flock did not answer is left out. */
-async function readSaved(store: StoreApi, sqlite: Database, ids: string[]): Promise<Map<string, StoreRow | null>> {
-  const out = new Map<string, StoreRow | null>();
-  await Promise.all(ids.map(async (id) => {
-    const r = await store.get(id);
-    if (r.ok) out.set(id, toRow(r.data));
-    else if (r.code === "not_found") out.set(id, null);
-    else console.warn(`[family-calendar] could not read saved event ${id}: ${r.message}`);
-  }));
-  noteStoreEvents(sqlite, [...out].map(([id, row]) => ({ id, status: row?.status ?? "cancelled" })));
-  return out;
-}
-
-/** Runs one piece of the work, so one that fails (logged) never stops the others. */
-async function attempt(what: string, work: () => Promise<unknown>): Promise<void> {
-  try { await work(); } catch (e) { console.warn(`[family-calendar] ${what}: ${(e as Error)?.message ?? e}`); }
-}
-
-export async function storeChanged(ctx: JobCtx, item: JobItem, now: Date = new Date()): Promise<void> {
-  const store = storeOf(ctx.platform), jobs = jobsOf(ctx.platform);
-  if (item.kind !== "event" || !store) return;
-  const { sqlite } = ctx.kit;
-  const ids = savedIds(item);
-  if (ids && !ids.length) return;
-  const saved = ids ? await readSaved(store, sqlite, ids) : null;
-  if (!saved) {
-    const today = isoDate(now);
-    await listRows(store, sqlite, addDays(today, -31), addDays(today, 365), addDays);
-  }
-  // Pages read the events again; app-kit checks `starts` again (the first event starts the routines).
-  ctx.kit.emitChange(STORE_EVENTS_CHANGE, ids?.[0] ?? "all", "update", "flock");
-  if (jobs && routineOn(sqlite, "due-reminders"))
-    await attempt("arming the nudges", () => (saved ? armNudgesFor(jobs, saved, now) : armAllNudgesOrRetry(ctx, now)));
-  if (routineOn(sqlite, "plan-prep"))
-    await attempt("plan-prep", () => planPrepRoutine({ ...ctx, wakeAgent: routineWake(ctx, "plan-prep") }, now, ids ? { only: ids } : {}));
-  if (routineOn(sqlite, "trip-offer") && hasDueOffers(sqlite)) await attempt("trip-offer", () => tripOfferRoutine({ ...ctx, wakeAgent: routineWake(ctx, "trip-offer") }, now));
-}
-
-const hasDueOffers = (sqlite: Database): boolean => !!sqlite.query("SELECT 1 FROM trip_offers WHERE state = 'due' LIMIT 1").get();
-
-const triesOf = (payload: unknown): number => {
-  const n = (payload as { tries?: unknown } | undefined)?.tries;
-  return typeof n === "number" ? n : 0;
-};
-
-export async function nudge(ctx: JobCtx, item: JobItem, now: Date = new Date()): Promise<void> {
-  if (item.kind !== "job" || !routineOn(ctx.kit.sqlite, "due-reminders")) return;
-  const jobs = jobsOf(ctx.platform);
-  const dueAt = item.dueAt ? new Date(item.dueAt) : null;
-  try {
-    await dueReminders({ ...ctx, wakeAgent: routineWake(ctx, "due-reminders") }, now, dueAt && !Number.isNaN(dueAt.getTime()) ? { since: dueAt } : {});
-  } catch (e) {
-    // Refused as off: the routine and its jobs are gone, so no retry.
-    const tries = triesOf(item.payload) + 1;
-    if (jobs && tries <= NUDGE_RETRIES && routineOn(ctx.kit.sqlite, "due-reminders"))
-      await scheduleJob(jobs, NUDGE_RETRY_KEY, { handler: NUDGE_HANDLER, at: new Date(now.getTime() + NUDGE_RETRY_MS).toISOString(), payload: { tries } });
-    throw e;
-  } finally {
-    if (routineOn(ctx.kit.sqlite, "due-reminders")) await armNext(ctx, jobs, nudgeEventOf(item.key), now);
-  }
-}
-
-/** A daily arming that failed, again (`nudge-arm-retry`). */
-export async function nudgeArm(ctx: JobCtx, item: JobItem, now: Date = new Date()): Promise<void> {
-  if (item.kind !== "job" || !routineOn(ctx.kit.sqlite, "due-reminders")) return;
-  await armAllNudgesOrRetry(ctx, now, triesOf(item.payload));
-}
-
-/** Plans what is still waiting (`plan-prep-next`). */
-export async function planPrepNext(ctx: JobCtx, item: JobItem, now: Date = new Date()): Promise<void> {
-  if (item.kind !== "job" || !routineOn(ctx.kit.sqlite, "plan-prep")) return;
-  await planPrepRoutine({ ...ctx, wakeAgent: routineWake(ctx, "plan-prep") }, now, { tries: triesOf(item.payload) });
-}
-
-/** The event's next nudge (a weekly event's next week, or none). */
-async function armNext(ctx: JobCtx, jobs: JobsApi | null, eventId: string | null, now: Date): Promise<void> {
-  const store = storeOf(ctx.platform);
-  if (!jobs || !store || !eventId) return;
-  await armNudgesFor(jobs, await readSaved(store, ctx.kit.sqlite, [eventId]), now);
-}
-
-export async function tripOffers(ctx: JobCtx, item: JobItem, now: Date = new Date()): Promise<void> {
-  if (item.kind !== "job" || !routineOn(ctx.kit.sqlite, "trip-offer")) return;
-  await tripOfferRoutine({ ...ctx, wakeAgent: routineWake(ctx, "trip-offer") }, now);
-}
-
-/** After plan_done: the offers it marked go out now, and what is still waiting to be planned is planned next. */
-export async function afterPlanDone(ctx: JobCtx, now: Date = new Date()): Promise<void> {
-  if (routineOn(ctx.kit.sqlite, "trip-offer") && hasDueOffers(ctx.kit.sqlite)) await attempt("trip-offer", () => armTripOffers(ctx.platform, now));
-  await attempt("plan-prep", () => planNextAfterDone(ctx, now));
+/** Pages read the events again. */
+export function storeChanged(kit: KitLike, item: { kind: string; payloads?: Array<Record<string, unknown>>; overflow?: boolean }): void {
+  if (item.kind !== "event") return;
+  const id = (item.payloads ?? []).flatMap((p) => (Array.isArray(p.ids) ? p.ids : [])).find((x): x is string => typeof x === "string");
+  if (id || item.overflow) kit.emitChange(STORE_EVENTS_CHANGE, item.overflow || !id ? "all" : id, "update", "flock");
 }
 
 /** The handlers mountKit's `jobs` takes, by the names the app registers with Flock. */
-export const jobs: Record<string, (ctx: any, item: any) => Promise<void>> = {
-  [STORE_CHANGED_HANDLER]: (ctx, item) => storeChanged(ctx, item),
-  [NUDGE_HANDLER]: (ctx, item) => nudge(ctx, item),
-  [NUDGE_ARM_HANDLER]: (ctx, item) => nudgeArm(ctx, item),
-  [PLAN_NEXT_HANDLER]: (ctx, item) => planPrepNext(ctx, item),
-  [TRIP_OFFERS_HANDLER]: (ctx, item) => tripOffers(ctx, item),
-};
+export const jobs = (appId: string): Record<string, (ctx: any, item: any) => Promise<void>> => ({
+  [STORE_CHANGED_HANDLER]: async (ctx, item) => storeChanged(ctx.kit, item),
+  [STORE_MOVE_HANDLER]: (ctx) => storeMove({ kit: ctx.kit, now: () => new Date(), platform: () => ctx.platform ?? null, appId }),
+});

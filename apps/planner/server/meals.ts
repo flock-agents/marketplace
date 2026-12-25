@@ -10,12 +10,13 @@ import { isObject, refuse, writeRoutes, type Db } from "./family";
 import { capital, chatName } from "./core/names";
 import type { HouseholdStore } from "./core/householdStore";
 import type { PlanStore, StoredMeal } from "./core/planStore";
-import { dishesFor, namedTree, notesFor, ownerName } from "./core/render";
+import { dishesFor, namedTree, notesFor, offNote, ownerName } from "./core/render";
 import { knownDays, tracked, type Numbers, type NumbersBook, type NutritionTarget } from "./core/nutrition";
-import { inSlotOrder, slotsOnDate } from "./core/slots";
+import { inSlotOrder, offAt, slotsOnDate } from "./core/slots";
 import { ingredientsOf } from "./core/catalog";
 import { keptOffPlate, ownNeedAt } from "./core/check";
-import type { TreeNode } from "./core/types";
+import type { RoutineMeal, SlotOff, TreeNode } from "./core/types";
+import { setPlanned } from "./core/mealDays";
 
 export type IngredientView = { id: string; item: string; amount: number | null; unit: string | null };
 /** A planned dish. `video`: the dish's own (the library's, by its name); `last_time`: how it went the last time it was eaten
@@ -26,7 +27,7 @@ export type DishView = { id: string; name: string; for_people: string[] | null; 
   video_url: string | null; video: DishVideo | null; last_time: LastTime | null; ingredients: IngredientView[]; new: boolean;
   /** The people at the slot-day a hard rule keeps this dish from (none: everyone eats it). */ not_for?: string[];
   /** What it needs the night before (soak_overnight, ferment_overnight, set_curd, marinate); none: nothing. */ prep?: string[] };
-/** A slot-day as the pages and messages read it: `ordered_in` is true when it is not cooked at home (`skip`). */
+/** A slot-day as the pages and messages read it: `ordered_in` is true when it is not planned (`skip`), with why as its `note`. */
 export type MealView = { id: string; date: string; slot: string; ordered_in: boolean; skip: Skip | null; note: string | null; people: string[];
   status: SlotDayStatus; dishes: DishView[];
   /** Its people's variations, who is off it, its packed plates: the lines the chat says too (mealNotes.ts). */ notes?: string[] };
@@ -39,7 +40,13 @@ export type WeekView = { week_start: string; status: "draft" | "final" | null; p
 /** A tracked person's day on the Week page: each meal's numbers and the day's, `partial` when a dish had no numbers, their targets. Absent when nobody is tracked. */
 export type DayNutrition = { who: string; name: string; numbers: Numbers; meals: Record<string, Numbers>; partial: boolean; targets: NutritionTarget[] };
 
-const SKIP_OF: Record<StoredMeal["status"], Skip | null> = { cook: null, eat_out: "eaten_out", order_in: "ordered_in", leftovers: "leftovers", skip: "skipped" };
+/** A page's skip as the plan keeps it (the page sends only "skipped"; the others are a page open from before). */
+const HOW: Record<Skip, SlotOff["how"]> = { eaten_out: "eat_out", ordered_in: "order_in", leftovers: "leftovers", skipped: "skip" };
+/** A meal not planned, as the pages read it: one state, and why as its note. */
+const offView = (how: SlotOff["how"], reason: string | null | undefined): { ordered_in: true; skip: Skip; note: string | null } => {
+  const note = offNote(how, reason);
+  return { ordered_in: true, skip: "skipped", note: note ? capital(note) : null };
+};
 
 function mealViews(db: Db, meals: StoredMeal[], tree: readonly TreeNode[]): MealView[] {
   const book = bookOf(db, meals.flatMap((m) => m.dishes));
@@ -47,7 +54,7 @@ function mealViews(db: Db, meals: StoredMeal[], tree: readonly TreeNode[]): Meal
     // Whom a dish is for, the same view the plan's message reads (render.ts).
     const forOf = new Map(dishesFor(m, tree).map((d) => [d.dish, d.for]));
     return {
-      id: m.id, date: m.date, slot: m.meal, ordered_in: m.status !== "cook", skip: SKIP_OF[m.status], note: null,
+      id: m.id, date: m.date, slot: m.meal, ...(m.status === "cook" ? { ordered_in: false, skip: null, note: null } : offView(m.status, m.note)),
       people: [...new Set(m.plates.map((p) => capital(chatName(tree, p.who))))], status: "planned" as SlotDayStatus, notes: notesFor(m, tree),
       dishes: m.dishRows.map((x) => ({ id: x.id, name: x.name, for_people: forOf.get(x.name) ?? null, portion_note: null, recipe_id: null, video_url: null, new: x.new,
         video: videoOf(book.get(dishKey(x.name))), last_time: lastTime(book.get(dishKey(x.name)), m.date),
@@ -56,10 +63,20 @@ function mealViews(db: Db, meals: StoredMeal[], tree: readonly TreeNode[]): Meal
   });
 }
 
+/** The meals the family said not to plan on a day that is not planned yet (mealDays.ts): shown as such before any plan is made. */
+function offViews(meals: readonly RoutineMeal[], date: string, have: readonly MealView[]): MealView[] {
+  return meals.flatMap((s): MealView[] => {
+    const off = s.planned === false || (s.except ?? []).includes(date) ? null : offAt(s, date);
+    if (!off || have.some((m) => m.slot.trim().toLowerCase() === s.name.trim().toLowerCase())) return [];
+    return [{ id: `off-${date}-${s.name}`, date, slot: s.name, ...offView(off.how, off.reason), people: [], status: "planned", dishes: [], notes: [] }];
+  });
+}
+
 /** Reads the week: the plan store and the tree (for names). */
 export type WeekDeps = { plans: PlanStore; households: HouseholdStore; /** The dish book's numbers: with them, a tracked house's days carry its people's nutrition. */ numbers?: NumbersBook;
   /** Sizes an edited meal's dishes for its tracked plates, queued behind the turn in flight (cycle.ts sizeMeal); never awaited. */
-  sizeMeal?: (date: string, meal: string) => void };
+  sizeMeal?: (date: string, meal: string) => void;
+  /** Plans one empty meal, queued the same way (cycle.ts fillMeal); never awaited. */ fillMeal?: (date: string, meal: string) => void };
 
 export function weekView(db: Db, d: WeekDeps, weekStart: string): WeekView {
   const meals = d.plans.list(weekStart, addDays(weekStart, 6));
@@ -71,9 +88,10 @@ export function weekView(db: Db, d: WeekDeps, weekStart: string): WeekView {
   const numbers = d.numbers;
   const known = numbers && tracked(stored.household).length ? knownDays(stored.household, meals, (dish) => numbers.of(dish), namedTree(tree, ownerName(tree, stored.setup.chat))) : [];
   const nutritionOf = (date: string): DayNutrition[] => known.filter((x) => x.date === date).map((x) => ({ who: x.who, name: x.name, numbers: x.numbers, meals: x.meals, partial: x.partial, targets: x.targets }));
+  const dayOf = (date: string) => { const have = views.filter((m) => m.date === date); return [...have, ...offViews(routine.meals, date, have)]; };
   // A day's meals in the family's slot order (Lunch before Dinner), not the order they were saved in.
   return { week_start: weekStart, status: meals.length ? "final" : null, planned_at: planned,
-    days: weekDates(weekStart).map((date) => ({ date, meals: inSlotOrder(routine.meals, views.filter((m) => m.date === date), (m) => m.slot),
+    days: weekDates(weekStart).map((date) => ({ date, meals: inSlotOrder(routine.meals, dayOf(date), (m) => m.slot),
       ...(routine.meals.length ? { slots: slotsOnDate(routine.meals, date) } : {}), ...(numbers && tracked(stored.household).length ? { nutrition: nutritionOf(date) } : {}) })) };
 }
 
@@ -95,8 +113,8 @@ export function mountMealRoutes(hono: Hono<any>, db: Db, d: WeekDeps) {
     return c.json(weekView(db, d, weekStart));
   });
 
-  // The Week page's own edit of one meal: the dishes the family typed (with what they need bought), or ordered in. Kept as the
-  // family's: the planner never plans over it.
+  // The Week page's own edit of one meal: the dishes the family typed (with what they need bought), or not
+  // planned, with why. Kept as the family's: the planner never plans over it.
   writeRoutes(hono)("/api/slot-days", (b, by) => {
     const date = dateOf(b.date, "date");
     const meal = typeof b.slot === "string" && b.slot.trim() ? b.slot.trim() : refuse("slot is required: the meal's name");
@@ -107,6 +125,15 @@ export function mountMealRoutes(hono: Hono<any>, db: Db, d: WeekDeps) {
       ...(Array.isArray(x.ingredients) ? { ingredients: x.ingredients.filter(isObject).map((i) => ({ item: String(i.item ?? "").trim(), amount: typeof i.amount === "number" ? i.amount : null,
         unit: typeof i.unit === "string" ? i.unit : null })).filter((i) => i.item) } : {}) })) : refuse("dishes must be a list of { dish, note?, ingredients? }");
     if (skip === undefined && dishes === undefined) refuse("send dishes or skip");
+    const note = b.reason === undefined || b.reason === null ? null : typeof b.reason === "string" ? b.reason : refuse("reason must be text");
+    // Not planned, or planned again: the same mark the Butler's skip_meals sets, with no model call. A dish put on such a meal takes
+    // the mark off first.
+    const off = d.households.load().household.routine.meals.some((s) => s.name.trim().toLowerCase() === meal.toLowerCase() && offAt(s, date));
+    const back = skip === undefined && !off ? [] : setPlanned(d, { meals: [meal], from: date, how: skip ? HOW[skip] : null, reason: note }, date, by).no_dishes;
+    // Planned again with no dishes to bring back, on a day that has its plan: planned now, never left blank (owner, 24 Dec).
+    const fill = !dishes && skip === null && !!d.fillMeal && back.length > 0;
+    if (fill) for (const m of back) d.fillMeal!(m.date, m.meal);
+    if (!dishes) return { body: { ok: true, ...(fill ? { planning: true } : {}) } };
     // A dish goes onto no plate the person's own rules keep it off (re-review 6 R6-1: the plan's own check); a household's rule
     // does not hold here, the family's edit is the meal-wide decision (re-review 7 R7-1). A dish only added goes on every plate
     // but a plate of someone's own words for this meal (owner, 19 Dec: cook once).

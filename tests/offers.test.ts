@@ -23,8 +23,8 @@ describe("the apps' menu offers", () => {
       tipSolo: "Btw, I can plan your week's meals from what you already eat, with the grocery list ready. Want that?" });
     expect(offerOf("family-calendar")).toEqual({ label: "Reminders for the kids' school and activities", order: 2,
       labelNoKids: "Reminders and important updates from your email",
-      tip: "Btw, connect your email and I'll pull school dates and other important reminders into one family calendar. Want that?",
-      tipNoKids: "Btw, connect your email and I'll pull reminders and important updates into one family calendar. Want that?", when: "kids" });
+      tip: "Btw, connect your email and I'll keep adding school dates and family updates to the Family Calendar. You can switch it off any time. Want that?",
+      tipNoKids: "Btw, connect your email and I'll keep adding family updates to the Family Calendar. You can switch it off any time. Want that?", when: "kids" });
     expect(offerOf("trip-planner")).toEqual({ label: "Planning a family holiday", order: 3,
       tip: "Btw, tell me where and when your next trip is, and I'll line up travel and stay options." });
     for (const app of ["planner", "family-calendar", "trip-planner"]) {

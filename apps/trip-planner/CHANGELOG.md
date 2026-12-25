@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- **No "Watch flights and trains" routine.** Flock looks flights and waitlisted trains up itself, for every booking it knows of, so the routine goes away on the update. One that was switched off here is done by Flock. "Trip news" stays.
+- The flight looks an older version left with Flock are cancelled at the first start.
+- Needs Flock 0.37.1-beta.9 or later (`minFlockVersion`).
+
 ## 0.13.3
 - Release of the betas below as a plain version. Needs Flock 0.35.1 or later.
 

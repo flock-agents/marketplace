@@ -1,5 +1,5 @@
 {
   "name": "trip-planner",
-  "version": "0.13.3",
-  "minFlockVersion": "0.35.1"
+  "version": "0.14.0",
+  "minFlockVersion": "0.37.1"
 }

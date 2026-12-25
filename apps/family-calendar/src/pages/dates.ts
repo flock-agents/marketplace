@@ -244,7 +244,3 @@ export const repeatText = (date: string, repeat: string, monthly_by?: string | n
     : by === "weekday" ? `Monthly on the ${ordinal(weekOfMonth(date))} ${name}` : by === "last_weekday" ? `Monthly on the last ${name}`
     : repeat === "monthly" ? `Monthly on the ${ordinal(parseDate(date).getDate())}` : repeat === "yearly" ? `Yearly on ${shortDate(date)}` : "Once";
 };
-
-/** Whether the viewer may change or delete events: the owner and admins may, a member may only add. No role (an older Flock, or
- *  the owner on their own) is the owner. Flock refuses a member's change itself; this only keeps the buttons from showing. */
-export const canEdit = (role: string | null | undefined): boolean => role !== "member";

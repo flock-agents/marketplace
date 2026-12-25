@@ -4,7 +4,7 @@ import type { Hono } from "hono";
 import { PLAN_DAYS_MAX } from "../db/constants";
 import { addDays, dayName, householdClock, todayStr, weekdayOf } from "../dates";
 import { datesFrom } from "./calendar";
-import { houseAppNames, isObject, namedApps, refuse, shoppingApps, writeRoutes, type Db } from "../family";
+import { houseAppNames, isObject, namedApps, refuse, shoppingApps, weekdays, writeRoutes, type Db } from "../family";
 import { joinerFocus, setupFocus } from "../setupFocus";
 import { joinerStep, nextJoinerState, readJoinerApps, type Who } from "./joinerSetup";
 import { afterFirstPlan, FIRST_PLAN_ID, SAVED_LINE, type Cycle, type MessageResult, type Preference } from "./cycle";
@@ -98,6 +98,12 @@ export const KEPT_SAY = "`kept` is what the Meal Planner just kept (`plan`: whet
 /** search_meal_options' answer: how a yes is kept (owner, 22 Dec). */
 export const KEEP_SAY = "Nothing is saved yet. Offer these to the family in one message (their names and what each adds); on a yes, call search_meal_options { keep: [the dishes they chose] }.";
 export const FOUND_KEPT_SAY = "They are the family's own dishes now. Call update_plan to use them over that person's planned meals ahead.";
+/** What skip_meals and set_eating did, for the Butler (owner, 24 Dec): facts, and nothing planned again by them. */
+export const SKIP_SAY = "Saved for all the days asked, the ones not planned yet too: nothing is cooked, bought or prepped for those meals, and no later plan fills them. `taken_off` are the ones that had dishes. Confirm in one short line; don't list the days back.";
+export const BACK_SAY = "Those meals are planned again. `back` have their earlier dishes back. `no_dishes` are on days already planned and have none: plan them with planner_update_plan. Days not planned yet are planned in their turn. If the family also has a saved preference that says otherwise (get_plan lists them), it no longer holds: remove it with planner_tell.";
+/** With every answer of planner_update_plan: a chat from before planner_skip_meals existed keeps using this for a meal not to plan (live, 24 Dec). */
+export const UPDATE_SAY = " From now on, a meal they only don't want planned goes to planner_skip_meals, not here: at once, and for days not planned yet too.";
+export const EATING_SAY = "Saved, for the days not planned yet too. `meals` are the planned meals it touches; their dishes are as they were. `cannot_have` are dishes there that go against that person's rules, left off their plate: tell the family that, with the day. `no_dishes` are meals they are home for with nothing cooked. Nothing was planned again: whether anything needs planner_update_plan is yours to decide.";
 /** planner_tell's answer for a preference saved (owner, 21 Dec): `breaks` are planned meals the rule just saved breaks. */
 export const BREAKS_SAY = "`breaks` are planned meals that go against the rule just saved. Nothing in the plan changed. Tell the family, and change them with planner_update_plan only if they want that.";
 
@@ -141,6 +147,8 @@ export type RouteDeps = {
   household: () => Promise<unknown>; now: () => Date;
   /** The dish book's numbers, for the nutrition read. */
   numbers?: NumbersBook;
+  /** Sizes a meal's dishes for its tracked plates, queued (cycle.ts sizeMeal); never awaited. */
+  sizeMeal?: (date: string, meal: string) => void;
   /** The planner's paired agent as a caller (`agent:<id>`): the agent of the chat it is attached to; null when unpaired. */
   attached?: () => string | null;
 };
@@ -452,6 +460,34 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return { body: { ok: true, facts: r.facts, preferences: r.preferences } };
   });
 
+  // skip_meals { from, to?, weekdays?, meals?, reason?, undo? } and set_eating { who, eating, from, to?, meals? } (owner,
+  // 24 Dec): the family's word on which meals are not planned and who is at them, saved as given (mealDays.ts). No model call, no
+  // re-plan: the answers say what it touches, and whether to plan anything again is the Butler's to decide.
+  const namesOf = (v: unknown, what: string): string[] => (v === undefined || v === null ? [] : Array.isArray(v) ? v.map(str).filter(Boolean) : refuse(`${what} must be a list`));
+  const spanOf = (b: { from?: unknown; to?: unknown }): { from: string; to: string | null } => {
+    const today = todayStr(householdClock(d.now())), from = dateOf(b.from, "from"), to = b.to === undefined || b.to === null ? null : dateOf(b.to, "to");
+    if ((to ?? from) < today) refuse("those days are past: only today and later can be changed");
+    return { from: from < today ? today : from, to };
+  };
+  write("/api/skip-meals", async (b, by) => {
+    const x = (b ?? {}) as Record<string, unknown>;
+    if (x.undo !== undefined && typeof x.undo !== "boolean") refuse("undo must be true or false");
+    const on = x.weekdays === undefined || x.weekdays === null ? [] : weekdays(x.weekdays, "weekdays");
+    const undo = x.undo === true;
+    const r = await d.cycle.skipMeals({ ...spanOf(x), ...(on.length ? { weekdays: on } : {}), meals: namesOf(x.meals, "meals"), how: undo ? null : "skip", reason: undo ? null : str(x.reason) || null }, by);
+    for (const m of r.back) d.sizeMeal?.(m.date, m.meal);
+    return { body: { ok: true, saved: true, ...(r.off.length ? { taken_off: r.off } : {}), ...(r.back.length ? { back: r.back } : {}), ...(r.no_dishes.length ? { no_dishes: r.no_dishes } : {}),
+      say: undo ? BACK_SAY : SKIP_SAY } };
+  });
+  write("/api/set-eating", async (b, by) => {
+    const x = (b ?? {}) as Record<string, unknown>;
+    if (typeof x.eating !== "boolean") refuse("eating must be true or false");
+    const r = await d.cycle.setEating({ who: str(x.who) || refuse("who is required: one person's name"), eating: x.eating as boolean, meals: namesOf(x.meals, "meals"), ...spanOf(x) }, by);
+    if (x.eating) for (const m of r.meals) d.sizeMeal?.(m.date, m.meal);
+    return { body: { ok: true, saved: true, who: r.who, ...(r.meals.length ? { meals: r.meals } : {}), ...(r.cannot_have.length ? { cannot_have: r.cannot_have } : {}),
+      ...(r.no_dishes.length ? { no_dishes: r.no_dishes } : {}), say: EATING_SAY } };
+  });
+
   // search_meal_options { who, need, meals? } (owner, 22 Dec): new dishes for a need, checked against the family's rules and with
   // their numbers (cycle.ts searchMealOptions, find.ts); saves nothing, changes no meal. { keep: [dishes] }: the family said yes to
   // these of its last answer: they become the family's own dishes (dishBook.ts keepFoundDishes).
@@ -511,8 +547,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     });
     const r = await d.cycle.updatePlan({ change, meals });
     if (!r.ok) return { body: { ok: false, ...factsBody({ failed: r.facts.failed }) } };
-    const facts = planFactsOf(r.facts), confirm = asksOf(r.facts);
-    return { body: { ok: true, ...(hasFacts(facts) ? factsBody(facts) : {}), ...(confirm.length ? { confirm } : {}) } };
+    const facts = planFactsOf(r.facts), confirm = asksOf(r.facts), said = factsBody(facts);
+    return { body: { ok: true, ...(hasFacts(facts) ? { ...said, facts_say: said.facts_say + UPDATE_SAY } : {}), ...(confirm.length ? { confirm } : {}) } };
   });
 
   // set_tracking { on, who? } (round 4 C; owner 16 Dec: one family-level switch): nutrition tracking on or off for the whole

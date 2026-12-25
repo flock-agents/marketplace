@@ -139,7 +139,6 @@
 .pl-pill { display: inline-flex; align-items: center; font: 500 12.5px var(--body); letter-spacing: 0; border-radius: var(--radius-pill); padding: 3px 9px; white-space: nowrap; background: var(--tint-2); color: var(--ink-2); }
 .pl-plate { position: relative; display: block; }
 .pl-plate svg { width: 100%; height: 100%; display: block; overflow: visible; filter: drop-shadow(2px 2px 0 var(--obj-shadow)); }
-.pl-plate-bell { position: absolute; inset: 0; display: grid; place-items: center; }
 .pl-plate-nums { display: inline-flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pl-plate-nums > span { display: inline-flex; align-items: center; gap: 5px; }
 .pl-plate-nums i { width: 9px; height: 9px; border-radius: 50%; flex: none; }

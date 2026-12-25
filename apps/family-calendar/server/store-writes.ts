@@ -15,8 +15,10 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 export const importRef = (source: string, ref: string): string => storeRef(`${source}:${ref}`);
 
 /** import_events into the store: each item checked as 3.6 checks it, then put (or cancelled) under its own ref. Only the
- *  fields an item gives are sent, so a field it leaves out is never cleared. A booking reference (`match`, and the item's own
- *  ref, which Flock's mail delivery sends as a PNR) lets the store join it to the event another source wrote. */
+ *  fields an item gives are sent, so a field it leaves out is never cleared. A booking reference (`match`) lets the store
+ *  join it to the event another source wrote. The item's own ref is its source's ref and nothing more: it is what a
+ *  re-send or a correction finds the event by, and is never sent as a booking reference (a site's id, a message's time or
+ *  Flock's own event id is no booking code). An item Flock's delivery sends names its event by `event_id`. */
 export async function importToStore(cal: Cal, store: StoreApi, p: Record<string, unknown>, limits: { maxItems: number; maxBytes: number }): Promise<{ results: ImportResult[]; members_added: string[] } | OpError> {
   const source = text(p.source);
   if (!source) return refuse("source is required, e.g. \"email:<personId>\"");
@@ -64,7 +66,7 @@ const onDay = (row: StoreRow, date: string): boolean => row.date === date || (!!
 async function importOne(cal: Cal, store: StoreApi, source: string, label: string | null, it: Item, who: string | null, nowMs: number): Promise<ImportResult> {
   const { sqlite } = cal.kit;
   const ref = primaryRef(sqlite, importRef(source, it.ref));
-  const refs = refsFor([...it.match, it.ref]);
+  const refs = refsFor(it.match);
   const sourceAt = it.changed_at != null ? new Date(it.changed_at).toISOString() : null;
   if (it.cancelled) {
     const c = await store.cancel({ ref, sourceAt });

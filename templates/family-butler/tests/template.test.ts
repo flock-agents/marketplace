@@ -21,12 +21,12 @@ const morning = task("Morning Briefing");
 const evening = task("Evening Reminder");
 
 describe("version", () => {
-  it("is 1.13.3 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.13.3");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.3\n/);
+  it("is 1.13.4 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.13.4");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.4\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.13.3");
-    expect(entry.latestTag).toBe("family-butler-v1.13.3");
+    expect(entry.latestVersion).toBe("1.13.4");
+    expect(entry.latestTag).toBe("family-butler-v1.13.4");
   });
 });
 
@@ -100,14 +100,14 @@ describe("1.13.0: the rules the SOUL held live in the apps that own them", () =>
   });
   it("trips: a trip asked for in chat is a new Trip Planner at once (Family Calendar); the second-plan judgment is Trip Planner's", () => {
     expect(calendar).toContain('A trip asked for in chat is a new Trip Planner at once (member_choose_help { app: "trip-planner", new_copy: true, name }), never a plan, card or mini app in chat.');
-    for (const line of ['ask once: "Switch this trip to Kerala, or keep Europe and make a second plan to compare?"', "A second plan never asks the whole setup again",
+    for (const line of ["ask once whether to switch this trip to the new place, or keep it and make a second plan to compare", "A second plan never asks the whole setup again",
       "side by side: dates, total so far, travel time, what is still open", "ask whether to remove the other", "A name already being made is refused"])
       expect(tripSetup, line).toContain(line);
   });
   it("food needs: per person, a clash checked gently and never blocked; a cart is a numbered list (Meal Planner)", () => {
     expect(mealGuide).toContain("**Each person's food needs:** the needs the family told the app are per person");
     expect(mealGuide).toContain("Never block it.");
-    expect(mealGuide).toContain("**A cart in a message** is a numbered list");
+    expect(mealGuide).toContain("**A cart you list** is easier to answer numbered, one line per item");
   });
   it("README and CHANGELOG say so", () => {
     expect(read("README.md")).toContain("trip dashboard");
@@ -225,6 +225,7 @@ describe("the briefs", () => {
 
   it("the evening one also tells the changes and new dates (its call moves the mark past them)", () => {
     expect(evening.prompt).toContain("each of `changed`");
+    for (const p of [morning.prompt, evening.prompt]) for (const k of ["`cancelled`", "`on_again`", "`moved`", "`new_time`", "`people_off`", "`days_off`", "`ends_on`", "`goes_on`"]) expect(p, k).toContain(k);
     expect(evening.prompt).toContain("each of `new`");
   });
 
@@ -280,8 +281,9 @@ describe("sample brief answers (tests/brief-samples.json)", () => {
       }
       for (const c of p.changed) {
         expect(c.date).toMatch(ymd);
-        expect(["cancelled", "moved"]).toContain(c.status);
-        if (c.status === "moved") expect(c.was).toMatch(ymd);
+        expect(["cancelled", "on_again", "changed"]).toContain(c.status);
+        if (c.moved) for (const side of [c.moved.was, c.moved.now]) expect(side.date).toMatch(ymd);
+        if (c.status === "changed") expect(["moved", "new_time", "people_off", "days_off", "ends_on", "goes_on"].some((k) => k in c)).toBe(true);
       }
       for (const n of p.new) {
         expect(n.date).toMatch(ymd);

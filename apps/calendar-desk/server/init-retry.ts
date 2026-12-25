@@ -5,7 +5,6 @@
 import type { PlatformContext, RoutineContext, JobWakeItem } from "@flock/app-sdk";
 import { listInit, markInitStarted, markInitFinished, forgetInit, getCursor, setCursor } from "./store";
 import { syncAccount, type SyncResult } from "./sync";
-import { planAndFollowUp } from "./plan-job";
 import { appJobs, scheduleOnce, JOB_HANDLERS } from "./flock-jobs";
 import { armReadJob } from "./reads";
 
@@ -35,13 +34,8 @@ async function scheduleRetry(platform: PlatformContext, a: string, busy: boolean
   await scheduleOnce(platform, initRetryJobKey(a), JOB_HANDLERS.initRetry, now.getTime() + Math.min(b.firstMs * 2 ** n, b.capMs), { accountId: a });
 }
 
-/** Plans right after a first read (when planning is on), through runPlanning's guards, with the time planning starts. Never throws. */
-export async function planAfterFirstRead(platform: PlatformContext, clock: () => Date): Promise<void> {
-  await planAndFollowUp(platform, clock());
-}
-
-/** Records how a first read went. `defer` leaves planning to the caller (one plan after a loop over several accounts). */
-export async function completeFirstRead(platform: PlatformContext, accountId: string, r: SyncResult, clock: () => Date, opts: { defer?: boolean } = {}): Promise<"done" | "waiting" | "failed"> {
+/** Records how a first read went. */
+export async function completeFirstRead(platform: PlatformContext, accountId: string, r: SyncResult, clock: () => Date): Promise<"done" | "waiting" | "failed"> {
   const rec = listInit().find((x) => x.accountId === accountId);
   // Another read of this account is already running (the in-flight guard): that read records the outcome.
   const done = !!(rec?.finishedAt && rec.outcome === "done");
@@ -58,7 +52,6 @@ export async function completeFirstRead(platform: PlatformContext, accountId: st
     setCursor(ladderKey(accountId), "");
     await appJobs(platform).cancel(initRetryJobKey(accountId));
     await armReadJob(platform, clock());
-    if (!opts.defer) await planAfterFirstRead(platform, clock);
     return "done";
   }
   if (r.busy) {
@@ -80,7 +73,7 @@ export async function retriesAhead(platform: PlatformContext, now: Date): Promis
   return new Set(listed.data.jobs.filter((j) => j.key.startsWith(prefix) && (j.pending || Date.parse(j.nextAt) > now.getTime())).map((j) => j.key.slice(prefix.length)));
 }
 
-/** Reads an account's first read again, unless it has landed meanwhile. Plans when it lands. */
+/** Reads an account's first read again, unless it has landed meanwhile. */
 export async function retryFirstRead(platform: PlatformContext, accountId: string, deps: { sync?: typeof syncAccount; clock?: () => Date } = {}): Promise<"done" | "waiting" | "failed" | "skipped"> {
   const clock = deps.clock ?? (() => new Date());
   const rec = listInit().find((x) => x.accountId === accountId);

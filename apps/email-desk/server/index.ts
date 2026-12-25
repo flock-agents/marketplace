@@ -7,6 +7,7 @@ import { handleCardClosed } from "./drafts/send";
 import { voiceRoutes } from "./routes/voice";
 import { healthRoutes } from "./routes/health";
 import { removalRoutes } from "./removal";
+import { readingRoutes } from "./routes/reading";
 import { createEmailDeskHooks } from "./lifecycle";
 
 // The platform context is the app's own, read by the hooks that are not handed one (progress rows).
@@ -32,5 +33,7 @@ flock.hono.route("/", voiceRoutes(flock.platform, () => flock.holdBusy()) as nev
 // "Delete my mail data" (Task 2.10, R29): POST /api/mail-data/delete {confirm: true}, the person only (routes/voice.ts
 // person()). The platform takes the deleted mail's cards off Home.
 flock.hono.route("/", removalRoutes(() => platformRef) as never);
+// "Read new mail automatically": GET/PUT /api/reading, the person only, their flag held by Flock (routes/reading.ts).
+flock.hono.route("/", readingRoutes() as never);
 platformRef = flock.platform;
 flock.listen();

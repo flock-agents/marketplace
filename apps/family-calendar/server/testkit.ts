@@ -1,4 +1,4 @@
-// Shared setup for the server tests of the agent's operations and the routines: the real kit on a real database in memory,
+// Shared setup for the server tests of the agent's operations: the real kit on a real database in memory,
 // with the app's routes, the agent's operations as Flock relays them, an HTTP caller that is the owner, a raw read, and a
 // stand-in for Flock's to-do list (the SDK's tasks.publish / withdraw / list) that records every call.
 import { afterAll } from "bun:test";
@@ -11,9 +11,10 @@ import * as schema from "./db/schema";
 import { seed as sampleSeed } from "./db/seed";
 import { agentOps, closest } from "./agentOps";
 import { guardEventTable, mountEventRoutes } from "./events";
-import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES } from "./calendar";
-import { migrateToStore } from "./store-migrate";
-import type { AdoptStep, StoreEvent, StorePutItem, StorePutOptions } from "./store";
+import { type Cal, ensureInternalTables, INTERNAL_TABLES, markTripOfferHanded, planPrep, PRIVATE_TABLES, tripOffersDue, type Wake } from "./calendar";
+import { ensureMigrated, migrateToStore } from "./store-migrate";
+import { storePlanPrep, storeTravel } from "./store-prep";
+import { type AdoptStep, type StoreEvent, storeOf, type StorePutItem, type StorePutOptions } from "./store";
 
 export type TaskRow = { sourceRef: string; status: "open" | "done" | "dismissed"; withdrawn?: true; title: string; due: number | null; dueTimed: boolean; showFrom: number | null; updatedAt: number };
 
@@ -91,12 +92,17 @@ export function fakePlatform() {
  * cancel marks the event cancelled and list leaves cancelled events out, unless asked with `includeCancelled: true`. Other
  * sources (mail, a trip) write with `as`.
  * `adoptSteps: false` / `prepInCore: false` give a Flock without contract E's calls; `core(true)` turns prep in core on.
+ * `join` makes two events one as Flock's join does. The gone id is answered with the kept event, with no sources (Flock reads
+ * them by the id it was asked for).
  * `includeCancelled: false` gives a Flock whose list never answers cancelled events, whatever it is asked.
  */
 export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; includeCancelled?: boolean; /** false: an older Flock that refuses put's options as unknown fields */ putOptions?: boolean;
   /** The people Flock places in the app's group (byPerson); any other is refused as by_person_not_allowed. */ people?: string[];
   /** Set: only these people (a subset of `people`) may change or delete an event; another named by byPerson is refused with Flock's admins-only words. */ admins?: string[]; /** Flock's words for the admins-only refusal, if reworded */ adminsMessage?: string } = {}) {
   const byId = new Map<string, StoreEvent>();
+  /** Each id joined into another, and the event it is now. */
+  const joinedInto = new Map<string, string>();
+  const eventAt = (id: string) => byId.get(id) ?? byId.get(joinedInto.get(id) ?? "");
   const sources: { eventId: string; source: string; sourceRef: string; label: string | null; firstSeenAt: number; lastSeenAt: number }[] = [];
   const puts: { source: string; item: StorePutItem; opts?: StorePutOptions }[] = [], cancels: { ref: string; people?: string[]; sourceAt?: string | null; byPerson?: string }[] = [];
   const adminsOnly = { ok: false as const, code: "admins_only", message: opts.adminsMessage ?? "Only an admin of the group can change or delete its events." };
@@ -117,7 +123,7 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
     if (!it.ref || !it.title || !/^\d{4}-\d{2}-\d{2}$/.test(it.date)) return { ok: false as const, code: "bad_request", message: "ref, title and date are required" };
     const now = Date.now();
     const mine = sources.find((s) => s.source === source && s.sourceRef === it.ref);
-    let e = mine ? byId.get(mine.eventId) : o?.eventId ? byId.get(o.eventId) : undefined, merged = false;
+    let e = mine ? byId.get(mine.eventId) : o?.eventId ? eventAt(o.eventId) : undefined, merged = false;
     const refs = it.refs ?? [];
     if (!e && refs.length) {
       // Only into one non-repeating event on the same day, and only when exactly one matches.
@@ -143,6 +149,26 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
     e.updatedAt = now; e.version = `v${now}-${puts.length}`;
     if (mine) mine.lastSeenAt = now; else sources.push({ eventId: e.id, source, sourceRef: it.ref, label: it.label ?? null, firstSeenAt: now, lastSeenAt: now });
     return ok({ id: e.id, created, merged });
+  }
+  /** Flock's word that short names on an event are someone it has by a longer one: that one stays, and the event says so. */
+  function settleNames(id: string, names: Record<string, string>): void {
+    const e = byId.get(id)!;
+    e.calledAs = { ...e.calledAs, ...Object.fromEntries(Object.entries(names).map(([short, full]) => [short.toLowerCase(), full])) };
+    e.people = [...new Set(e.people.map((n) => names[n] ?? n))];
+  }
+  /** Flock's join: `kept` takes the other's sources, refs, people and steps and fills its own empty fields; the other's row
+   *  goes. Flock refuses a repeating event with a one-off, and one cancelled with one that is on: so does this. */
+  function join(kept: string, gone: string): void {
+    const k = byId.get(kept)!, g = byId.get(gone)!;
+    if ((k.repeat === "none") !== (g.repeat === "none") || k.status !== g.status) throw new Error("Flock never joins these two events");
+    for (const s of sources) if (s.eventId === gone) s.eventId = kept;
+    k.refs = [...new Set([...k.refs, ...g.refs])];
+    k.people = [...new Set([...k.people, ...g.people])];   // two spellings stay two until Flock has asked who they are
+    k.steps = [...k.steps!, ...g.steps!.filter((x) => !k.steps!.some((y) => y.key === x.key))];
+    for (const f of ["endDate", "startTime", "endTime", "location", "notes"] as const) k[f] ??= g[f];
+    byId.delete(gone);
+    for (const [id, now] of joinedInto) if (now === gone) joinedInto.set(id, kept);
+    joinedInto.set(gone, kept);
   }
   const view = (e: StoreEvent): StoreEvent => structuredClone(e);
   const events = {
@@ -170,14 +196,14 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
     },
     get: async (id: string) => {
       if (down) return unavailable();
-      const e = byId.get(id);
+      const e = eventAt(id);
       return e ? ok({ ...view(e), sources: sources.filter((s) => s.eventId === id).map((s) => ({ ...s })) }) : { ok: false as const, code: "not_found", message: "No such event" };
     },
     ...(opts.adoptSteps === false ? {} : {
       adoptSteps: async (eventId: string, steps: AdoptStep[]) => {
         adopted.push({ eventId, steps: structuredClone(steps) });
         if (down) return unavailable();
-        const e = byId.get(eventId);
+        const e = eventAt(eventId);
         if (!e) return { ok: false as const, code: "not_found", message: "No such event" };
         for (const s of steps) {
           const had = e.steps!.find((x) => x.key === s.key);
@@ -196,6 +222,7 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
     events, byId, sources, puts, cancels, adopted, lists,
     /** Another source writes (mail, a trip): `typed:t` is the app itself. */
     as: (source: string, it: StorePutItem) => put(source, it),
+    join, settleNames,
     core: (v: boolean) => { core = v; },
     down: (v: boolean) => { down = v; },
     /** The live events, as list would answer them over every day. */
@@ -219,7 +246,7 @@ export async function boot(opts: { seed?: boolean; now?: () => Date; store?: Ret
   let clock = opts.now ?? (() => new Date());
   const now = () => clock();
   const cal = { kit, now, platform: () => tasks.platform, appId: "t" };
-  mountEventRoutes(hono, kit, { now, near: closest, platform: () => tasks.platform });
+  mountEventRoutes(hono, kit, { now, near: closest, platform: () => tasks.platform, appId: "t" });
   // With the store, the first start's move runs as index.ts runs it (nothing to move on a new install), unless `migrated: false`.
   if (opts.store && opts.migrated !== false) await migrateToStore(cal);
   /** A request as the owner, with the app level Flock's proxy gives them (the kit refuses a row write from a viewer without "data"). */
@@ -241,4 +268,24 @@ export async function boot(opts: { seed?: boolean; now?: () => Date; store?: Ret
   /** Move the app's clock. */
   const setNow = (d: Date) => { clock = () => d; };
   return { kit, hono, owner, viewer, op, rows, tasks, now, setNow, cal, store: opts.store ?? null };
+}
+
+/** A plan and a handing over of trip offers as an older version's routines made them: plan_done and the trip offer operations
+ *  still answer what was open when the app was updated. */
+type OldRun = { kit: any; platform?: any; wakeAgent: Wake };
+const calFor = (ctx: OldRun, now: Date): Cal => ({ kit: ctx.kit, now: () => now, platform: () => ctx.platform ?? null, ...(ctx.platform?.appId ? { appId: ctx.platform.appId } : {}) }) as Cal;
+export async function oldPlanRun(ctx: OldRun, now: Date = new Date()): Promise<void> {
+  const cal = calFor(ctx, now), store = storeOf(ctx.platform);
+  if (store) await ensureMigrated(cal);
+  await (store ? storePlanPrep(cal, store, ctx.wakeAgent) : planPrep(cal, ctx.wakeAgent));
+}
+export async function oldOfferRun(ctx: OldRun, now: Date = new Date()): Promise<void> {
+  const cal = calFor(ctx, now), store = storeOf(ctx.platform);
+  const snap = store ? await storeTravel(cal, store) : undefined;
+  if (snap === null) return;   // Flock did not answer: the offers wait
+  const due = tripOffersDue(cal, snap);
+  if (!due.length) return;
+  const r = await ctx.wakeAgent("trip offers", { offers: due });
+  if (!r.ok) throw new Error(`the agent was not woken: ${r.reason}`);
+  markTripOfferHanded(ctx.kit.sqlite, due.map((o) => o.offer_id), now.getTime());
 }

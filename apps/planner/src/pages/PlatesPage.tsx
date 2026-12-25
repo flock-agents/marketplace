@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Confirm, ErrorCard, Icon, Page, Row, Skeleton, safeHref, useNow, useTable, useToast } from "../flock/ui";
+import { Button, ErrorCard, Icon, Page, Row, Skeleton, safeHref, useNow, useTable, useToast } from "../flock/ui";
 import { addDays, dayLabel, mondayOf, todayStr, weekdayLong, weekdayOf } from "../../server/dates";
+import { NotPlanned } from "./NotPlanned";
 import { DishPanel, dishesSent } from "./DishPanel";
 import { PlayLink } from "./Thumb";
-import { dishNote, mealLines, platesDate, slotLabel, slotsOnDay, textList } from "./format";
+import { dishNote, linkWeek, mealLines, NOT_PLANNED, planningText, platesDate, slotLabel, slotsOnDay, textList, weekHash } from "./format";
 import { addedToast, changedToast, personDay, personSlotsOn, type NutritionAnswer, type PersonDay } from "./personDay";
 import { PersonTab, PersonView, unitSent } from "./PersonPanel";
 import { AddSheet, type AddTarget } from "./AddSheet";
@@ -18,8 +19,6 @@ const sameSlot = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 const PHONE_WIDTH = 760;
 /** "Thursday 17 Dec". */
 const longDay = (date: string) => `${weekdayLong(date)} ${dayLabel(date).slice(4)}`;
-/** What a meal not cooked at home says in the list. */
-const AWAY_WORDS: Record<string, string> = { eaten_out: "Eating out", ordered_in: "Ordered in", leftovers: "Leftovers", skipped: "Skipped" };
 
 /** How wide the page's own box is (the side chat takes some of the window), read again when it changes. */
 function useWidth() {
@@ -84,7 +83,6 @@ export function PlatesPage() {
   const [changed, setChanged] = useState<Record<string, number>>({});              // portions saved, ahead of the read
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const said = useRef<{ key: string; from: number | null; was: Promise<unknown[] | null>; timer?: ReturnType<typeof setTimeout> } | null>(null);
-  const [asking, setAsking] = useState<{ date: string; slot: string; dishes: number } | null>(null);
   // Another day's link: start that day afresh.
   useEffect(() => { setEditing(null); setPanel(null); setHit(null); setPhoneTab(null); }, [day]);
 
@@ -206,13 +204,13 @@ export function PlatesPage() {
   const refetch = () => { void week.refetch(); void nutrition.refetch(); };
   const save = async (date: string, slot: string, body: object) => {
     setBusy(true);
-    try { await send("slot-days", { date, slot, ...body }); refetch(); }
+    try { const r = await send("slot-days", { date, slot, ...body }) as { planning?: boolean } | undefined; if (r?.planning) toast.show({ message: planningText(slot) }); refetch(); }
     catch (e) { toast.show({ message: `Couldn't save: ${why(e)}`, tone: "danger" }); }
     finally { setBusy(false); }
   };
-  // The same changes as the agent's set_slot_day: ordered in takes its dishes off, cooked at home again plans its dishes; a
+  // The same mark as the agent's skip_meals: its dishes are off the plan, and back when it is planned again; a
   // meal's dishes are saved as its whole list.
-  const orderIn = (date: string, slot: string, on: boolean) => { setEditing(null); void save(date, slot, { skip: on ? "ordered_in" : null }); };
+  const setAway = (date: string, slot: string, skip: string | null, reason: string | null) => { setEditing(null); void save(date, slot, { skip, reason }); };
   const setDishes = (date: string, slot: string, list: DishView[]) => void save(date, slot, { dishes: dishesSent(list), ...(editSession.current ? { edit: editSession.current } : {}) });
 
   /** A dish's video: the dish's own (kept by its name across weeks), else the first link of the recipe it points at. Only a
@@ -235,13 +233,10 @@ export function PlatesPage() {
     return out.slice(0, 3);
   };
 
-  /** A meal's words: its dishes (and under them only what differs from everyone eating them), or why it is not cooked at home
-   *  (the bell for eating out), or nothing planned. */
+  /** A meal's words: its dishes (and under them only what differs from everyone eating them), or that it is not planned, with
+   *  why, or nothing planned yet. */
   const mealWhat = (m: MealView | undefined) => {
-    if (m?.ordered_in) {
-      const words = AWAY_WORDS[m.skip ?? "ordered_in"] ?? "Not at home";
-      return <span className="pl-away">{m.skip === "eaten_out" ? <PlannerObject name="hotel-bell" size={18} /> : null}{phone && m.skip === "eaten_out" ? `${words} · no numbers` : words}</span>;
-    }
+    if (m?.ordered_in) return <span className="pl-away">{[NOT_PLANNED, m.note].filter(Boolean).join(" · ")}</span>;
     if (!m || !m.dishes.length) return <span className="pl-quiet">Nothing planned</span>;
     // Under the dishes: what differs from everyone eating them, and (nutrition on) whose plate has a dish of their own.
     const own = ownLine(plates, m.date, m.slot, (who) => people.find((p) => p.who === who)?.name ?? who);
@@ -268,7 +263,7 @@ export function PlatesPage() {
     }
     if (m?.ordered_in) return (
       <div className="pl-editor">
-        <Row><Button size="sm" variant="soft" disabled={busy} onClick={() => orderIn(date, at, false)}>Cook at home instead</Button></Row>
+        <NotPlanned name={`note-${key}`} off note={m.note} dishes={0} busy={busy} onChange={(skip, note) => setAway(date, at, skip, note)} />
       </div>
     );
     return (
@@ -297,8 +292,7 @@ export function PlatesPage() {
           ))}
           <button type="button" className="pl-add" onClick={() => setPanel({ key, dish: "new" })}><Icon name="plus" size={13} />Another dish</button>
         </div>
-        <Row><Button size="sm" variant="ghost" disabled={busy}
-          onClick={() => (dishes.length ? setAsking({ date, slot: at, dishes: dishes.length }) : orderIn(date, at, true))}>{`${at} is ordered in`}</Button></Row>
+        <NotPlanned name={`note-${key}`} off={false} dishes={dishes.length} busy={busy} onChange={(skip, note) => setAway(date, at, skip, note)} />
       </div>
     );
   };
@@ -344,12 +338,14 @@ export function PlatesPage() {
     </div>
   );
 
+  // Back to the list this day was opened from: next week's when its link says so (platesLink).
+  const from = linkWeek(location.hash), back = from ? weekHash(from) : "#/week";
   const label = day === today ? "Today" : day === addDays(today, 1) ? "Tomorrow" : weekdayLong(day);
   return (
     <Page>
       <div ref={ref} className="pl-week pl-plates-page">
         {/* The app's page has a <base>: a bare "#/week" href would load the page afresh (and drop its query), so the hash is set here. */}
-        <a className="pl-back" href="#/week" onClick={(e) => { e.preventDefault(); location.hash = "#/week"; }}><Icon name="chevron-left" size={22} />Week</a>
+        <a className="pl-back" href={back} onClick={(e) => { e.preventDefault(); location.hash = back; }}><Icon name="chevron-left" size={22} />Week</a>
         <div className="pl-plates-title">
           <h1><span className={day === today ? "pl-plates-today" : undefined}>{label}</span> · Plates</h1>
           <small>{`${weekdayOf(day)}, ${dayLabel(day).slice(4)}`}</small>
@@ -359,11 +355,6 @@ export function PlatesPage() {
           : tabs}
       </div>
       <AddSheet target={adding} phone={phone} onClose={() => setAdding(null)} onAdded={added} />
-      <Confirm
-        open={!!asking} title={asking ? `Order in for ${asking.slot} on ${dayLabel(asking.date)}?` : ""}
-        body={asking ? `Its ${asking.dishes === 1 ? "dish is" : `${asking.dishes} dishes are`} taken off the plan, and nothing is bought for it.` : undefined}
-        confirmLabel="Order in" onConfirm={() => { const a = asking!; setAsking(null); orderIn(a.date, a.slot, true); }} onCancel={() => setAsking(null)}
-      />
     </Page>
   );
 }

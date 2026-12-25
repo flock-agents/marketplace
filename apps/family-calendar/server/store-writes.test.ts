@@ -155,7 +155,7 @@ describe("the forms write through the store", () => {
 });
 
 describe("add_events writes through the store", () => {
-  it("puts each event as the app's own, makes the members here, and a call sent again changes what is there", async () => {
+  it("puts each event as the app's own, and makes the members here", async () => {
     const store = fakeStore();
     const k = await boot({ now: NOW, store });
     const call = { events: [{ title: "Swimming", who: ["Aarav", "Diya"], weekdays: ["Tue"], start_time: "17:00", end_time: "18:00" }, { title: "Dentist", who: "Aarav", date: "2026-12-11", start_time: "16:30" }] };
@@ -170,11 +170,18 @@ describe("add_events writes through the store", () => {
     // A one-off timed event takes the store's 30-minute default; the answer says so.
     expect(store.live().find((e) => e.title === "Dentist")!.reminderMinutes).toBe(30);
     expect(r.events.find((e: any) => e.title === "Dentist").reminder_minutes).toBe(30);
+  });
 
-    const again = await k.op("add_events", { events: [{ title: "Swimming", who: "Aarav", weekdays: ["Tue"], start_time: "17:00", end_time: "18:30" }] });
-    expect(again).toMatchObject({ added: 0, updated: 1 });
-    expect(store.live()).toHaveLength(2);
-    expect(store.live().find((e) => e.title === "Swimming")).toMatchObject({ endTime: "18:30", people: ["Aarav", "Diya"] });
+  it("only adds: an event sent again is put as sent, since whether two are one is Flock's to decide", async () => {
+    const store = fakeStore();
+    const k = await boot({ now: NOW, store });
+    const swim = { title: "Swimming", weekdays: ["Tue"], start_time: "17:00" };
+    await k.op("add_events", { events: [{ ...swim, who: "Aarav" }] });
+    const again = await k.op("add_events", { events: [{ ...swim, who: "Aarav" }, { ...swim, who: "Diya" }] });
+    expect(again.added).toBe(2);
+    expect(again).not.toHaveProperty("updated");
+    expect(store.live().map((e) => e.people)).toEqual([["Aarav"], ["Aarav"], ["Diya"]]);
+    expect(store.cancels ?? []).toHaveLength(0);
   });
 
   it("a refusal still writes nothing", async () => {
@@ -183,6 +190,30 @@ describe("add_events writes through the store", () => {
     const r = await k.op("add_events", { events: [{ title: "Swim", weekdays: ["Tue"] }, { title: "Bad", date: "2026-13-01" }] });
     expect(r.code).toBe("APP_REFUSED");
     expect(store.puts).toHaveLength(0);
+  });
+});
+
+describe("a person's own event that Flock joined into another source's", () => {
+  const STAY = { title: "Coorg stay", date: "2026-12-26" };
+  /** An event this app wrote, joined into the booking a mail brought. */
+  async function joined() {
+    const store = fakeStore({ people: ["tester"] }), k = await boot({ now: NOW, store });
+    const own = (await k.owner("POST", "/api/events/form", STAY)).body.id;
+    const booking = (store.as("email:mail", { ref: "b", ...STAY, location: "Coorg Hills" }) as any).data.id as string;
+    store.join(booking, own);
+    return Object.assign(k, { store, own, booking });
+  }
+
+  it("is still theirs to change, delete and restore on the page, by the id it has now or the one it had", async () => {
+    const k = await joined();
+    // The booking's id first: the app learns the join from the event's own sources. The gone id answers the same event.
+    for (const [id, date] of [[k.booking, "2026-12-27"], [k.own, "2026-12-28"]]) {
+      expect((await k.owner("PATCH", `/api/events/form/${id}`, { ...STAY, date })).body).toEqual({ ok: true, id: k.booking });
+      expect(k.store.live().map((e) => [e.id, e.date])).toEqual([[k.booking, date]]);
+    }
+    expect((await k.owner("DELETE", `/api/events/form/${k.booking}`)).body).toEqual({ ok: true, result: "cancelled" });
+    expect((await k.owner("POST", `/api/events/form/${k.booking}/restore`)).status).toBe(200);
+    expect(k.store.live().length).toBe(1);
   });
 });
 
@@ -198,9 +229,11 @@ describe("import_events writes through the store", () => {
     expect(r.members_added).toEqual(["Aarav"]);
     const flight = store.puts[0].item;
     expect(store.puts[0].source).toBe("typed:t");
-    expect(flight).toMatchObject({ ref: "email:p1:m1", refs: ["6E512", "m1"], title: "Flight to Goa", startTime: "06:10", people: ["Aarav"], label: "Shiva's email",
+    expect(flight).toMatchObject({ ref: "email:p1:m1", refs: ["6E512"], title: "Flight to Goa", startTime: "06:10", people: ["Aarav"], label: "Shiva's email",
       details: { travellers: ["Aarav R"] }, sourceAt: new Date("2026-12-01T09:00:00+05:30").toISOString() });
     // Left out, never sent: the store keeps what another source said.
+    // An item's own ref is its source's ref, never a booking reference: one with no match sends no refs at all.
+    expect("refs" in store.puts[1].item).toBe(false);
     expect("location" in flight).toBe(false);
     expect("reminderMinutes" in flight).toBe(false);
     expect(store.puts[1].item.kind).toBe("deadline");
@@ -223,9 +256,14 @@ describe("import_events writes through the store", () => {
     const store = fakeStore();
     const k = await boot({ now: NOW, store });
     const trip = (store.as("trip:tp", { ref: "b1", title: "Train 06555", date: "2026-12-25", refs: ["4560634299"] }) as any).data.id;
-    // Flock's mail delivery sends the PNR as the item's ref, with no match list.
-    const r = await k.op("import_events", { source: "email:p1", items: [{ ref: "4560634299", title: "Train to Varkala", date: "2026-12-25", start_time: "21:15" }] });
+    // The booking reference is given as such (match); the item's own ref is only its source's id for it.
+    const r = await k.op("import_events", { source: "email:p1", items: [{ ref: "m7", match: ["4560634299"], title: "Train to Varkala", date: "2026-12-25", start_time: "21:15" }] });
     expect(r.results[0]).toMatchObject({ result: "merged", id: trip });
+    expect(store.live()).toHaveLength(1);
+    expect(store.puts.at(-1)!.item.refs).toEqual(["4560634299"]);
+    // A re-send finds it by its own ref, with no booking reference at all.
+    const again = await k.op("import_events", { source: "email:p1", items: [{ ref: "m7", title: "Train to Varkala", date: "2026-12-25", start_time: "21:30" }] });
+    expect(again.results[0]).toMatchObject({ result: "updated", id: trip });
     expect(store.live()).toHaveLength(1);
   });
 
@@ -255,6 +293,8 @@ describe("import_events writes through the store", () => {
     const r = await k.op("import_events", { source: "flock-events", items: [{ ref: "chat-1", event_id: party, title: "Eva's birthday party", date: "2026-12-13", start_time: "16:00" }] });
     expect(r.results[0]).toMatchObject({ result: "updated", id: party });
     expect(store.puts.at(-1)!.opts).toEqual({ eventId: party });
+    // Neither the item's own ref nor Flock's event id goes along as a booking reference.
+    expect("refs" in store.puts.at(-1)!.item).toBe(false);
     expect(store.live()).toHaveLength(1);
     // A re-send finds it by its own ref now.
     const again = await k.op("import_events", { source: "flock-events", items: [{ ref: "chat-1", title: "Eva's birthday party", date: "2026-12-13", start_time: "16:30" }] });
@@ -338,7 +378,7 @@ describe("who deletes and restores (byPerson), and Flock's admins-only refusal",
     expect(store.cancels[1].byPerson).toBe("owner-name");
   });
 
-  it("a non-admin's delete and restore are refused in Flock's words, and change nothing", async () => {
+  it("a delete and restore Flock refuses are refused in Flock's words, and change nothing", async () => {
     const store = fakeStore({ people: ["u-meera", "u-admin"], admins: ["u-admin"] });
     const k = await boot({ now: NOW, store });
     const id = (await k.viewer("user:u-admin", "admin", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" })).body.id as string;
@@ -363,10 +403,9 @@ describe("who deletes and restores (byPerson), and Flock's admins-only refusal",
     expect(store.byId.get(id)!.status).toBe("active");
   });
 
-  it("the page asks for the viewer's role, and the event list carries skipDates and repeatUntil", async () => {
+  it("the event list carries skipDates and repeatUntil", async () => {
     const store = fakeStore({ people: ["u-meera", "tester"] });
     const k = await boot({ now: NOW, store });
-    expect((await k.viewer("user:u-meera", "member", "GET", "/api/events/me")).body).toEqual({ role: "member" });
     const id = (await k.owner("POST", "/api/events/form", { title: "Swim", date: "2026-12-07", repeat: "weekly" })).body.id as string;
     store.byId.get(id)!.skipDates = ["2026-12-14"]; store.byId.get(id)!.repeatUntil = "2026-12-28";
     const listed = (await k.owner("GET", "/api/events/list?from=2026-12-07&to=2026-12-31")).body.rows.find((r: any) => r.id === id);

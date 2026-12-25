@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.9.0
+
+- A shop's past orders are read the way the shop's own connector says: with its functions or tools when it has them, else on its website, with the pages it names and what to do when one is missing. Before, BigBasket, Blinkit and Amazon were read by the "Grocery shop" skill, which does not know them.
+- A read that could not be done is no longer kept as "no orders". A missing page, an expired sign-in or an error is reported with `orders_page { failed }`: the read is `stopped` with its reason and is tried again before the next morning message. Only the shop itself saying there are none ends a read with no orders. Reads already kept as done with no orders are read again the same way, 3 months back.
+- One order or page that cannot be read no longer holds up the rest: the other orders are imported, how far the shop is read stays before the one left out, and that one is tried again the next day; failing then too, it is passed. An order already in the planner is not opened again.
+- A later page that could not be read is tried once more at once, and that job is told why the first one failed; not when the first one says a second try cannot help (`retry: false`, a shop that is signed out).
+- A page with only cancelled orders no longer ends the list, and a shop not read for over 90 days is read again from 90 days back. A read still takes 10 pages at most: orders beyond them are not read.
+
+## 5.9.0-beta.1
+
+- The Week page shows next week again: a "Next week" button opens Monday to Sunday of next week, "This week" goes back, and a Plates page opened from next week returns to it.
+- A meal can be left out of the plan for any reason. "Not planned" is the only state ("Ordered in", "Eating out" and the rest are now its note, a few words of why), set on the Week page or by telling the Butler. The mark plans nothing and works for any day ahead, planned yet or not; the meal's dishes come off, and come back when it is planned again. One with no dishes to bring back is planned straight away.
+- Two new Butler tools: `skip_meals { from, to?, weekdays?, meals?, reason?, undo? }` for meals not to plan (one day, a stretch, or a weekday from now on), and `set_eating { who, eating, from, to?, meals? }` for one person home for, or away from, meals on some dates (a child on holiday who has lunch at home).
+- The daily and weekly runs fill only the meals with nothing planned, on days that are partly planned too, and leave meals marked not planned alone.
+
 ## 5.8.0
 - Release of the betas below as a plain version. Needs Flock 0.35.1 or later.
 

@@ -2,8 +2,8 @@
   "name": "Zomato Blinkit",
   "slug": "zomato-blinkit",
   "icon": "icon.svg",
-  "description": "Search products, manage cart, and place grocery orders on Blinkit (by Zomato)",
-  "version": "1.4.5",
+  "description": "Search products, manage cart, and place grocery orders on Blinkit, in the browser (by Zomato)",
+  "version": "1.5.0",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -13,7 +13,7 @@
     "blinkit",
     "zomato"
   ],
-  "minFlockVersion": "0.18.1",
+  "minFlockVersion": "0.37.1",
   "tier": "installable",
   "requires": [
     {
@@ -32,104 +32,16 @@
     }
   },
   "enabled": true,
-  "hasScripts": true,
+  "hasScripts": false,
   "id": "zomato-blinkit",
   "networkAccess": true,
   "paramSchema": [],
-  "rateLimits": {
-    "search-products": {
-      "limit": 60,
-      "abuseThreshold": 300
-    },
-    "add-to-cart": {
-      "limit": 30,
-      "abuseThreshold": 150
-    },
-    "view-cart": {
-      "limit": 60,
-      "abuseThreshold": 300
-    },
-    "remove-from-cart": {
-      "limit": 30,
-      "abuseThreshold": 150
-    },
-    "track-order": {
-      "limit": 60,
-      "abuseThreshold": 300
-    },
-    "view-order-history": {
-      "limit": 30,
-      "abuseThreshold": 150
-    },
-    "checkout": {
-      "abuseThreshold": 30,
-      "limit": 10
-    },
-    "keep-alive": {
-      "abuseThreshold": 600,
-      "limit": 120
-    },
-    "list-addresses": {
-      "limit": 30,
-      "abuseThreshold": 150
-    },
-    "set-delivery-location": {
-      "limit": 30,
-      "abuseThreshold": 150
-    },
-    "empty-cart": {
-      "limit": 30,
-      "abuseThreshold": 150
-    }
-  },
-  "functions": {
-    "checkout": {
-      "timeoutMs": 90000,
-      "reason": "Drives the real site: opens the cart drawer, waits for Blinkit's payment page and its zomato.com payment frame (up to ~45s on a slow load), or waits in the payment frame for the UPI option. Killed at 30s, the owner is left with a half-opened payment page."
-    },
-    "view-cart": {
-      "timeoutMs": 60000,
-      "reason": "Loads Blinkit's home page and opens the cart drawer (there is no cart page): timed out at 30s live on 2026-10-16."
-    },
-    "add-to-cart": {
-      "timeoutMs": 60000,
-      "reason": "Opens the product page, clicks Add to cart and the + for each further unit, then reads the header cart: three browser steps with waits."
-    },
-    "search-products": {
-      "timeoutMs": 60000,
-      "reason": "Waits up to 15s for the results grid, then scrolls twice to load more cards."
-    },
-    "list-addresses": {
-      "timeoutMs": 60000,
-      "reason": "Loads the home page, opens the header's address picker and waits up to 8s for its saved addresses."
-    },
-    "set-delivery-location": {
-      "timeoutMs": 60000,
-      "reason": "Opens the address picker, reads the saved addresses, clicks the matching one and waits for the page (and a change-address prompt) to settle: three browser steps with waits."
-    },
-    "empty-cart": {
-      "timeoutMs": 120000,
-      "reason": "Removes cart lines one at a time (each unit, where only a minus is shown), waiting for the page after each: up to 70s for a full cart."
-    }
-  },
   "requiresAny": false,
   "requiresInstance": true,
   "scope": "per-agent",
   "secretRefs": [],
   "security": {
-    "allowedFunctions": [
-      "search-products",
-      "add-to-cart",
-      "view-cart",
-      "remove-from-cart",
-      "track-order",
-      "view-order-history",
-      "checkout",
-      "keep-alive",
-      "list-addresses",
-      "set-delivery-location",
-      "empty-cart"
-    ],
+    "allowedFunctions": [],
     "trustLevel": "third-party",
     "networkEndpoints": [
       {

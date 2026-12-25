@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+Needs Flock 0.37.1-beta.8, whose own copy of this shop has no scripts either.
+
+- The agent does every job on Blinkit's website itself, in the browser. All the scripts are removed: when the site changed they failed or answered "no orders" without saying why, and nothing could correct them.
+- The instructions list the pages to start from, and what to do when one is missing. Past orders open at the page that has them now.
+- Your sign-in, saved addresses and the yes before paying stay as they were.
+
 ## 1.4.5
 
 - The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.

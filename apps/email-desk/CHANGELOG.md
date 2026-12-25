@@ -1,5 +1,29 @@
 # Changelog
 
+## 3.4.1
+
+- Removed an unused copy of Flock's old word rules for bookings and cancellations. Nothing the app does changes.
+
+## 3.4.0
+
+- A "Read new mail automatically" switch on your Email Desk page: Off stops Flock reading your new mail on its own, for every Gmail account; looking things up when you ask still works.
+- Voice and "Delete my mail data" act only for the signed-in person whose Email Desk it is.
+- Needs Flock 0.37.1.
+
+## 3.4.0-beta.3
+
+- Fixes the update to 3.4.0-beta.2, which failed to build on type errors in a test file. No change in behaviour.
+
+## 3.4.0-beta.2
+
+- Your voice, "Delete my mail data" and the reading switch act only for you, as Flock signed your page's request. A request that reaches the app another way (anything else on the computer) is refused, even if it names you.
+- Needs a Flock that confirms who is viewing (`/api/apps/:appId/viewer-check`); on an older Flock the page says to update Flock.
+
+## 3.4.0-beta.1
+
+- The settings page has a switch, **Read new mail automatically**: "Reminders, updates and reply drafts from new mail. When off, I only read mail when you ask." Only you can change it. It is the same switch your Personal Assistant turns when you tell it "stop reading my email" or "start reading my email again"; turning it on here clears the pause.
+- Needs a Flock with the email reading switch (`/api/apps/:appId/email-reading`); on an older Flock the page says to ask your Personal Assistant instead.
+
 ## 3.3.3
 - Release of the betas below as a plain version.
 

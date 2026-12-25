@@ -3,8 +3,8 @@ import { Button, Empty, InlinePanel, Page, RowList, Search, useAccess, useTable,
 import { EventEditor } from "./EventEditor";
 import { EventRecord } from "./EventRecord";
 import { useEventWrites } from "./useEventWrites";
-import { addDays, canEdit, eventOrder, nextOccurrence, repeatText, repeats, type EventPatch } from "./dates";
-import { NO_ROWS, dayLabel, memberLabel, sourceLine, spanOf, timeLabel, todoCount, useExtras, useMode, useRole, useStoreEvents, type Event, type Member, type Selected } from "./shared";
+import { addDays, eventOrder, nextOccurrence, repeatText, repeats, type EventPatch } from "./dates";
+import { NO_ROWS, dayLabel, memberLabel, sourceLine, spanOf, timeLabel, todoCount, useExtras, useMode, useStoreEvents, type Event, type Member, type Selected } from "./shared";
 
 /** Every event from today on, soonest first, as a list: the title, with when and who under it. Add opens under the header; a
  *  tap opens the event on its own (a modal on desktop, a full page on phones). An event that repeats is listed once, at the next
@@ -15,7 +15,6 @@ export function EventsPage({ selected, onSelect }: { selected: Selected; onSelec
   const [adding, setAdding] = useState(false);
   // Family Calendar 4.0: the year ahead from Flock's event store, searched here; an older Flock reads the app's own table.
   const mode = useMode();
-  const role = useRole();
   const access = useAccess();
   const store = mode === "store";
   const live = useStoreEvents(store ? { from: today, to: addDays(today, 365) } : null);
@@ -65,7 +64,7 @@ export function EventsPage({ selected, onSelect }: { selected: Selected; onSelec
         onRowClick={open}
         empty={<Empty title="Nothing coming up" hint={q ? "Nothing matches. Clear the search." : "Add the first event, or ask the assistant to."} object="calendar" action={addButton("Add an event")} />}
       />
-      <EventRecord event={picked} extras={extras} mayChange={access.mayEdit && canEdit(role)} onChange={writes.change} onRemove={writes.remove}
+      <EventRecord event={picked} extras={extras} mayChange={access.mayEdit} onChange={writes.change} onRemove={writes.remove}
         onTodosChanged={() => void reload()} onClose={() => onSelect(null)} />
     </Page>
   );

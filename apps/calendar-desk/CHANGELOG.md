@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.2.0
+
+Flock prepares the events now, so the app's own routines are gone. Needs Flock 0.37.1-beta.9.
+
+- **No routines.** "Prepare me before meetings" and "Plan upcoming events" go away on the update. Flock does both itself. One that was switched off here is done by Flock.
+- **Meeting prep's two settings are gone with it.** Flock's note always comes 30 minutes before a meeting with two or more people, never for an all-day event.
+- **Your own note for a meeting reaches Flock.** What you said to raise (`set_event_note`) goes with the event at once, so Flock's prep note has it.
+- A plan still open when the app updates can still be answered. The prep and plan jobs the older version left with Flock are cancelled at the first start.
+
+## 3.1.3-beta.1
+
+- Removed the unused code that made events from memory's facts and compared them with Google events by their words. Facts have made no events since 2.2.0, and the running app only takes off rows an older version made. The function that writes such a row (`upsertFactEvent`) stays, used by the tests and the evals alone. Nothing the app does changes.
+
 ## 3.1.2
 
 - The assistant's notes and the app's tool descriptions use no long dashes: a colon, comma or full stop instead.

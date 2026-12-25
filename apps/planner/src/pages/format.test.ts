@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { APP_NAMES, SUBSCRIPTION_UNNAMED, TAG_TEXT } from "../../server/db/constants";
+import { APP_NAMES, SKIPS, SUBSCRIPTION_UNNAMED, TAG_TEXT } from "../../server/db/constants";
 import { agentName, cartNote, cartTitle, debouncePicks, dishNote, eventRows, forText, itemCallout, itemSubtitle, orderLabel, orderRow, outsideText, pantryTabs,
   mealLines, patternFields, patternSource, pickerItems, recipeSourceLabel, statusTone, subscriptionTag, syncPicker, TAG_TONES, textList, weekTitle,
-  linkWeek, plannedText, platesDate, platesLink, slotLabel, weekToOpen } from "./format";
+  linkWeek, plannedText, platesDate, platesLink, slotLabel, weekToOpen, weekHash, weekRange, offText } from "./format";
 
 describe("mealLines", () => {
   const everyone = ["Shiva", "Agastya", "Meera"];
@@ -26,7 +26,11 @@ describe("mealLines", () => {
   });
   it("carries the meal's note, and an ordered-in meal says so", () => {
     expect(mealLines({ note: "cook comes late", dishes: [{ name: "Poha" }] }, everyone)).toEqual({ title: "Poha", secondary: "cook comes late" });
-    expect(mealLines({ ordered_in: true, note: "pizza night", dishes: [] })).toEqual({ title: "Ordered in", secondary: "pizza night" });
+    expect(mealLines({ ordered_in: true, note: "pizza night", dishes: [] })).toEqual({ title: "Not planned", secondary: "pizza night" });
+  });
+  it("not planning a meal says what happens to its dishes", () => {
+    expect([3, 1, 0].map(offText)).toEqual(["Nothing is cooked or bought for it. Its dishes come back if you plan it again.",
+      "Nothing is cooked or bought for it. Its dish comes back if you plan it again.", "Nothing is cooked or bought for it."]);
   });
 });
 
@@ -316,6 +320,17 @@ describe("the Week page's week", () => {
     expect(linkWeek("#/week?week=2026-02-30")).toBeNull();
   });
 
+  it("shows today and the next six days, or next week Monday to Sunday when its link is open", () => {
+    const today = "2026-12-24";   // a Thursday
+    expect(weekRange("#/week", today)).toEqual({ next: false, from: "2026-12-24", to: "2026-12-30" });
+    expect(weekRange("", today)).toEqual({ next: false, from: "2026-12-24", to: "2026-12-30" });
+    expect(weekRange(weekHash("2026-12-28"), today)).toEqual({ next: true, from: "2026-12-28", to: "2027-01-03" });
+    // This week's link, an old one, or one further ahead: the usual list.
+    for (const w of ["2026-12-21", "2026-12-14", "2027-01-04"]) expect(weekRange(weekHash(w), today).next).toBe(false);
+    // Next week's link, opened once that week has come.
+    expect(weekRange(weekHash("2026-12-28"), "2026-12-28")).toEqual({ next: false, from: "2026-12-28", to: "2027-01-03" });
+  });
+
   it("titles today + 6 days by their range, across a Monday too", () => {
     expect(weekTitle("2026-12-22")).toBe("22 – 28 Dec");
     expect(weekTitle("2026-12-29")).toBe("29 Dec – 4 Jan");
@@ -324,6 +339,8 @@ describe("the Week page's week", () => {
   it("links a day's Plates page and reads the day back", () => {
     expect(platesLink("2026-12-22")).toBe("#/plates?date=2026-12-22");
     expect(platesDate(platesLink("2026-12-22"))).toBe("2026-12-22");
+    const fromNext = platesLink("2026-12-29", "2026-12-28");
+    expect([platesDate(fromNext), linkWeek(fromNext)]).toEqual(["2026-12-29", "2026-12-28"]);
     expect(platesDate("#/plates?x=1&date=2026-12-23")).toBe("2026-12-23");
     expect(platesDate("#/plates")).toBeNull();
     expect(platesDate("#/plates?date=2026-02-30")).toBeNull();

@@ -89,13 +89,6 @@ export function useMode(): "store" | "tables" | null {
   }, []);
   return mode;
 }
-/** The viewer's role ("owner", "admin", "member"), asked once; null while it is asked or when Flock does not say. Only the buttons
- *  follow it: Flock refuses a member's change whatever the page shows. */
-export function useRole(): string | null {
-  const [role, setRole] = useState<string | null>(null);
-  useEffect(() => { let gone = false; kitFetch<{ role?: string | null }>("events/me").then((r) => { if (!gone) setRole(r.role ?? null); }, () => {}); return () => { gone = true; }; }, []);
-  return role;
-}
 /** A kit table read that finds nothing: what the pages ask the old table once the events are in the store. */
 export const NO_ROWS = { where: { id: "-" }, limit: 1 } as const;
 

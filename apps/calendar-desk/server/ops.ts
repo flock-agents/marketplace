@@ -5,8 +5,7 @@ import { syncAccount } from "./sync";
 import { completeFirstRead } from "./init-retry";
 import { handlePlanReport } from "./plan-report";
 import { holdBusy } from "./busy-hold";
-import { planSoon } from "./plan-job";
-import { eventsToPlan } from "./planning-store";
+import { pushRows } from "./central";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const err = (code: string, message: string, status = 400): OpError => ({ error: message, code, status });
@@ -47,7 +46,7 @@ export const ops: Record<string, OpHandler> = {
     const within = <T,>(job: Promise<T>, ms: number) => Promise.race([job, new Promise<"late">((res) => { timers.push(setTimeout(() => res("late"), Math.max(0, ms))); })]);
     type Row = { accountId: string; ok: boolean; events: number; skipped?: string; fault: string | null; running?: true };
     try {
-      // An account whose first read has not landed is read as a first read: a success marks it done and plans, even after the op answered.
+      // An account whose first read has not landed is read as a first read: a success marks it done, even after the op answered.
       const jobs = listInit().map((rec) => {
         const first = !(rec.finishedAt && rec.outcome === "done");
         const job = first
@@ -128,9 +127,7 @@ export const ops: Record<string, OpHandler> = {
     return { ok: true, eventKey: key, status };
   },
   async plan_events_done(p, ctx) {
-    const r = await handlePlanReport(p, ctx.platform, new Date());
-    if ("done" in r && r.done && eventsToPlan(new Date()).length > 0) await planSoon(ctx.platform);
-    return r;
+    return handlePlanReport(p, ctx.platform, new Date());
   },
   async meeting_prep_done(p) {
     if (typeof p.eventKey !== "string" || !p.eventKey) return err("BAD_EVENT", "eventKey is required");
@@ -141,7 +138,7 @@ export const ops: Record<string, OpHandler> = {
     if (verdict !== p.verdict) return { ok: true, verdict, note: "This event has other people on it, so it is skipped this time only; later occurrences still come to you." };
     return { ok: true, verdict };
   },
-  async set_event_note(p) {
+  async set_event_note(p, ctx) {
     const note = typeof p.note === "string" ? p.note.trim().slice(0, 2000) : "";
     if (!note) return err("MISSING_NOTE", "A note needs text");
     const m = p.match as { date?: string; titleContains?: string } | undefined;
@@ -155,6 +152,8 @@ export const ops: Record<string, OpHandler> = {
     if (hits.length > 1) return { ...err("AMBIGUOUS", "Several events match; ask which one", 409), candidates: hits.map((h) => ({ eventKey: h.eventKey, title: h.title, time: h.rawTimeText })) } as OpError;
     const e = hits[0]!;
     setEventNote(e.accountId, e.eventKey, note, "user");
+    // Flock writes the meeting's prep note from its own copy of the event, so the note goes there now, not at the next read.
+    await pushRows(ctx.platform, [e], new Date());
     return { eventKey: e.eventKey, title: e.title, date: e.localDate, note };
   },
 };

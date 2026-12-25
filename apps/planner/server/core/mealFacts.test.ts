@@ -40,6 +40,6 @@ describe("a meal's facts", () => {
   });
   it("a meal for some says for whom, one with no dishes yet says so, one not cooked has its reason", () => {
     const facts = mealFacts([meal("Noor's box", [{ who: "noor", dishes: ["Rice"] }]), meal("Lunch", []), { ...meal("Dinner", []), status: "eat_out" }], TREE, SLOTS);
-    expect(facts.map((f) => [f.meal, f.for, f.dishes])).toEqual([["Noor's box", "Noor", "Rice"], ["Lunch", undefined, "no dishes yet"], ["Dinner", undefined, "eating out"]]);
+    expect(facts.map((f) => [f.meal, f.for, f.dishes])).toEqual([["Noor's box", "Noor", "Rice"], ["Lunch", undefined, "no dishes yet"], ["Dinner", undefined, "not planned (eating out)"]]);
   });
 });
