@@ -90,6 +90,11 @@ export async function readEmail(io: EmailReadIo, messageId: string): Promise<Par
   return { ...emailFromThreadView(await io.threadView(threadViewUrl(messageId))), id: messageId, readVia: "thread" };
 }
 
+/** The email to read. searchEmails and listInbox call it `id`, so a row's own field works here as it is. */
+export function emailIdFrom(params: { messageId?: string; id?: string }): string {
+  return params.messageId || params.id || "";
+}
+
 const THREAD_VIEW_EXPR = `(() => {
   const subject = document.querySelector('h2.hP')?.textContent?.trim() || '';
   const senders = Array.from(document.querySelectorAll('.gD')).map(s => ({
@@ -127,12 +132,12 @@ if (process.env.SKILL_PARAMS !== undefined) {
 
 function runScript(): void {
   const params = JSON.parse(process.env.SKILL_PARAMS || "{}");
-  const messageId: string = params.messageId || "";
+  const messageId = emailIdFrom(params);
 
   requireBrowserSession();
 
   if (!messageId) {
-    errorJson("MISSING_PARAM", "messageId is required");
+    errorJson("MISSING_PARAM", "messageId is required (the id of a searchEmails or listInbox row)");
   }
   validateId(messageId, "messageId");
 

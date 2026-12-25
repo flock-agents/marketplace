@@ -81,7 +81,7 @@ Run every function with the run_skill tool, skill `gmail` (**Usage** below).
 List recent emails from the inbox. Params: `{ maxResults?: number, query?: string }`
 
 ### getEmail
-Get a single email's body by ID. Params: `{ messageId: string }`
+Get a single email's body by ID: the `id` of a `searchEmails` or `listInbox` row. Params: `{ messageId: string }` (`id` works too)
 Returns no recipient fields. **Do not use this to read a thread you intend to
 reply to: use `getThread`**, which returns per-message `to`/`cc`.
 
