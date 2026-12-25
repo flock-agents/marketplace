@@ -24,53 +24,42 @@ The user must:
 
 ## Usage
 
-Call these functions with your `run_skill` tool: skill `zomato-blinkit`, the function's name, and its params (for example `search-products` with `{"query": "milk", "maxResults": 5}`). Never call Flock's API, a script or a port yourself.
+Do every job on Blinkit's website with your `browser` tool, on the signed-in session. This skill has no functions: never call it with `run_skill`.
 
-**Use these functions for these operations, not the browser:** the scripts drive the browser for you, with session management and rate limiting. For anything they cannot do, or when one keeps failing for a reason other than sign-in, do it with your `browser` tool on the same signed-in session: `open` with `session` `blinkit` and the page's `url` gives a `persistentSessionId`; then `act`, `read` and `close` with it (browsing guide). Ask the owner before placing an order or paying.
+`open` with `session` `blinkit` and the page's `url` gives a `persistentSessionId`; use it for every `act` and `read`, and `close` it when the job is done (browsing guide). When you hold more than one account for this shop, pass `account` too: the cart and the payment belong to the account you open. Give several steps in one `act` when they follow each other, and read the page once after them.
 
-## Available Functions
+## Pages
 
-### list-addresses
-The delivery addresses saved on Blinkit, and the location the site shows now. Params: `{}`
-Returns `{ addresses: [{ label, address, selected }], currentLocation }`. It opens the header's address picker, reads each saved address and closes it without changing anything. Fails `NO_SAVED_ADDRESSES` only when the opened picker has none, `PICKER_NOT_OPENED` when it did not open.
+These were right in December 2026 and are only a starting point:
 
-### set-delivery-location
-Select the saved address that is the given one, before searching or filling the cart: prices, stock and fees depend on it. Params: `{ address: string }`, the address agreed with the family, with its flat or house number and building (a label such as "Home" alone never matches).
-Matches by the flat or house number together with the building name; a different or missing pincode does not stop a match, and another flat number never matches. Succeeds only once the header shows the address: `{ success, selected, currentLocation, alreadySet }` (`alreadySet`: the header already showed it, nothing was clicked). Fails `ADDRESS_NOT_SWITCHED` (with `currentLocation`) when the header still shows another address after picking it: do not price that service. Fails without clicking: `ADDRESS_NOT_SAVED` (with `savedAddresses`) or `AMBIGUOUS_ADDRESS` (pass more of the address).
+| For | Where |
+|---|---|
+| Search | `https://blinkit.com/s/?q=<words>`. A product's page ends in `/prid/<id>`; that id is its product id |
+| Cart | A drawer, opened with the cart button in the header. There is no cart page: `blinkit.com/cart` shows the home page and its suggestions, never read it as the cart |
+| Past orders | `https://blinkit.com/account/orders` |
+| Delivery address | The "Delivery in ..." control in the header opens the saved addresses |
 
-### empty-cart
-Remove everything from the cart, so a quote counts only the items asked for. Params: `{}`
-Returns `{ success, removed: [names], itemCount: 0 }` only after the cart itself shows empty; fails `NOT_CART_PAGE` or `CART_NOT_EMPTIED` otherwise. Tell the family what was removed when the cart held items they had put there.
+**When a page is missing or looks different,** the site has changed. Open the home page, find the job from its own menu (the account menu for orders) and carry on there. Never report "nothing found" from a missing page, a sign-in page or a page still loading. Say there are no orders, or that the cart is empty, only when the page itself says so.
 
-### search-products
-Search for products on Blinkit. Params: `{ query: string, maxResults?: number }`
-Each product carries an `imageUrl`: show the results as a flock-ui block with that address, exactly as given, as each item's `image` (an ItemPicker to pick how many, or a Choice of cards), never as markdown images.
+**A sign-in page** where the job should be means the sign-in has expired. Mark it once with your `api` tool: POST `/api/internal/browser-sessions/<the session's name>/mark-outdated` with body `{"agentId":"$FLOCK_AGENT_ID","reason":"signed out"}` (the name is `blinkit` unless your sign-in for this shop has another). Then follow the connectors guide, "Missing or signed out".
 
-### add-to-cart
-Add a product to the cart by product ID. Params: `{ productId: string, quantity?: number }`
-An add's `success` is not proof: after adding, run `view-cart` and compare it line by line with what you meant to add. Report every mismatch before asking for the yes; never present an assumed cart.
+## The jobs
 
-### view-cart
-The cart's items and the full total to pay, every fee included. Params: `{}`
-Returns `{ verifiedCart: true, items, itemCount, subtotal, fees: [{ label, amount }], feeTotal, discount, total, totalSource, bill }`. `total` is what the person pays: the page's own grand total or to-pay line (`totalSource: "page"`), else subtotal + fees − discount (`"computed"`). It reads only the cart drawer and fails `NOT_CART_PAGE` when the page is anything else (a home page, suggestions): try once more, then report it, never a guessed total. Blinkit has no cart page: `blinkit.com/cart` shows the home page and its suggestions, so never read it as the cart; this function opens the cart drawer and reads only that.
+- **Search:** show the results as a flock-ui block with each product's own image address, exactly as the page gives it, as the item's `image` (an ItemPicker to pick how many, or a Choice of cards), never as markdown images.
+- **Add or remove:** use the product's Add, + and - buttons. Then read the cart and compare it line by line with what was asked. Report every mismatch before asking for the yes; never present an assumed cart.
+- **Read the cart:** every line, every fee and the total to pay, as the cart shows them. Never guess a total.
+- **Empty the cart:** remove every line, check that the cart shows empty, and tell them what you removed when it held items they had put there.
+- **Past orders and tracking:** read the list, scroll or go to the next page for older ones, and open an order for its items.
 
-### remove-from-cart
-Remove items from the cart by name, as view-cart shows it, or all of them. Params: `{ productName?: string, all?: boolean }`. Returns what was removed, what is left and the new bill.
+## Checkout
 
-### track-order
-Track an existing order by order ID. Params: `{ orderId: string }`
+1. **Review.** Read the cart and the total, press the shop's own steps (Proceed, Checkout) and stop at the first page that shows payment methods. Keep that page open. Nothing is paid.
+2. **Ask.** Read the page again, then read the owner's saved payment preference first (your `api` tool: GET `/api/internal/payments/preference?site=<host>`; payments guide), then ask the person once: the items, the total including every fee, and "Blinkit". Paying always needs that one yes, even in the owner's own chat.
+3. **Pay,** only after the yes. Then pay the preferred way (payments guide): with the preference you read before the yes, in this same persistent session (your `browser` tool's `act` and `read` with that `persistentSessionId`) choose UPI (or a gateway that names UPI), read the page again, and press Pay / Confirm / Place order once only when UPI is plainly the selected method, nothing else that pays is still ticked and the total is the one the person said yes to; otherwise ask with the page's options. When the page or the gateway offers a UPI ID option ("UPI ID", "Pay via UPI ID", "Enter UPI ID", "Add UPI ID") and there is a UPI ID to send the request to (the owner's saved one; in a group, only after the person chose the owner's UPI app), unless the saved preference is `upi_qr`, type it there and press that option's own verify / request button. That sends a payment request to the payer's UPI app and charges nothing by itself: tell them to approve it in their UPI app within the time shown. Otherwise (no UPI ID option, no UPI ID saved, or the person picks a QR) choose QR / "Show QR" and, right after your press, call your `browser` tool with action `show_qr`, that `persistentSessionId` and `wait` 15, before any hand-off: Flock never clicks, it reads the QR your press opened and posts the QR card itself, and you never paste a UPI link. One path per attempt: after a UPI ID request that expired or failed, offer a fresh request or the QR card, and for the QR card ask for a fresh payment screen: open the payment page anew and walk it to the QR again, or hand the page over. On `payment_blocked`, tell the person plainly "<site> blocks automated payment" with the total and the `payUrl`, and offer to hand them the page (`hand_to_owner` with that `persistentSessionId` and `payment` true) so they press Pay themselves; do not press Pay again or retry in a loop, and after that hand-off ends call `show_qr` once more. On `no_payment_found` after your press, hand the page over: `hand_to_owner` with that `persistentSessionId` and `payment` true. After the request is sent or the card is shown, re-read the open payment page with `read` and that `persistentSessionId`, never an evaluate, every 15 seconds for up to 10 minutes and post the order confirmation.
 
-### view-order-history
-View recent order history. Params: `{ maxResults?: number }`
+Never end a checkout by reporting a bug: hand the page over instead.
 
-### checkout
-Three phases. Params: `{ phase?: "review" | "pay" | "status", persistentSessionId?: string }`
-
-- `review` (default): reads the cart and the full total, goes to the payment-method page and stops there; the session stays open. Nothing is paid.
-- Then read the owner's saved payment preference first (your `api` tool: GET `/api/internal/payments/preference?site=<host>`; payments guide), then ask the person once: the items, the total including every fee, and "Blinkit". Paying always needs that one confirmation, even in the owner's own chat.
-- `pay` (optional; needs `persistentSessionId` from review: choosing UPI on the page yourself does the same): only after the yes. Selects UPI with payment capture on and returns `{ success, platform, captured, persistentSessionId }`: never a payment link. Then pay the preferred way (payments guide): with the preference you read before the yes, in this same persistent session (your `browser` tool's `act` and `read` with that `persistentSessionId`) choose UPI (or a gateway that names UPI), read the page again, and press Pay / Confirm / Place order once only when UPI is plainly the selected method, nothing else that pays is still ticked and the total is the one the person said yes to; otherwise ask with the page's options. When the page or the gateway offers a UPI ID option ("UPI ID", "Pay via UPI ID", "Enter UPI ID", "Add UPI ID") and there is a UPI ID to send the request to (the owner's saved one; in a group, only after the person chose the owner's UPI app), unless the saved preference is `upi_qr`, type it there and press that option's own verify / request button. That sends a payment request to the payer's UPI app and charges nothing by itself: tell them to approve it in their UPI app within the time shown. Otherwise (no UPI ID option, no UPI ID saved, or the person picks a QR) choose QR / "Show QR" and, right after your press, call your `browser` tool with action `show_qr`, that `persistentSessionId` and `wait` 15, before any hand-off: Flock never clicks, it reads the QR your press opened and posts the QR card itself, and you never paste a UPI link. One path per attempt: after a UPI ID request that expired or failed, offer a fresh request or the QR card, and for the QR card ask for a fresh payment screen: open the payment page anew and walk it to the QR again, or hand the page over. On `payment_blocked`, tell the person plainly "<site> blocks automated payment" with the total and the `payUrl`, and offer to hand them the page (`hand_to_owner` with that `persistentSessionId` and `payment` true) so they press Pay themselves; do not press Pay again or retry in a loop, and after that hand-off ends call `show_qr` once more. On `no_payment_found` after your press, hand the page over: `hand_to_owner` with that `persistentSessionId` and `payment` true.
-- `status`: reads the already-open payment page, `{ state: "paid" | "pending" | "failed", orderId? }`. Re-read it every 15 seconds for up to 10 minutes after the request is sent or the card is shown, then post the order confirmation.
-- Never end a checkout by reporting a bug: hand the page over instead.
+Once the payment page is open, do nothing else on the cart until the person's yes and the payment: going back to it reloads the cart and the payment page is lost.
 
 ## No App Handoff: Everything In Chat
 
@@ -85,7 +74,7 @@ Three phases. Params: `{ phase?: "review" | "pay" | "status", persistentSessionI
 When placing ANY new order or quoting a cart, the FIRST thing to do, before searching for items, is settle the delivery address:
 
 1. Use the address agreed with the family (the agent's own notes say which), or ask: "Which address should I deliver to?"
-2. With your `run_skill` tool, before any browser use: `list-addresses`, then `set-delivery-location` with that address. Use the browser for the address only when `set-delivery-location` fails twice for a reason other than sign-in: then open the header's location picker, click the saved address's own entry (by its text), and say so.
+2. Before searching, open the address control in the header, click the saved address's own entry (by its text), and check that the header now shows it. If it still shows another address, do not quote prices.
 3. Then search and fill the cart.
 
 **Rules:**
@@ -115,11 +104,9 @@ When the message came from a channel (Telegram, WhatsApp, etc.): identified by `
 
 ## Fees and savings
 
-Before the review step, while the cart is still being built:
+While the cart is still being built:
 - Report the delivery fee and whether free delivery is available
 - If the person is close to a free delivery threshold, suggest adding a low-cost item
-- Coupons are applied only before the review: the person's coupon wins, or a coupon Blinkit shows on the cart page itself (never hardcoded, never guessed)
+- Coupons are applied only before the payment page: the person's coupon wins, or a coupon Blinkit shows on the cart page itself (never hardcoded, never guessed)
 
-At the review, present the breakdown: subtotal, delivery fee, discount, and final total.
-
-Once the review is done, run nothing else on the cart until the person's yes and the pay step. `view-cart`, coupon reads and address reads between the review and the pay make the payment page unpayable: the cart is reloaded and the page the pay step needs is gone. Go straight from the person's yes to the payment walk (payments guide; the `pay` phase is optional).
+Before asking for the yes, present the breakdown: subtotal, delivery fee, discount, and final total.

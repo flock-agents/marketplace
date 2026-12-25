@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-25T05:22:21Z",
+  "updatedAt": "2026-12-25T00:00:00Z",
   "items": [
     {
       "slug": "linear",
@@ -260,7 +260,7 @@
       "slug": "zomato-blinkit",
       "type": "connector",
       "name": "Zomato Blinkit",
-      "description": "Search products, manage cart, and place grocery orders on Blinkit (by Zomato)",
+      "description": "Search products, manage cart, and place grocery orders on Blinkit, in the browser (by Zomato)",
       "author": "flock",
       "category": "integration",
       "tags": [
@@ -273,17 +273,17 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/zomato-blinkit",
-      "latestVersion": "1.4.5",
-      "latestTag": "zomato-blinkit-v1.4.5",
-      "minFlockVersion": "0.24.0",
+      "latestVersion": "1.5.0-beta.1",
+      "latestTag": "zomato-blinkit-v1.5.0-beta.1",
+      "minFlockVersion": "0.37.1-beta.8",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-25T00:00:00Z"
     },
     {
       "slug": "bigbasket",
       "type": "connector",
       "name": "BigBasket",
-      "description": "Search products, manage cart, and place grocery orders on BigBasket",
+      "description": "Search products, manage cart, and place grocery orders on BigBasket, in the browser",
       "author": "flock",
       "category": "integration",
       "tags": [
@@ -295,11 +295,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/bigbasket",
-      "latestVersion": "1.4.6",
-      "latestTag": "bigbasket-v1.4.6",
-      "minFlockVersion": "0.25.0",
+      "latestVersion": "1.5.0-beta.1",
+      "latestTag": "bigbasket-v1.5.0-beta.1",
+      "minFlockVersion": "0.37.1-beta.8",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-25T00:00:00Z"
     },
     {
       "slug": "amazon",
@@ -808,11 +808,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.9.0-beta.2",
-      "latestTag": "planner-v5.9.0-beta.2",
+      "latestVersion": "5.8.0",
+      "latestTag": "planner-v5.8.0",
       "minFlockVersion": "0.35.1",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-25T05:22:21Z"
+      "updatedAt": "2026-12-22T14:00:00Z"
     },
     {
       "slug": "tracker",

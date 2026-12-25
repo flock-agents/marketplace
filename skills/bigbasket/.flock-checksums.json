@@ -1,26 +1,12 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-17T09:30:00.000Z",
-  "sourceVersion": "1.4.6",
-  "sourceTag": "bigbasket-v1.4.6",
+  "generatedAt": "2026-12-25T00:00:00.000Z",
+  "sourceVersion": "1.5.0-beta.1",
+  "sourceTag": "bigbasket-v1.5.0-beta.1",
   "files": {
-    "CHANGELOG.md": "b55cfcdcf47ed4a271b33d50e30d66a061c4c9106ae57ae213f254310065794c",
+    "CHANGELOG.md": "4cd17e8060b72c36deaf2a9334b93bac066f0a3c7cf9c6989287381471ac104f",
     "icon.svg": "05865e6104573352015d59d9dde26a2379b99d1458183318959f4bf015b8a8c6",
-    "scripts/track-order.ts": "479803b93fd055c88cc061896029701c632bfed8394b3002030bdca00c5ba95b",
-    "scripts/search-products.ts": "0d17816bb250635fd4910e887b5409c7507b37f6d0931821d16621226a9af040",
-    "scripts/checkout.ts": "6c6ce2d1c39715c2f93f856d791a158fecee5df50b1570dccc5dc041a9839583",
-    "scripts/add-to-cart.ts": "78d2a29287bbf0ee0c8ba953b305a47e957bff5459f9a89480e3f24edf01ab7c",
-    "scripts/_bigbasket.ts": "a25450e8b03ebf1e6fbee650d233bfb5822f791aa319a6c88b6897b7418c2b4a",
-    "scripts/view-cart.ts": "e227355e782401ea95265c563b0b0ec651af6b8c5d83d10d7a779ffe353d8bd3",
-    "scripts/set-delivery-location.ts": "21ee7af729ff338ea87d27ad20e5b07693bf0a2a34231524901ddec93666a620",
-    "scripts/keep-alive.ts": "2abb8acf89f114e39decc07f721b3fda5e81edd7719b5168ae8fdb7bc8779151",
-    "scripts/remove-from-cart.ts": "cd0921f7275fa4d4e68904e3530aea8230ed74cea91e4203b9a49f0632f985e6",
-    "scripts/empty-cart.ts": "579a0055fe821a76d2e1dbd8c093b313dc8bd3074622f110afd710428ae91d06",
-    "scripts/list-addresses.ts": "ceeccd1154d50c4c5333e9a61a6c0eaaa1ef14d61b4f7109efb7e372e76c1436",
-    "scripts/view-order-history.ts": "d0d8b04ca4484ef76ac430f33a011c74e31b3fc34536c5af84849dfbf489e64b",
-    "scripts/_shop_run.ts": "f23bc894f144118cc3f7ea99683af55293963838adfe8d3af34cfbcabb83e450",
-    "scripts/_shop.ts": "3d0404219aff42398f74374327904e9b88b0c4e037a1dae8f1358aa9653b742a",
-    "flock.skill.json": "b7e92468017a6df9aeb039df9fed99278d07da7d09eb48db7e95e9777b15ea49",
-    "instructions.md": "222ad4ab20537e844e933c695735e7514a76244b0fcfb194b9617bc3815875b7"
+    "flock.skill.json": "5156094e62b8694941cc246f175bc3ceb874f6a0003e35a9dcdd737ba33fe963",
+    "instructions.md": "3b6da641faca47acec700f1f4ad1f6941989d1c82b6b8a3aabd97bf8ba70c974"
   }
 }
