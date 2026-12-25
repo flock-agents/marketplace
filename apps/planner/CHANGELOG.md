@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.9.0-beta.2
+## 5.9.0
 
 - A shop's past orders are read the way the shop's own connector says: with its functions or tools when it has them, else on its website, with the pages it names and what to do when one is missing. Before, BigBasket, Blinkit and Amazon were read by the "Grocery shop" skill, which does not know them.
 - A read that could not be done is no longer kept as "no orders". A missing page, an expired sign-in or an error is reported with `orders_page { failed }`: the read is `stopped` with its reason and is tried again before the next morning message. Only the shop itself saying there are none ends a read with no orders. Reads already kept as done with no orders are read again the same way, 3 months back.

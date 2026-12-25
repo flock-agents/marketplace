@@ -3,7 +3,7 @@
   "slug": "bigbasket",
   "icon": "icon.svg",
   "description": "Search products, manage cart, and place grocery orders on BigBasket, in the browser",
-  "version": "1.5.0-beta.1",
+  "version": "1.5.0",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -12,7 +12,7 @@
     "shopping",
     "bigbasket"
   ],
-  "minFlockVersion": "0.37.1-beta.8",
+  "minFlockVersion": "0.37.1",
   "tier": "installable",
   "requires": [
     {
