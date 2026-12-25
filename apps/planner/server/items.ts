@@ -7,7 +7,7 @@
 // and never name the app an item is bought on.
 import type { Hono } from "hono";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import { house, ingredients, item_events, items, order_lines, orders, products, slot_days, slot_dishes } from "./db/schema";
+import { house, ingredients, item_events, items, order_lines, orders, products, shop_reads, slot_days, slot_dishes } from "./db/schema";
 import { appOf, HISTORY_DAYS, KNOWN_APPS, TAG_TEXT, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
 import { getHouse, houseView, isObject, name, readUntil, refuse, words, writeRoutes, type Db, type Emit, type HistorySynced } from "./family";
@@ -308,6 +308,11 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
   const tdb = (tx: unknown) => tx as Db;
   const bumpHouse = (tx: Db, set: Partial<typeof house.$inferInsert>, by: string) =>
     tx.update(house).set({ ...set, ...stamp(by) }).where(eq(house.id, getHouse(tx).id)).returning().get();
+  /** Move how far `by` has read an app's orders to `to`, never back; the house's id when it moved. */
+  const moveRead = (tx: Db, key: string, by: string, to: string): string | null => {
+    const synced = houseView(getHouse(tx)).history_synced, was = readUntil(synced, key, by);
+    return was && was >= to ? null : bumpHouse(tx, { history_synced: JSON.stringify({ ...synced, [key]: { ...synced[key], [by]: to } }) }, by).id;
+  };
   const itemIds = () => new Set(db.select({ id: items.id }).from(items).all().map((r) => r.id));
   const op = (had: Set<string>, id: string) => (had.has(id) ? "update" : "insert") as "update" | "insert";
 
@@ -380,15 +385,10 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
       for (const [to, names] of sentAs) { const it = itemFor(tx, to); if (it) addAka(tx, it, ...names); }
       const rows = [...touched].map((id) => recomputeItem(tx, id, day));
       for (const r of rows) changed.set(r.id, ["items", r.id, op(had, r.id), by]);
-      if (kept.length) {
-        const synced = houseView(getHouse(tx)).history_synced;
-        const newest = kept[kept.length - 1].date;
-        const was = readTo(synced);
-        if (!was || was < newest) {
-          const h = bumpHouse(tx, { history_synced: JSON.stringify({ ...synced, [key]: { ...synced[key], [by]: newest } }) }, by);
-          changed.set(h.id, ["house", h.id, "update", by]);
-        }
-      }
+      // A shop the planner reads itself: only its read (shopReads.ts) knows whether an older order was left out, and moves this.
+      const readHere = tx.select({ id: shop_reads.id }).from(shop_reads).where(and(eq(shop_reads.app, app), eq(shop_reads.account, account ?? ""))).get();
+      const moved = kept.length && !readHere ? moveRead(tx, key, by, kept[kept.length - 1].date) : null;
+      if (moved) changed.set(moved, ["house", moved, "update", by]);
       return rows;
     });
     for (const c of changed.values()) emit(...c);
@@ -402,10 +402,13 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
 
   // read_until { app, account? }: how far this caller has read the app's orders (or that account of it), as
   // import_order_history answers it: YYYY-MM-DD, or null when nothing is read yet. Read-only: Flock asks it before and after
-  // each small order job; nothing is stamped or noted.
+  // each small order job; nothing is stamped or noted. The planner's own read moves it here, with `to` (no operation names it).
   write("/api/order-history/read-until", (b, by) => {
     const app = appOf(b.app) ?? refuse(`app must be one of: ${KNOWN_APPS.join(", ")}, or another grocery app`);
-    return { body: { read_until: readUntil(houseView(getHouse(db)).history_synced, historyKey(app, b.account).key, by) } };
+    const { key } = historyKey(app, b.account);
+    const moved = b.to == null ? null : moveRead(db, key, by, dateOf(b.to, "to"));
+    if (moved) emit("house", moved, "update", by);
+    return { body: { read_until: readUntil(houseView(getHouse(db)).history_synced, key, by) } };
   });
 
   // record_bought_outside { item, date? }: bought outside the apps ("from the kirana"): a purchase of the usual amount.
