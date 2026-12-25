@@ -75,12 +75,12 @@ add_events { events: [
 - `added_by`: the family member who asked you, for the whole call or on one event; the page shows "added by" them.
 - `members` is optional: each `{ name, emoji?, colour? }` is added, or changed when the name is there (colours: accent, info,
   success, warning, danger). Use it for people with no event of their own yet, or to give someone an emoji.
-- The same event sent again (same title, person, start time and day) changes the one there instead of adding a second.
+- It only adds. Never send an event again to change it (see below). When the answer lists `not_added`, send only those again.
 - The first call also clears the sample family and its sample week, which a new calendar starts with.
-- A call carries 16 KB at most: about 60 events. Answers `{ added, updated, members_added, samples_cleared, events }`.
+- A call carries 16 KB at most: about 60 events. Answers `{ added, members_added, samples_cleared, events }`.
 
-To change or remove one event later, tell the family to open it on the Week page, or change that one row
-(`/api/_data/events/<id>`). A repeating event is one row: changing it changes every week.
+To change one event later, use Flock's `event_put` with its `id` (from `get_events`); to call one off, `event_cancel` with the
+`id`. The family can also open it on the Week page. A repeating event is one event: changing it changes every week.
 
 ## Reading days ahead: `get_events`
 
