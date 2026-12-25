@@ -26,7 +26,7 @@ The user must:
 
 Do every job on BigBasket's website with your `browser` tool, on the signed-in session. This skill has no functions: never call it with `run_skill`.
 
-`open` with `session` `bigbasket` and the page's `url` gives a `persistentSessionId`; use it for every `act` and `read`, and `close` it when the job is done (browsing guide). Give several steps in one `act` when they follow each other, and read the page once after them.
+`open` with `session` `bigbasket` and the page's `url` gives a `persistentSessionId`; use it for every `act` and `read`, and `close` it when the job is done (browsing guide). When you hold more than one account for this shop, pass `account` too: the cart and the payment belong to the account you open. Give several steps in one `act` when they follow each other, and read the page once after them.
 
 ## Pages
 
@@ -39,7 +39,9 @@ These were right in December 2026 and are only a starting point:
 | Past orders | `https://www.bigbasket.com/member/active-orders/` ("My Orders", about the last 6 months). `/order/list` no longer exists |
 | Delivery address | The "Delivery in ..." control in the header opens the saved addresses |
 
-**When a page is missing or looks different,** the site has changed. Open the home page, find the job from its own menu (the account menu for orders) and carry on there. Never report "nothing found" from a missing page, a sign-in page or a page still loading. Say there are no orders, or that the cart is empty, only when the page itself says so. A sign-in page: ask them to sign in again.
+**When a page is missing or looks different,** the site has changed. Open the home page, find the job from its own menu (the account menu for orders) and carry on there. Never report "nothing found" from a missing page, a sign-in page or a page still loading. Say there are no orders, or that the cart is empty, only when the page itself says so.
+
+**A sign-in page** where the job should be means the sign-in has expired. Mark it once with your `api` tool: POST `/api/internal/browser-sessions/<the session's name>/mark-outdated` with body `{"agentId":"$FLOCK_AGENT_ID","reason":"signed out"}` (the name is `bigbasket` unless your sign-in for this shop has another). Then follow the connectors guide, "Missing or signed out".
 
 ## The jobs
 

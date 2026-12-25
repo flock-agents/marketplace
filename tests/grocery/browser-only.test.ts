@@ -34,6 +34,11 @@ for (const { slug, session, orders } of SHOPS) {
       expect(doc).toContain('Never report "nothing found" from a missing page');
     });
 
+    it("records an expired sign-in, and names the account when there are several", () => {
+      expect(doc).toContain("/mark-outdated");
+      expect(doc).toContain("When you hold more than one account for this shop, pass `account` too");
+    });
+
     it("never pays without the one yes", () => {
       expect(doc).toContain("Paying always needs that one yes");
     });
