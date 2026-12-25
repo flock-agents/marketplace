@@ -5,9 +5,8 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { FIELDS, FIELDS_SECTION, OPERATION_NAMES, agentOps } from "./agentOps";
 import { EVENT_FIELDS, MEMBER_FIELDS } from "./events";
-import { ITEM_FIELDS, PLAN_MESSAGE, STEP_FIELDS } from "./calendar";
-import { EVENT_TYPES, kindTable } from "./kinds";
-import { routines } from "./routines";
+import { ITEM_FIELDS, STEP_FIELDS } from "./calendar";
+import { kindTable } from "./kinds";
 import { boot } from "./testkit";
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
@@ -68,30 +67,24 @@ describe("the agent's interface", () => {
       ["Skating class", null, "Shiva"], ["Skating class", null, "Shiva"], ["Art class", null, "Shiva"], ["Dentist", 60, "Shiva"], ["Grandma's birthday", null, "Shiva"]]);
   });
 
-  it("says the calendar holds events, to-dos come from plan-prep, never a reminder row, and what the app sends itself", () => {
+  it("says the calendar holds events, Flock prepares them, and never a reminder row", () => {
     for (const text of [guide.replace(/\s+/g, " "), instructions]) {
       expect(text).toContain("add_events");
-      expect(text).toContain("plan_done");
+      expect(text.replace(/\*/g, "")).toMatch(/Flock (itself )?prepares the/);
       expect(text).toMatch(/[Nn]ever write events, members or to-dos|never write events or members/);
       expect(text).toMatch(/never (make )?a reminder row/);
-      expect(text).toMatch(/when (they|nudges) come due/);
       expect(text).not.toMatch(/evening before"? reminder|reminder: "evening before"/);
     }
     expect(guide).toContain("## The calendar holds events");
-    expect(guide).toContain("## What the app wakes you for");
+    expect(guide).toContain("## What Flock does for these events");
     expect(instructions.length).toBeLessThanOrEqual(1400);
-    for (const t of [guide, instructions, prompt, ...operations.map((o) => o.description)]) expect(t).not.toContain("—");
+    for (const t of [guide, instructions, ...operations.map((o) => o.description)]) expect(t).not.toContain("—");
   });
 
-  it("the routines the manifest names have their handlers, run by the app; plan-prep carries the planning prompt", () => {
-    expect(manifest.routines.map((r: any) => r.id)).toEqual(["due-reminders", "plan-prep", "trip-offer"]);
-    expect(manifest.routines[0]).toMatchObject({ id: "due-reminders", handler: "due-reminders", executionMode: "app-relay", trigger: { type: "schedule", cron: "5 0 * * *" },
-      postWhen: "always" });   // Flock's own words for the default ("if_new") would invite silence on a reminder
-    expect(manifest.routines[1]).toMatchObject({ id: "plan-prep", handler: "plan-prep", executionMode: "app-relay", trigger: { type: "schedule", cron: "20 6 * * *" } });
-    expect(manifest.routines[1].prompt).toBe(prompt.trimEnd());
-    expect(Object.keys(routines).sort()).toEqual(["due-reminders", "plan-prep", "trip-offer"]);
-    expect(manifest.routines[2]).toMatchObject({ id: "trip-offer", handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 9 * * *" } });
-    for (const r of manifest.routines) expect(r.description).not.toContain("evening before");
+  it("declares an empty routine list, so Flock takes an older version's routines away, and needs a Flock that prepares", () => {
+    expect(manifest.routines).toEqual([]);   // a missing list would leave them running
+    expect(manifest.minFlockVersion).toBe("0.37.1-beta.9");
+    for (const t of [instructions, guide]) expect(t).not.toMatch(/plan-prep|wakes you when/);
   });
 
   // 4.3.0 (owner 2026-12-10): a second person's setup comes from the app's own status, one question at a time, not from
@@ -101,10 +94,9 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "setup_answered"] });
     for (const op of manifest.agentInterface.setup.joiner.tools) expect(operations.map((o) => o.name), op).toContain(op);
     expect(manifest.agentInterface.setup).toMatchObject({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
-    expect(manifest.version).toBe("4.4.6-beta.1");
+    expect(manifest.version).toBe("4.5.0-beta.1");
     // Not customizable (soft-and-hard app updates, 2026-12-16): every copy runs this code.
     expect(manifest.customizable).toBe(false);
-    expect(manifest.minFlockVersion).toBe("0.37.1");
   });
 
   // 3.6.1 (Butler 1.13.0: its SOUL is personality only): the Butler always has these instructions, so the reminder
@@ -117,32 +109,17 @@ describe("the agent's interface", () => {
     expect(g).toContain('**A trip asked for in chat** is the same: a new Trip Planner at once, with `member_choose_help { app: "trip-planner", new_copy: true, name }`, never a plan, a card or a mini app in the chat.');
   });
 
-  it("the app hands over facts and posts nothing itself: the words are the agent's, and a reminder is always told (owner 2026-12-21)", () => {
+  it("the app posts nothing itself, and an open trip offer is still answered as before", () => {
     const g = guide.replace(/\s+/g, " ");
     expect(manifest.chat).toEqual({ placement: "side" });   // no chat.say
-    expect(instructions).toContain("with the facts: tell each one, in your own words");
     for (const t of [instructions, g, FIELDS_SECTION, ...manifest.agentInterface.operations.map((o: { description: string }) => o.description)]) expect(t).not.toMatch(/word for word|as it is to/);
-    expect(g).toContain("Tell every one of them: a reminder is never yours to leave out. The words are yours; names, dates, times and places stay as given.");
-    expect(manifest.routines[0].description).toContain("Every reminder is told; the agent words it.");
-    expect(manifest.routines[0].description).not.toContain("leaves out");
-    expect(g).toContain("tell the family you can keep a trip dashboard for it, if and how you judge best, and never ask twice about the same trip.");
     expect(g).toContain("match the trip they mean, and store the answer with `trip_offer_answer`");
     expect(g).toContain("Yes: make that trip's app at once, as its `next` says, one per offer, in that chat");
     expect(g).toContain("Not now, or anything else: answer no and say nothing more.");
     for (const t of [guide, desc("trip_offer_answer"), desc("trip_offers"), FIELDS_SECTION]) expect(t).not.toContain("trip-offer wake");
   });
 
-  it("plan-prep never posts: its final reply is exactly NOTHING_NEW, never a bookkeeping line (owner 2026-11-29)", () => {
-    expect(prompt).toContain("end your turn with exactly `NOTHING_NEW`");
-    expect(prompt).not.toContain("Planned 3 events");
-    expect(PLAN_MESSAGE).toContain("reply exactly NOTHING_NEW");
-  });
-
-  it("the planning prompt is Calendar Desk's rules for a family: the kinds table as plan_done checks it, ties first, never ask", () => {
-    for (const w of ["buy", "pay", "sign and return", "send", "book", "collect", "Nothing is the usual answer", "At most 3 steps", "plan_done", "planId", "show_from", "closed",
-      "GET /api/internal/todos", "PATCH /api/internal/todos/<id>", "**Long lead.**", "You never ask", "SAME `key`", "covered by a TODO"]) expect(prompt, w).toContain(w);
+  it("the planning prompt kept for the evals shows the kinds table as plan_done checks it", () => {
     expect(prompt).toContain(`<!-- kinds -->\n${kindTable()}\n<!-- /kinds -->`);
-    for (const t of EVENT_TYPES) expect(prompt, t).toContain(`\`${t}\``);
-    for (const k of ["sign-and-return", "buy-for-event", "send-to-school", "payment", "documents", "gift"]) expect(prompt, k).toContain(`\`${k}\``);
   });
 });

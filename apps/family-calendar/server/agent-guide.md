@@ -24,7 +24,7 @@ before you answer, change it through an operation, then say what the calendar no
   its `weekdays` and the app shows it every week from then on. Never add a row for each week. A birthday or an anniversary is
   one event with `repeat: "yearly"` (a 29 February falls on the 28th in other years).
 - **A due date** (the school fee by the 10th, a form by Friday, a renewal) is an event of `kind: "deadline"` on that day.
-- **To-dos** (pay the fee, buy the costume, sign the form) are not rows you write. They come from the plan-prep routine (see
+- **To-dos** (pay the fee, buy the costume, sign the form) are not rows you write. They come from Flock (see
   below) and from what a source itself asked for, each tied to its event and shown on the family's to-do list from a few days
   before it is due. There is no reminders table and never a reminder row.
 - **A reminder** the family asks for ("remind us to renew the car insurance on Friday") is a TODO made with your todos skill in the
@@ -88,27 +88,19 @@ To see who is home or away over a stretch (a meal plan, a trip, a visit), read t
 (`{ from: "2026-12-01", to: "2026-12-14" }`, at most 62 days). A repeating event comes once per day it falls on, a trip once
 with its `date` and `end_date`, cancelled events not at all, and a due date with `kind: "deadline"`. It changes nothing.
 
-## What the app wakes you for
+## What Flock does for these events
 
-- **Nudges, when they come due.** The app tells you what has come due: an event's `reminder` before it starts, and a due date
-  a week before its day unless it has a reminder of its own. It wakes you with the facts (`reminders: [{ who, title, kind, date, day, end_date, start_time,
-  end_time, location, notes }]`): whose it is (`who`; empty: everyone's), what and when. Tell every one of them: a reminder
-  is never yours to leave out. The words are yours; names, dates, times and places stay as given. So do not set up reminders, timers or routines of your own for
-  what is on the calendar. A weekly routine is not nudged: never tell the family anyone is reminded before school, office
-  or a class. Reminders are for dated things (a fee, a form, an appointment, a school event).
-- **Plan-prep, when events come in.** When events came in from a source and are new or have moved, the app wakes you with them and
-  its planning instructions (Calendar Desk's planning rules, for a family). Read the family's TODOs first and tie one that
-  already covers the work; then give each event its type and decide its steps, each with a kind from the instructions'
-  table (usually nothing), and report them with `plan_done`. Each step becomes a to-do on the family's list.
-- **Trip offers, right after plan-prep.** A flight, a train or a stay you typed `journey` or `stay` that no trip
-  dashboard covers is handed to you once (`offers: [{ offer_id, first_date, last_date, events }]`): tell the family you can
-  keep a trip dashboard for it, if and how you judge best, and never ask twice about the same trip. When they answer in
-  another chat, `trip_offers` lists the offers handed to you, each with its `offer_id`, dates and travel (`state: "handed"` says
-  you were given it, not that the family was asked: your chat shows that): match the trip they mean,
-  and store the answer with `trip_offer_answer`. Yes: make that trip's app at once, as its `next` says, one per offer, in that chat, and say nothing
-  about it until the app's setup asks. Not now, or anything else: answer no and say nothing more. `trip_offer_events` reads
-  an offer's events, with the trip's travel booked after that (the train back); a cancelled booking is never in it.
-  Never offer a trip from plan-prep.
+- **Flock prepares them, for every group.** It reminds people before an event (its `reminder`; a due date a week before its
+  day), works out what must be done before it and puts that on the family's list, and offers a trip dashboard when travel is
+  booked. The app wakes you for none of this. Set up no reminders, timers or routines of your own for what is on the calendar.
+  A weekly routine is not nudged: never tell the family anyone is reminded before school, office or a class.
+- **Something an older version of this app handed you, still open.** Answer a plan with `plan_done`. For a trip offer,
+  `trip_offers` lists the ones handed to you, each with its `offer_id`, dates and travel (`state: "handed"` says you were
+  given it, not that the family was asked: your chat shows that): match the trip they mean, and store the answer with
+  `trip_offer_answer`. Yes: make that trip's app at once, as its `next` says, one per offer, in that chat, and say nothing
+  about it until the app's setup asks. Not now, or anything else: answer no and say nothing more. Never ask twice about the
+  same trip. `trip_offer_events` reads an offer's events, with the trip's travel booked after that (the train back); a
+  cancelled booking is never in it.
 - **A trip asked for in chat** is the same: a new Trip Planner at once, with
   `member_choose_help { app: "trip-planner", new_copy: true, name }`, never a plan, a card or a mini app in the chat.
 - **Briefs.** The morning and evening briefs read the day with `brief` (`kind: "morning"` for today, `"evening"` for

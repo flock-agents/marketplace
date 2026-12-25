@@ -5,7 +5,7 @@ process.env.APP_DATA_DIR = mkdtempSync(join(tmpdir(), "calendar-desk-own-"));
 const S = await import("../store");
 const P = await import("../planning-store");
 const { ops } = await import("../ops");
-const { calendarDeskHooks } = await import("../lifecycle");
+const { runReads } = await import("../reads");
 
 const ctx = { platform: { configured: true } as unknown as PlatformContext, agentId: "pa" };
 const call = (name: string, p: Record<string, unknown>): Promise<any> => ops[name]!(p, ctx as any) as any;
@@ -175,8 +175,8 @@ describe("the PA's own events", () => {
 describe("fact events are no longer synced", () => {
   const fact = { id: 7, content: "Passport renewal appointment.", kind: "event", dateRole: "appointment", when: null, validFrom: null, validUntil: null, salience: 0.8, domain: null, sourceLink: null, entityIds: [], recordedAt: "2026-10-04T00:00:00.000Z", eventDate: "2026-10-20", eventTime: null, accountId: null };
   const platform = () => ({ configured: true, appId: "calendar-desk", connectors: { exec: async () => ok({ ok: true, events: [] }) }, memory: { eventFacts: async () => ok({ facts: [fact], snapshot: true }), factsSince: async () => ok({ facts: [], nextSince: "" }), search: async () => ok({ facts: [] }) }, intents: { publish: async () => ok(undefined) } }) as unknown as PlatformContext;
-  test("tick no longer creates fact events", async () => {
-    await calendarDeskHooks.tick!({ readRoutines: [], platform: platform(), now: () => new Date(2026, 9, 5, 10, 0) } as any);
+  test("a read creates no fact events", async () => {
+    await runReads(platform(), new Date(2026, 9, 5, 10, 0));
     expect(S.listFactEvents()).toHaveLength(0);
   });
   test("refresh_calendar no longer reports or syncs facts", async () => {
@@ -189,7 +189,7 @@ describe("fact events are no longer synced", () => {
     S.upsertFactEvent({ accountId: "a", factId: 6, title: "Old", localDate: "2000-01-01", startAt: null, sourceLink: null }, 1);
     const p = platform();
     (p.memory as any).eventFacts = async () => ok({ facts: [{ ...fact, id: 5 }, { ...fact, id: 6 }], snapshot: true });
-    await calendarDeskHooks.tick!({ readRoutines: [], platform: p, now: () => new Date(2026, 9, 5, 10, 0) } as any);
+    await runReads(p, new Date(2026, 9, 5, 10, 0));
     expect((await call("list_upcoming", { days: 36500 })).items.map((i: any) => [i.eventKey, i.source])).toEqual([["fact:5", "fact"]]);
     expect(S.listFactEvents()).toHaveLength(2);
   });

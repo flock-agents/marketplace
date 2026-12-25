@@ -1,4 +1,4 @@
-// Shared setup for the server tests of the agent's operations and the routines: the real kit on a real database in memory,
+// Shared setup for the server tests of the agent's operations: the real kit on a real database in memory,
 // with the app's routes, the agent's operations as Flock relays them, an HTTP caller that is the owner, a raw read, and a
 // stand-in for Flock's to-do list (the SDK's tasks.publish / withdraw / list) that records every call.
 import { afterAll } from "bun:test";
@@ -11,9 +11,10 @@ import * as schema from "./db/schema";
 import { seed as sampleSeed } from "./db/seed";
 import { agentOps, closest } from "./agentOps";
 import { guardEventTable, mountEventRoutes } from "./events";
-import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES } from "./calendar";
-import { migrateToStore } from "./store-migrate";
-import { type AdoptStep, type StoreEvent, type StorePutItem, type StorePutOptions } from "./store";
+import { type Cal, ensureInternalTables, INTERNAL_TABLES, markTripOfferHanded, planPrep, PRIVATE_TABLES, tripOffersDue, type Wake } from "./calendar";
+import { ensureMigrated, migrateToStore } from "./store-migrate";
+import { storePlanPrep, storeTravel } from "./store-prep";
+import { type AdoptStep, type StoreEvent, storeOf, type StorePutItem, type StorePutOptions } from "./store";
 
 export type TaskRow = { sourceRef: string; status: "open" | "done" | "dismissed"; withdrawn?: true; title: string; due: number | null; dueTimed: boolean; showFrom: number | null; updatedAt: number };
 
@@ -267,4 +268,24 @@ export async function boot(opts: { seed?: boolean; now?: () => Date; store?: Ret
   /** Move the app's clock. */
   const setNow = (d: Date) => { clock = () => d; };
   return { kit, hono, owner, viewer, op, rows, tasks, now, setNow, cal, store: opts.store ?? null };
+}
+
+/** A plan and a handing over of trip offers as an older version's routines made them: plan_done and the trip offer operations
+ *  still answer what was open when the app was updated. */
+type OldRun = { kit: any; platform?: any; wakeAgent: Wake };
+const calFor = (ctx: OldRun, now: Date): Cal => ({ kit: ctx.kit, now: () => now, platform: () => ctx.platform ?? null, ...(ctx.platform?.appId ? { appId: ctx.platform.appId } : {}) }) as Cal;
+export async function oldPlanRun(ctx: OldRun, now: Date = new Date()): Promise<void> {
+  const cal = calFor(ctx, now), store = storeOf(ctx.platform);
+  if (store) await ensureMigrated(cal);
+  await (store ? storePlanPrep(cal, store, ctx.wakeAgent) : planPrep(cal, ctx.wakeAgent));
+}
+export async function oldOfferRun(ctx: OldRun, now: Date = new Date()): Promise<void> {
+  const cal = calFor(ctx, now), store = storeOf(ctx.platform);
+  const snap = store ? await storeTravel(cal, store) : undefined;
+  if (snap === null) return;   // Flock did not answer: the offers wait
+  const due = tripOffersDue(cal, snap);
+  if (!due.length) return;
+  const r = await ctx.wakeAgent("trip offers", { offers: due });
+  if (!r.ok) throw new Error(`the agent was not woken: ${r.reason}`);
+  markTripOfferHanded(ctx.kit.sqlite, due.map((o) => o.offer_id), now.getTime());
 }

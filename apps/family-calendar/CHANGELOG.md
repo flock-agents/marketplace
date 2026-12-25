@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.5.0-beta.1
+
+Flock prepares the events now, so the app's own routines are gone (2026-12-25). Needs Flock 0.37.1-beta.9.
+
+- **No routines.** "Reminders", "Plan what to do before events" and "Offer a trip dashboard" go away on the update. Flock does all three itself, for every group, with or without a calendar app. One that was switched off here is done by Flock.
+- **Nothing asked before is lost.** A plan or a trip offer still open when the app updates can still be answered (`plan_done`, `trip_offer_answer`).
+- The jobs the older version left with Flock are cancelled at the first start.
+
 ## 4.4.6-beta.1
 
 The brief says every change, and only decided things go on the calendar (one shared event, 2026-12-24).

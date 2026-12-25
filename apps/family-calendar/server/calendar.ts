@@ -1,5 +1,5 @@
 // Family Calendar 3.0's own logic beside the kit's data routes: events imported from sources (import_events), their to-dos on
-// Flock's list (the SDK's tasks.publish / withdraw), the prep plan (the plan-prep routine and plan_done) and the brief. The
+// Flock's list (the SDK's tasks.publish / withdraw), the prep plan (plan_done, for a plan an older version left open) and the brief. The
 // contract these follow: docs/specs/2026-11-22-family-calendar-3-contract.md (marketplace repo).
 //
 // To-dos are kept here too (the private `todos` table), and Flock is told after each write: a row with `synced = 0` is one
@@ -791,7 +791,7 @@ export { nextOccurrence };
 
 // ---- Trip offers ------------------------------------------------------------------------------------------------------------
 // After plan_done types an event `journey` or `stay`, travel no trip covers gets an offer of a trip dashboard (the internal
-// `trip_offers` table): the trip-offer routine (routines.ts) tells the agent once, in a wake of its own, and the
+// `trip_offers` table): an older version's trip-offer routine told the agent once, in a wake of its own, and the
 // answer is stored here. Plan-prep itself never asks.
 
 /** `handed`: given to the agent; whether it told the family is the agent's, so the app never calls it asked. `asked`: the line a

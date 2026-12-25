@@ -17,9 +17,8 @@ import { CASES, MEMBERS, TODAY, type PlanCase } from "./plan-cases";
 import { EVENT_TYPES, kindSpec, type EventType } from "../../server/kinds";
 
 const ROOT = join(import.meta.dir, "..", "..");
-const manifest = JSON.parse(readFileSync(join(ROOT, "flock.app.json"), "utf8"));
-const routine = manifest.routines.find((r: { id: string }) => r.id === "plan-prep");
-const PROMPT: string = routine.prompt;
+// The app sends this prompt no more (Flock prepares events since 4.5.0); it is kept with its cases as a record of the rules.
+const PROMPT = readFileSync(join(ROOT, "server", "plan-prep-prompt.md"), "utf8").trimEnd();
 // The handler's message (server/calendar.ts PLAN_MESSAGE), read from the source so the two never drift.
 const PLAN_MESSAGE = /export const PLAN_MESSAGE = "([^"]+)"/.exec(readFileSync(join(ROOT, "server", "calendar.ts"), "utf8"))![1];
 
@@ -45,7 +44,7 @@ type Event = PlanCase["event"] & { ref: string; event: string; id: string };
 /** The wake as Flock sends it (the routine's prompt, the handler's message, the data), then the GET's reply as the harness gives it. */
 function wake(planId: string, events: Event[], habits: PlanCase["habits"], todos: NonNullable<PlanCase["todos"]>): string {
   const payload = { planId, appId: APP, today: TODAY, nowLocal: "10:00", timezone: "Asia/Kolkata", members: MEMBERS, habits: habits ?? {}, events };
-  return `[Scheduled Task: ${routine.name}] ${PROMPT}\n\n${PLAN_MESSAGE}\n\nData from the app:\n\`\`\`json\n${JSON.stringify(payload, null, 2)}\n\`\`\``
+  return `[Scheduled Task: Plan what to do before events] ${PROMPT}\n\n${PLAN_MESSAGE}\n\nData from the app:\n\`\`\`json\n${JSON.stringify(payload, null, 2)}\n\`\`\``
     + `\n\nReply to \`GET /api/internal/todos\`:\n\`\`\`json\n${JSON.stringify({ todos }, null, 2)}\n\`\`\``;
 }
 

@@ -102,11 +102,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "4.4.6-beta.1",
-      "latestTag": "family-calendar-v4.4.6-beta.1",
-      "minFlockVersion": "0.37.1",
+      "latestVersion": "4.5.0-beta.1",
+      "latestTag": "family-calendar-v4.5.0-beta.1",
+      "minFlockVersion": "0.37.1-beta.9",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-24T16:00:00Z"
+      "updatedAt": "2026-12-25T16:00:00Z"
     },
     {
       "slug": "family-butler",
@@ -463,7 +463,7 @@
       "usage": "app",
       "name": "Private Calendar",
       "description": "Reads your Google Calendar into your calendar in Flock and sends a prep note before meetings. Nothing is written back to Google",
-      "about": "Reads your Google Calendar into your calendar in Flock and sends a short prep note before your meetings.",
+      "about": "Reads your Google Calendar into your calendar in Flock, where Flock prepares you for what is coming.",
       "audience": "personal",
       "author": "flock",
       "category": "productivity",
@@ -475,9 +475,9 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/calendar-desk",
-      "latestVersion": "3.1.3-beta.1",
-      "latestTag": "calendar-desk-v3.1.3-beta.1",
-      "minFlockVersion": "0.32.0",
+      "latestVersion": "3.2.0-beta.1",
+      "latestTag": "calendar-desk-v3.2.0-beta.1",
+      "minFlockVersion": "0.37.1-beta.9",
       "personalAssistant": {
         "always": true,
         "useCase": "calendar",
@@ -493,7 +493,7 @@
         "order": 30
       },
       "publishedAt": "2026-10-03T00:00:00Z",
-      "updatedAt": "2026-12-24T16:00:00Z"
+      "updatedAt": "2026-12-25T16:00:00Z"
     },
     {
       "slug": "slack-assistant",
@@ -732,11 +732,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.13.3",
-      "latestTag": "trip-planner-v0.13.3",
-      "minFlockVersion": "0.35.1",
+      "latestVersion": "0.14.0-beta.1",
+      "latestTag": "trip-planner-v0.14.0-beta.1",
+      "minFlockVersion": "0.37.1-beta.9",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-22T14:00:00Z"
+      "updatedAt": "2026-12-25T16:00:00Z"
     },
     {
       "slug": "money",
