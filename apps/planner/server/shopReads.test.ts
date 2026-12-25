@@ -193,6 +193,29 @@ describe("a connection with a recipe: listed and read in code", () => {
     expect(await status()).toMatchObject({ state: "done" });
   });
 
+  it("an order that does not open is passed only when a shop read opened a newer one, and only 12 hours on", async () => {
+    const X = v7(daysBack(6), 1), N = v7(daysBack(3), 2);
+    const { shop } = connector([[N, X], []], { failDetail: new Set([X]) });
+    let now = new Date(2026, 11, 11, 23, 50);
+    const k = await boot({ now: () => now, model, shop });
+    // The newer order is in the planner from its own cart: no shop read opened it.
+    await k.op("import_order_history", { app: "examplemart", orders: [{ date: daysBack(3), order_ref: N, items: [{ item: "rice", product: "Rice", group: "monthly" }] }] }, "another-agent");
+    k.kit.sqlite.query("UPDATE item_events SET order_id = 'o1'").run();
+    const point = async () => (await k.op("read_until", { app: "examplemart" })).read_until;
+    await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
+    await k.reads.idle();
+    const again = async (at: Date) => { now = at; await k.op("read_orders", { app: "examplemart" }); await k.reads.idle(); };
+    await again(new Date(2026, 11, 12, 12));
+    await again(new Date(2026, 11, 13, 23, 50));
+    expect(await point()).toBeNull();
+    // Now as if a shop read had opened it: 20 minutes on, across midnight, is too soon; 12 hours on is not.
+    k.kit.sqlite.query("UPDATE item_events SET order_id = NULL").run();
+    await again(new Date(2026, 11, 14, 0, 10));
+    expect(await point()).toBeNull();
+    await again(new Date(2026, 11, 14, 12, 10));
+    expect(await point()).toBe(daysBack(3));
+  });
+
   it("a shop where no order opens stops after two, and passes none of them however often it is read", async () => {
     const ids = [1, 2, 3, 4, 5].map((n) => v7(daysBack(10 - n), n));
     const { shop, calls } = connector([[...ids].reverse(), []], { failDetail: new Set(ids) });

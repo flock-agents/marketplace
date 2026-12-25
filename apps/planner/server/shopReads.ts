@@ -15,8 +15,8 @@
 // Items a page job read are imported with their page. The other orders are opened once the whole list is read, oldest first, in
 // batches of 3, then what a batch left out one order a step; two that do not open end the read. An order already in the
 // planner is not opened again. Only the read moves the read point (items.ts), over orders it brought: a page or an order that
-// could not be read holds it, and is tried again the next day; failing then too, it is passed (an order, only once a newer one
-// did open: until then the shop may be what fails). A step with no answer in 25 minutes has failed (its limit is a one-off Flock job, `shop-step:<read>`, set before the job is woken); so has
+// could not be read holds it, and is tried again; failing 12 hours or more later too, it is passed (an order, only once a shop read
+// opened a newer one: until then the shop may be what fails). A step with no answer in 25 minutes has failed (its limit is a one-off Flock job, `shop-step:<read>`, set before the job is woken); so has
 // a job that Flock says ended with no answer (its agent-job.ended event, heard while a read is out), so the retry runs at
 // once. A read is held busy while it runs, so a sleeping Flock never cuts it short.
 import type { Hono } from "hono";
@@ -24,7 +24,7 @@ import { and, eq } from "drizzle-orm";
 import { item_events, shop_reads } from "./db/schema";
 import { appOf } from "./db/constants";
 import { refuse, writeRoutes, name as nameOf, type Db, type Emit } from "./family";
-import { onImport } from "./ordersRead";
+import { onImport, ORDERS_FRESH_MS } from "./ordersRead";
 import { pageOrderItems } from "./items";
 import type { ModelCall } from "./model";
 import type { Answer, AppJobs } from "./platform";
@@ -242,6 +242,12 @@ function cutDetail(v: unknown): unknown {
   return s.length <= DETAIL_MAX_CHARS ? v : s.slice(0, DETAIL_MAX_CHARS);
 }
 
+/** Why a read stopped (stopped_reason): the page or the orders it could not read, and those read back from it. */
+const pageFailed = (page: number, why: string) => `page ${page} of the orders could not be read: ${why}`;
+const ordersFailed = (ids: string[]) => `order ${ids.join(", ")} could not be read`;
+const failedBefore = (reason: string) => ({ laterPage: /^page (?!1\b)/.test(reason),
+  orders: /order (\S+(?:, \S+)*) could not be read$/.exec(reason)?.[1].split(", ") ?? [] });
+
 // --- the loop ---------------------------------------------------------------------------------------------------------
 
 export type ShopReadDeps = { platform: () => ShopPlatform | null; model: ModelCall; now: () => Date; hono: () => Hono<any>;
@@ -307,7 +313,7 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
   }
   const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-  /** `before`: why the read of an earlier day stopped, "" for none; what it could not read and this one cannot either is passed. */
+  /** `before`: why the last read stopped, "" for none or one under 12 hours ago; what it could not read and this one cannot either is passed. */
   async function run(row: Row, before: string): Promise<void> {
     const how = howOf(row)!;
     const job: Job = { readId: row.id, app: row.app, name: clean(row.name, 40) ?? row.app, account: row.account, accountName: clean(row.account_name, 40), skill: safeId(row.skill), how };
@@ -329,9 +335,11 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
         (await call("/api/order-history", { app: row.app, ...acct, orders: orders.map((o) => ({ date: o.date ?? fallbackDay, order_ref: refFor(o), items: itemsFor(o) })) }, row.agent)).status === 200;
       /** The listed orders that are dealt with: in the planner (from before, or by this read), or passed. */
       const got = new Set<string>();
-      const inPlanner = (o: Listed) => db.select({ account: item_events.account }).from(item_events).where(and(eq(item_events.app, row.app), eq(item_events.order_ref, o.ref ?? o.id))).all()
-        .some((e) => !e.account || !row.account || e.account === row.account);
-      const keep = (orders: Listed[]) => { for (const o of orders) got.add(o.id); imported += orders.length; set(row.id, { imported }); };
+      /** Those a shop read brought, now or before (a purchase from the planner's own cart has an order_id): the shop does open orders. */
+      const opened = new Set<string>();
+      const inPlanner = (o: Listed) => db.select({ account: item_events.account, order_id: item_events.order_id }).from(item_events).where(and(eq(item_events.app, row.app), eq(item_events.order_ref, o.ref ?? o.id))).all()
+        .filter((e) => !e.account || !row.account || e.account === row.account);
+      const keep = (orders: Listed[]) => { for (const o of orders) { got.add(o.id); opened.add(o.id); } imported += orders.length; set(row.id, { imported }); };
       const seen = new Set<string>();
       /** Take a page's orders: whether the list goes on. An order seen before ends a recipe's list; a page
        *  job's page (which may go on from the middle of a list) ends it only when it brings no order not seen before. */
@@ -343,7 +351,9 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
           seen.add(o.id);
           if (o.date && o.date < since) { more = false; continue; }
           taken.push(o);
-          if (inPlanner(o)) got.add(o.id);
+          const had = inPlanner(o);
+          if (had.length) got.add(o.id);
+          if (had.some((e) => !e.order_id)) opened.add(o.id);
         }
         listed.push(...taken);
         if (repeat && (recipe || !taken.length)) more = false;
@@ -358,9 +368,9 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
           let r = await list();
           if (!r.ok && page > 1) r = await list();
           pages = page;
-          if (!r.ok) { stopped = `page ${page} of the orders could not be read: ${clean(r.reason, 120) ?? "failed"}`; break; }
+          if (!r.ok) { stopped = pageFailed(page, clean(r.reason, 120) ?? "failed"); break; }
           const raw = at(answerOf(r.data), recipe.ordersAt);
-          if (!Array.isArray(raw)) { stopped = `page ${page}'s answer has no orders list at ${recipe.ordersAt}`; break; }
+          if (!Array.isArray(raw)) { stopped = pageFailed(page, `no orders list at ${recipe.ordersAt}`); break; }
           const orders = raw.flatMap((e): Listed[] => {
             if (!isObject(e)) return [];
             if (recipe.skipStatus && recipe.skipStatus.values.includes(String(at(e, recipe.skipStatus.field)))) return [];
@@ -377,13 +387,13 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
           // shop works) and does not say a second try cannot help. The second job is told what the first one said.
           for (let attempt = 0; attempt < 2 && (!answer || (answer.failed && answer.retry && page > 1)); attempt++) {
             const key = `${row.id}:${page}`, failed: string | null = (answer as PageAnswer | null)?.failed ?? null;
-            const got = new Promise<PageAnswer>((r) => pageWaiters.set(key, r));
-            try { answer = await step<PageAnswer | null>(platform, row.id, () => platform.wake(row.routine ?? "", pageJobText(job, page, next, since, failed), { queueKey, read: row.id, page }, { fresh: true }), got, null); }
+            const answered = new Promise<PageAnswer>((r) => pageWaiters.set(key, r));
+            try { answer = await step<PageAnswer | null>(platform, row.id, () => platform.wake(row.routine ?? "", pageJobText(job, page, next, since, failed), { queueKey, read: row.id, page }, { fresh: true }), answered, null); }
             finally { pageWaiters.delete(key); }
           }
           pages = page;
-          if (!answer) { stopped = `page ${page} of the orders got no answer`; break; }
-          if (answer.failed) { stopped = `page ${page} of the orders could not be read: ${answer.failed}`; break; }
+          if (!answer) { stopped = pageFailed(page, "no answer"); break; }
+          if (answer.failed) { stopped = pageFailed(page, answer.failed); break; }
           next = answer.next;
           const more = take(answer.orders);
           const read = listed.filter((o) => o.items && !got.has(o.id));
@@ -406,9 +416,9 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
             details.push({ id: o.id, detail: cutDetail(ans) });
             const f = refOf(ans); if (f) refs.set(o.id, f);
           }
-          const opened = batch.filter((o) => details.some((d) => d.id === o.id));
-          const lines = opened.length ? await itemsOf(deps.model, details) : null;
-          return lines && await importOrders(opened, (o) => lines.get(o.id) ?? [], (o) => refs.get(o.id) ?? o.id) ? batch.filter((o) => !opened.includes(o)) : batch;
+          const shown = batch.filter((o) => details.some((d) => d.id === o.id));
+          const lines = shown.length ? await itemsOf(deps.model, details) : null;
+          return lines && await importOrders(shown, (o) => lines.get(o.id) ?? [], (o) => refs.get(o.id) ?? o.id) ? batch.filter((o) => !shown.includes(o)) : batch;
         }
         let done: () => void = () => {};
         const finished = new Promise<boolean>((r) => { done = () => r(true); });
@@ -418,24 +428,21 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
         finally { batchWaiters.delete(w); }
         return batch.filter((o) => w.want.has(o.id));
       };
-      if (!stopped || (pages > 1 && /^page (?!1\b)/.test(before))) {
+      const last = failedBefore(before);
+      if (!stopped || (pages > 1 && last.laterPage)) {
         const ordered = oldestFirst(listed), todo = ordered.filter((o) => !got.has(o.id)), unopened: Listed[] = [];
-        /** The read point goes to the newest order with none left out before it. */
-        const moveOn = async () => {
-          const left = ordered.findIndex((o) => !got.has(o.id));
-          const to = (left < 0 ? ordered : ordered.slice(0, left)).filter((o) => o.date && o.date <= fallbackDay).pop()?.date;
-          if (to) await call("/api/order-history/read-until", { app: row.app, ...acct, to }, row.agent);
-        };
-        const read = async (batch: Listed[]) => { const left = await readBatch(batch); keep(batch.filter((o) => !left.includes(o))); await moveOn(); return left; };
+        const read = async (batch: Listed[]) => { const left = await readBatch(batch); keep(batch.filter((o) => !left.includes(o))); return left; };
         for (let i = 0; i < todo.length && unopened.length < MAX_UNOPENED; i += BATCH) {
           for (const o of await read(todo.slice(i, i + BATCH))) {
             if (unopened.length < MAX_UNOPENED && (await read([o])).length) unopened.push(o);
           }
         }
-        const again = /order (\S+(?:, \S+)*) could not be read$/.exec(before)?.[1].split(", ") ?? [];
-        for (const o of unopened) if (again.includes(o.id) && ordered.slice(ordered.indexOf(o) + 1).some((n) => got.has(n.id))) got.add(o.id);
-        await moveOn();
-        if (unopened.length) stopped = `${stopped ? `${stopped}; ` : ""}order ${unopened.map((o) => o.id).join(", ")} could not be read`;
+        for (const o of unopened) if (last.orders.includes(o.id) && ordered.slice(ordered.indexOf(o) + 1).some((n) => opened.has(n.id))) got.add(o.id);
+        // The read point goes to the newest order with none left out before it.
+        const left = ordered.findIndex((o) => !got.has(o.id));
+        const to = (left < 0 ? ordered : ordered.slice(0, left)).filter((o) => o.date && o.date <= fallbackDay).pop()?.date;
+        if (to) await call("/api/order-history/read-until", { app: row.app, ...acct, to }, row.agent);
+        if (unopened.length) stopped = [stopped, ordersFailed(unopened.map((o) => o.id))].filter(Boolean).join("; ");
       }
     } catch (e) {
       stopped = `the read failed: ${clean(e instanceof Error ? e.message : String(e), 120) ?? "error"}`;
@@ -449,7 +456,7 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
     if (row.state === "reading" && running.has(row.id)) return { started: false, state: "reading" };
     if (!howOf(row)) return { started: false, state: row.state };
     const now = deps.now().toISOString();
-    const before = row.stopped_reason && row.finished_at && day(new Date(row.finished_at)) < day(deps.now()) ? row.stopped_reason : "";
+    const before = row.finished_at && deps.now().getTime() - Date.parse(row.finished_at) >= ORDERS_FRESH_MS ? row.stopped_reason ?? "" : "";
     set(row.id, { state: "reading", started_at: now, finished_at: null, stopped_reason: null, pages: 0, listed: 0, imported: 0 });
     const fresh = db.select().from(shop_reads).where(eq(shop_reads.id, row.id)).get()!;
     const release = deps.holdBusy?.() ?? (() => {});
