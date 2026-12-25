@@ -4,7 +4,9 @@
 
 - A shop's past orders are read the way the shop's own connector says: with its functions or tools when it has them, else on its website, with the pages it names and what to do when one is missing. Before, BigBasket, Blinkit and Amazon were read by the "Grocery shop" skill, which does not know them.
 - A read that could not be done is no longer kept as "no orders". A missing page, an expired sign-in or an error is reported with `orders_page { failed }`: the read is `stopped` with its reason and is tried again before the next morning message. Only the shop itself saying there are none ends a read with no orders. Reads already kept as done with no orders are read again the same way, 3 months back.
-- Orders are imported only once the whole list is read, oldest first, so a list that fails halfway never leaves the older orders out for good.
+- One order or page that cannot be read no longer holds up the rest: the other orders are imported, how far the shop is read stays before the one left out, and that one is tried again the next day; failing then too, it is passed. An order already in the planner is not opened again.
+- A later page that could not be read is tried once more at once, and that job is told why the first one failed; not when the first one says a second try cannot help (`retry: false`, a shop that is signed out).
+- A page with only cancelled orders no longer ends the list, and a shop not read for over 90 days is read again from 90 days back. A read still takes 10 pages at most: orders beyond them are not read.
 
 ## 5.9.0-beta.1
 

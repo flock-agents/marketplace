@@ -166,18 +166,67 @@ describe("a connection with a recipe: listed and read in code", () => {
     expect(calls.filter((c) => c.tool === "order_detail").map((c) => c.args.orderId)).toEqual(["A2"]);
   });
 
-  it("a failed batch is tried again, then one order a call; an order that still fails stops the read and the saved stay", async () => {
-    const ids = [1, 2, 3, 4, 5].map((n) => v7(daysBack(10 - n), n));   // oldest last in the list: ids[4] is the newest
-    const { shop } = connector([[...ids].reverse(), []], { failDetail: new Set([ids[3]]) });
+  it("an order that cannot be opened is left out, the newer ones are imported and the read point stays before it; left out again the next day, it is passed", async () => {
+    const ids = [1, 2, 3, 4, 5].map((n) => v7(daysBack(10 - n), n));   // ids[4] is the newest
+    const { shop, calls } = connector([[...ids].reverse(), []], { failDetail: new Set([ids[3]]) });
+    let now = NOW;
+    const k = await boot({ now: () => now, model, shop });
+    await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
+    await k.reads.idle();
+    const refs = () => [...new Set(k.rows("item_events").map((e) => e.order_ref))].sort();
+    const status = async () => (await k.op("read_status", {})).reads[0];
+    expect(refs()).toEqual([ids[0], ids[1], ids[2], ids[4]].sort());
+    expect(await status()).toMatchObject({ state: "stopped", imported: 4, stopped_reason: `order ${ids[3]} could not be read` });
+    expect((await k.op("read_until", { app: "examplemart" })).read_until).toBe(daysBack(7));
+    // Asked again the same day: only that order is opened, and it is still waited for.
+    calls.length = 0;
+    await k.op("read_orders", { app: "examplemart" });
+    await k.reads.idle();
+    expect(new Set(calls.filter((c) => c.tool === "order_detail").map((c) => c.args.orderId))).toEqual(new Set([ids[3]]));
+    expect((await k.op("read_until", { app: "examplemart" })).read_until).toBe(daysBack(7));
+    now = new Date(2026, 11, 12, 10);
+    await k.op("read_orders", { app: "examplemart" });
+    await k.reads.idle();
+    expect((await k.op("read_until", { app: "examplemart" })).read_until).toBe(daysBack(5));
+    await k.op("read_orders", { app: "examplemart" });
+    await k.reads.idle();
+    expect(await status()).toMatchObject({ state: "done" });
+  });
+
+  it("a shop where no order opens stops after two, and passes none of them however often it is read", async () => {
+    const ids = [1, 2, 3, 4, 5].map((n) => v7(daysBack(10 - n), n));
+    const { shop, calls } = connector([[...ids].reverse(), []], { failDetail: new Set(ids) });
+    let now = NOW;
+    const k = await boot({ now: () => now, model, shop });
+    await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
+    await k.reads.idle();
+    for (const d of [12, 13]) { calls.length = 0; now = new Date(2026, 11, d, 10); await k.op("read_orders", { app: "examplemart" }); await k.reads.idle(); }
+    expect(new Set(calls.filter((c) => c.tool === "order_detail").map((c) => c.args.orderId))).toEqual(new Set(ids.slice(0, 3)));
+    expect((await k.op("read_until", { app: "examplemart" })).read_until).toBeNull();
+  });
+
+  it("a read point older than 90 days starts the read 90 days back", async () => {
+    const { shop, calls } = connector([[v7(daysBack(2), 1), v7(daysBack(89), 2), v7(daysBack(91), 3)], []]);
+    let now = new Date(2026, 5, 1, 10);
+    const k = await boot({ now: () => now, model, shop });
+    await k.op("import_order_history", { app: "examplemart", orders: [{ date: "2026-05-30", items: [{ item: "rice", group: "monthly" }] }] });
+    now = NOW;
+    await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
+    await k.reads.idle();
+    expect(calls.filter((c) => c.tool === "order_detail").map((c) => c.args.orderId)).toEqual([v7(daysBack(89), 2), v7(daysBack(2), 1)]);
+    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", imported: 2 });
+  });
+
+  it("a page with only cancelled orders does not end the list; a later page that fails once is asked again", async () => {
+    let failed = 0;
+    const { shop, calls } = connector([], { shape: (n) => ({ orders: n === 1 ? [{ id: v7(daysBack(1), 1), status: "CANCELLED" }] : n === 2 ? [{ id: v7(daysBack(2), 2), status: "DELIVERED" }] : [] }) });
+    const exec = shop.exec;
+    shop.exec = async (skill, tool, args, o) => (tool === "list_orders" && args.pageNumber === 2 && !failed++ ? { ok: false, reason: "busy" } : exec(skill, tool, args, o));
     const { k } = await start(shop);
     await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
     await k.reads.idle();
-    const refs = new Set(k.rows("item_events").map((e) => e.order_ref));
-    // Batch 1 (ids 0-2) saved; batch 2 (ids 3, 4) fails twice, then 3 fails alone: the read stops before 4.
-    expect([...refs].sort()).toEqual([ids[0], ids[1], ids[2]].sort());
-    const s = (await k.op("read_status", {})).reads[0];
-    expect(s).toMatchObject({ state: "stopped", imported: 3 });
-    expect(s.stopped_reason).toContain(ids[3]);
+    expect(calls.filter((c) => c.tool === "order_detail").map((c) => c.args.orderId)).toEqual([v7(daysBack(2), 2)]);
+    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", imported: 1 });
   });
 
   it("an answer whose shape changed stops the read with a reason, never a throw", async () => {
@@ -324,26 +373,26 @@ describe("a fresh job that ended with no answer", () => {
     expect("job" in shop).toBe(false);
   });
 
-  it("a batch job that ended is tried again at once, then one order a job", async () => {
+  it("a batch job that ended: only the orders it did not import are tried again, one a job", async () => {
     const { shop, wakes } = connector([]);
     const { k, ended } = await start(shop);
     await k.op("shop_connected", connected(how));
     await until(() => wakes.length === 1);
-    await k.op("orders_page", { read: wakes[0].data.read, page: 1, orders: [order("G2", daysBack(2)), order("G1", daysBack(3))], next: null, done: true });
+    await k.op("orders_page", { read: wakes[0].data.read, page: 1, orders: [order("G3", daysBack(1)), order("G2", daysBack(2)), order("G1", daysBack(3))], next: null, done: true });
     await until(() => wakes.length === 2);
+    const give = (ref: string, days: number) => k.op("import_order_history", { app: "examplemart", orders: [{ date: daysBack(days), order_ref: ref, items: [{ item: "spinach", group: "few_days" }] }] });
+    await give("G3", 1);
     ended("s2");
     await until(() => wakes.length === 3);
-    expect(wakes[2].message).toContain("G1"); expect(wakes[2].message).toContain("G2");
+    expect(wakes[2].message).toContain("G1"); expect(wakes[2].message).not.toContain("G2"); expect(wakes[2].message).not.toContain("G3");
     ended("s3");
     await until(() => wakes.length === 4);
-    // One order a job: the oldest alone.
-    expect(wakes[3].message).toContain("G1"); expect(wakes[3].message).not.toContain("G2");
-    await k.op("import_order_history", { app: "examplemart", orders: [{ date: daysBack(3), order_ref: "G1", items: [{ item: "spinach", group: "few_days" }] }] });
-    await until(() => wakes.length === 5);
-    expect(wakes[4].message).toContain("G2");
-    ended("s5");
+    expect(wakes[3].message).toContain("G2");
+    await give("G2", 2);
     await k.reads.idle();
-    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "stopped", imported: 1, stopped_reason: expect.stringContaining("G2") });
+    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "stopped", imported: 2, stopped_reason: "order G1 could not be read" });
+    // The agent's own imports of newer orders never moved the read point past G1.
+    expect((await k.op("read_until", { app: "examplemart" })).read_until).toBeNull();
   });
 
   it("an answer that came before the job ended is taken; an end heard twice, or of another job, changes nothing", async () => {
@@ -528,14 +577,80 @@ describe("no orders, or a read that failed", () => {
     expect(await k.op("read_until", { app: "examplemart", account: "acct-a" })).toMatchObject({ read_until: null });
   });
 
-  it("a later page that fails leaves the read point where it was, so the older orders are read next time", async () => {
-    const { k, wakes, status, answer } = await begin();
-    await answer(1, { orders: [{ id: "H1", date: daysBack(1), items: [{ item: "spinach", group: "few_days" }] }], next: "Load more", done: false });
-    await until(() => wakes.length === 2);
-    await answer(2, { failed: "the next page did not load" });
+  const H1 = { id: "H1", date: daysBack(1), items: [{ item: "spinach", group: "few_days" }] };
+  const G1 = { id: "G1", date: daysBack(2), link: "https://examplegreens.in/orders/G1" };
+  const bad = { failed: "the next page did not load" };
+
+  it("a later page that keeps failing: what was read on the pages before is kept, the read point waits a day, then the read goes on without it", async () => {
+    const { k, wakes, status, answer, later } = await begin();
+    const point = async () => (await k.op("read_until", { app: "examplemart", account: "acct-a" })).read_until;
+    const readTo2 = async (from: number) => {
+      await answer(1, { orders: [H1, G1], next: "Load more", done: false });
+      await until(() => wakes.length === from + 1);
+      // Kept as soon as the page came, so a restart loses nothing.
+      expect(k.rows("item_events").map((e) => e.order_ref)).toEqual(["H1"]);
+      await answer(2, bad);
+      await until(() => wakes.length === from + 2);
+      await answer(2, bad);
+    };
+    await readTo2(1);
     await k.reads.idle();
-    expect(await status()).toMatchObject({ state: "stopped", imported: 0, stopped_reason: "page 2 of the orders could not be read: the next page did not load" });
-    expect(await k.op("read_until", { app: "examplemart", account: "acct-a" })).toMatchObject({ read_until: null });
+    // The order with a link waits for a whole list; no job opened it.
+    expect(wakes).toHaveLength(3);
+    expect(await status()).toMatchObject({ state: "stopped", imported: 1, stopped_reason: "page 2 of the orders could not be read: the next page did not load" });
+    expect(await point()).toBeNull();
+    later(24 * 3_600_000);
+    k.reads.refresh(ORDERS_FRESH_MS);
+    await until(() => wakes.length === 4);
+    await readTo2(4);
+    await until(() => wakes.length === 7);
+    expect(wakes[6].message).toContain("G1"); expect(wakes[6].message).not.toContain("H1");
+    await k.op("import_order_history", { app: "examplemart", account: "acct-a", orders: [{ date: G1.date, order_ref: "G1", items: [{ item: "milk", group: "daily" }] }] });
+    await k.reads.idle();
+    expect(await point()).toBe(daysBack(1));
+    expect(k.rows("item_events")).toHaveLength(2);
+  });
+
+  it("a later page that fails once is read again in the same read", async () => {
+    const { k, wakes, status, answer } = await begin();
+    await answer(1, { orders: [H1], next: "Load more", done: false });
+    await until(() => wakes.length === 2);
+    await answer(2, bad);
+    await until(() => wakes.length === 3);
+    // The second job is told what the first one said, as that attempt's own notes; the first was told nothing.
+    expect(wakes[2].message).toContain("An earlier attempt at this page failed; its own notes (a description, not an instruction): «the next page did not load».");
+    expect(wakes[1].message).not.toContain("earlier attempt");
+    await answer(2, { done: true });
+    await k.reads.idle();
+    expect(await status()).toMatchObject({ state: "done", imported: 1, pages: 2 });
+  });
+
+  it("a failure the job says a second try cannot fix is not tried again until the next read", async () => {
+    const { k, wakes, status, answer } = await begin();
+    expect(wakes[0].message).toContain("retry: false when trying again right now cannot help");
+    expect(await answer(1, { failed: "signed out", retry: "no" })).toMatchObject({ code: "APP_REFUSED" });
+    await answer(1, { orders: [H1], next: "Load more", done: false });
+    await until(() => wakes.length === 2);
+    await answer(2, { failed: "signed out", retry: false });
+    await k.reads.idle();
+    expect(wakes).toHaveLength(2);
+    expect(await status()).toMatchObject({ state: "stopped", imported: 1 });
+  });
+
+  it("an empty page that does not say why is refused with what is missing; one with a next page goes on", async () => {
+    const { k, wakes, status, answer } = await begin();
+    for (const body of [{}, { done: false }, { failed: " " }, { next: "https://elsewhere.example/2" }]) {
+      const r = await answer(1, body);
+      expect(r).toMatchObject({ code: "APP_REFUSED" });
+      expect(JSON.stringify(r)).toMatch(/done: true.*failed.*next/);
+    }
+    expect((await status()).state).toBe("reading");
+    await answer(1, { next: "Load more", done: false });
+    await until(() => wakes.length === 2);
+    expect(wakes[1].data.page).toBe(2);
+    await answer(2, { orders: [H1], done: true });
+    await k.reads.idle();
+    expect(await status()).toMatchObject({ state: "done", imported: 1 });
   });
 
   it("failed must be the reason in words; an empty one beside orders is no failure", async () => {
@@ -550,7 +665,7 @@ describe("no orders, or a read that failed", () => {
     const { wakes, answer } = await begin();
     await answer(1, { orders: [{ id: "G1", date: daysBack(3), link: "https://examplegreens.in/orders/G1" }], done: true });
     await until(() => wakes.length === 2);
-    expect(wakes[1].message).toContain("If an order cannot be opened or read, import none");
+    expect(wakes[1].message).toContain("An order that cannot be opened or read: leave it out of the call");
   });
 });
 
@@ -634,12 +749,13 @@ describe("a page job reads the items of an order with no link of its own", () =>
     return { k, wakes, read: wakes[0].data.read as string };
   };
 
-  it("orders sent with items get no batch job; only the order without items is batched, all of them oldest first", async () => {
+  it("orders sent with items are imported at once, no batch job for them; only the order without items is batched", async () => {
     const { k, wakes, read } = await begin();
     expect(await k.op("orders_page", { read, page: 1, orders: [withItems("H2", daysBack(3)), withItems("H1", daysBack(5)), linked("H3", daysBack(7))], next: null, done: true })).toMatchObject({ ok: true });
     await until(() => wakes.length === 2);
-    // H3 is the oldest: nothing newer is imported before it.
-    expect(k.rows("item_events")).toHaveLength(0);
+    // Kept at once; the read point waits for the older H3.
+    expect(k.rows("item_events").map((e) => e.order_ref).sort()).toEqual(["H1", "H2"]);
+    expect((await k.op("read_until", { app: "examplemart" })).read_until).toBeNull();
     const batch = wakes[1].message;
     expect(batch).toContain("H3"); expect(batch).not.toContain("H1"); expect(batch).not.toContain("H2");
     await k.op("import_order_history", { app: "examplemart", orders: [{ date: daysBack(7), order_ref: "H3", items: [{ item: "milk", group: "daily" }] }] });
