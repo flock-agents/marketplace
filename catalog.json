@@ -163,11 +163,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/gmail",
-      "latestVersion": "1.6.12",
-      "latestTag": "gmail-v1.6.12",
+      "latestVersion": "1.6.13-beta.1",
+      "latestTag": "gmail-v1.6.13-beta.1",
       "minFlockVersion": "0.35.1",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-22T14:00:00Z"
+      "updatedAt": "2026-12-25T17:00:00Z"
     },
     {
       "slug": "google-calendar",

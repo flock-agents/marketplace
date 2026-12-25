@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.13-beta.1
+
+- `getEmail` also takes the email as `id`, the name `searchEmails` and `listInbox` return it under. Before, passing a row's `id` failed and cost a second call.
+
 ## 1.6.12
 - Release of the betas below as a plain version. Needs Flock 0.35.1 or later.
 
