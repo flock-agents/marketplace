@@ -239,36 +239,19 @@ describe("prepInCore", () => {
   });
 });
 
-const { runPrepWindow } = await import("../scheduler");
-const { runPlanning } = await import("../planner");
-describe("the old prep routines stand down once prep runs in core", () => {
-  const at = (h: number, m: number) => new Date(2026, 9, 5, h, m).getTime();
-  function seedMeeting() {
-    for (const t of ["preps", "plans", "skipped_series"]) S._db.exec(`DELETE FROM ${t}`);
-    S.upsertEvents("acct", [{ eventKey: "g1", calendar: "primary", title: "Client call", startAt: at(9, 20), endAt: at(9, 50), allDay: false, localDate: "2026-10-05", attendeesText: null, location: null, rawTimeText: "9:20 – 9:50am", googleEventId: "g1" }], NOW.getTime());
-    S.saveEventDetails("acct", "g1", { guests: [{ email: "client@example.com" }] }, NOW.getTime());
-    S.setCursor("last_sync:acct", String(NOW.getTime()));   // fresh: no pre-prep read
-  }
-  function withIntents(f: Fake) { const intents: string[] = []; (f.ctx as any).agent.intent = async (name: string) => { intents.push(name); return ok({ sessionId: "s", reused: false }); }; return intents; }
-
-  test("prepInCore true: meeting-prep and event-planning both skip", async () => {
-    seedMeeting();
-    const f = platform({ prepInCore: async () => true });
-    const intents = withIntents(f);
-    expect(await runPrepWindow(f.ctx, { windowMinutes: 30, skipAllDay: true }, NOW)).toMatchObject({ prepped: 0 });
-    expect(await runPlanning(f.ctx, NOW)).toEqual({ woke: false, skipped: "core" });
-    expect(intents).toEqual([]);
-  });
-
-  test("prepInCore false, failing, or no platform.events: both run as before", async () => {
-    for (const opts of [{ prepInCore: async () => false }, { prepInCore: async () => { throw new Error("404"); } }, { events: false as const }]) {
-      seedMeeting();
-      C._resetForTesting();
-      const f = platform(opts);
-      const intents = withIntents(f);
-      expect(await runPrepWindow(f.ctx, { windowMinutes: 30, skipAllDay: true }, NOW)).toMatchObject({ prepped: 1 });
-      expect(await runPlanning(f.ctx, NOW)).toMatchObject({ woke: true });
-      expect(intents).toEqual(["meeting_prep", "plan_events"]);
-    }
+const { ops } = await import("../ops");
+describe("the person's own note for a meeting", () => {
+  test("setting it puts the event again at once, with the note, so Flock's prep has it; a read after that puts nothing", async () => {
+    for (const t of ["events", "event_notes", "store_pushed"]) S._db.exec(`DELETE FROM ${t}`);
+    const start = Date.now() + 26 * 3600_000, day = new Date(start), date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+    S.upsertEvents("acct", [{ eventKey: "g1", calendar: "primary", title: "Client call", startAt: start, endAt: start + 1800_000, allDay: false, localDate: date, attendeesText: null, location: null, rawTimeText: null, googleEventId: "g1" }], Date.now());
+    const f = platform();
+    await C.writeAccountToStore(f.ctx, "acct", new Date());
+    expect(f.puts[0].details?.my_note).toBeUndefined();
+    expect(await ops.set_event_note!({ eventKey: "g1", note: "Ask about the June invoice" }, { platform: f.ctx, agentId: "pa" } as any)).toMatchObject({ title: "Client call" });
+    expect(f.puts).toHaveLength(2);
+    expect(f.puts[1]).toMatchObject({ title: "Client call", details: { my_note: "Ask about the June invoice" } });
+    await C.writeAccountToStore(f.ctx, "acct", new Date());
+    expect(f.puts).toHaveLength(2);
   });
 });

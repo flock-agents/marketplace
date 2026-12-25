@@ -5,12 +5,12 @@
 //   itself). Only a changed event is put again (300 writes an hour per app). One Google confirmed deleted is cancelled.
 // - The first start on 3.0 moves the app's own rows (Google and the PA's own events) into the store, and hands its
 //   planning steps over with adoptSteps: open to-dos are re-pointed to the store, closed ones come across closed.
-// - prepInCore() says when Flock runs prep itself: then meeting-prep and event-planning stand down.
+// - Flock prepares the events (3.2). prepInCore() says it has started to: the steps are then handed over once more.
 //
 // A Flock with no event store (platform.events missing) gets none of this: the app works as 2.x did.
 import { createHash } from "node:crypto";
 import type { PlatformContext } from "@flock/app-sdk";
-import { _db as db, getCursor, setCursor, getEvent, type EventRow } from "./store";
+import { _db as db, getCursor, setCursor, getEvent, getEventNote, type EventRow } from "./store";
 import { ymd } from "./events";
 
 type Res<T> = { ok: true; data: T } | { ok: false; code?: string; message?: string; reason?: string };
@@ -35,8 +35,8 @@ export function storeEvents(platform: PlatformContext): StoreEvents | null {
 const PREP_CACHE_MS = 5 * 60_000;
 let prepCache = new WeakMap<object, { at: number; value: boolean }>();
 
-/** True once Flock runs prep for this app's owner. Missing, failing or anything but a clear yes is false, so the old
- *  routines keep running. Asked at most every 5 minutes (prep and planning ask often). */
+/** True once Flock runs prep for this app's owner. Missing, failing or anything but a clear yes is false. Asked at
+ *  most every 5 minutes. */
 export async function prepInCore(platform: PlatformContext, now = Date.now()): Promise<boolean> {
   const ev = (platform as unknown as { events?: StoreEvents }).events;
   if (!ev || typeof ev.prepInCore !== "function") return false;
@@ -76,8 +76,11 @@ export function itemOf(e: EventRow): Record<string, unknown> {
     if (e.meetLink) details.meetLink = clip(e.meetLink, 300);
     if (e.guests?.length) details.guests = e.guests.slice(0, 30).map((g) => clip(g.name ? `${g.name} <${g.email}>` : g.email, 120));
     if (e.guestSummary) details.guestSummary = clip(e.guestSummary, 300);
-    if (Buffer.byteLength(JSON.stringify(details)) > MAX_DETAILS_BYTES) delete details.guests;
   }
+  // What the person said to do or raise at it: Flock's meeting prep note carries it word for word.
+  const note = getEventNote(e.accountId, e.eventKey)?.note;
+  if (note) details.my_note = clip(note, 1500);
+  if (Buffer.byteLength(JSON.stringify(details)) > MAX_DETAILS_BYTES) delete details.guests;
   return {
     ref: storeRef(e),
     ...(google ? { kind: timed ? "meeting" : "event" } : {}),

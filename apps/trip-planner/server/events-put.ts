@@ -17,12 +17,11 @@ export type TripEventItem = {
   notes?: string; status: "planned" | "booked"; sourceAt?: string; label?: string;
 };
 type Refused = { ok: false; code?: string; message?: string };
-/** The part of the SDK's platform.events the trip uses. `get` and `prepInCore` may be missing (an older SDK). */
+/** The part of the SDK's platform.events the trip uses. `get` may be missing (an older SDK). */
 export type TripEvents = {
   put(item: TripEventItem): Promise<{ ok: true; data: { id: string } } | Refused>;
   cancel(req: { ref: string; sourceAt?: string | null }): Promise<{ ok: true; data: unknown } | Refused>;
   get?(id: string): Promise<{ ok: true; data: Record<string, unknown> } | Refused>;
-  prepInCore?(): Promise<unknown>;
 };
 
 /** What the outbox row asks for: the event put by `ref`, or cancelled. */
@@ -121,18 +120,6 @@ export async function putTripEvents(kit: Kit, events: TripEvents | undefined, ap
   } catch (e) {
     console.warn("[trip-planner] event store write failed:", (e as Error)?.message);
     return { sent: 0, waiting: 0 };
-  }
-}
-
-/** True once Flock runs this trip's prep itself (platform.events.prepInCore, contract E): the trip's own watch routines then
- *  stand down. False when the method is missing, the call fails, or the answer is anything but yes. */
-export async function prepInCore(events: TripEvents | undefined): Promise<boolean> {
-  if (typeof events?.prepInCore !== "function") return false;
-  try {
-    const r = (await events.prepInCore()) as any;
-    return r === true || (!!r && r.ok === true && (r.data === true || r.data?.core === true));
-  } catch {
-    return false;
   }
 }
 

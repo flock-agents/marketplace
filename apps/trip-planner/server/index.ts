@@ -1,12 +1,10 @@
 import { join } from "path";
-import { createFlockApp, routineStateStore } from "@flock/app-sdk";
+import { createFlockApp } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
 import { createGeocoder } from "./geo";
 import { agentOps } from "./agentOps";
 import { mountRoutes, resolveInBackground } from "./routes";
-import { WATCH_ROUTINE, watchRoutine } from "./watch";
 import { NEWS_ROUTINE, newsDesk } from "./news";
-import { SOON_JOB, soonWatch } from "./watch-soon";
 import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
 import { receiveRoutes } from "./receive";
@@ -21,17 +19,18 @@ import { operatorLogos } from "./operator-logos";
 import { fillPhotos, photosSoon, revalidatePhotos } from "./photo-find";
 import { migrateOldCopy } from "./route/migrate";
 import { pushOnBoot, type FamilyPush, type PushDeps } from "./calendar-push";
-import { prepInCore, type TripEvents } from "./events-put";
+import { type TripEvents } from "./events-put";
 import { backfillActivityStops } from "./days/data";
 import { syncOwnStays } from "./setup/items";
+import { dropOldLooks } from "./old-looks";
 import { RUN_DEADLINE_JOB, armOpenRuns, finishDueRuns } from "./search/gather";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them. initialize (each boot when paired)
-// says whether the owner has trip-watch on: the flights' soon looks follow it.
-const flock = createFlockApp({ ops: agentOps(() => flock.hono), lifecycle: { initialize: (ctx) => soon.switched(ctx.enabledRoutines) } });
+// clears the flight looks an older version left with Flock.
+const flock = createFlockApp({ ops: agentOps(() => flock.hono), lifecycle: { initialize: (ctx) => dropOldLooks(ctx.platform.jobs) } });
 const kit = await mountKit(flock, { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS });
 // A copy installed before the route (0.2.0 and earlier) gets its route from its old stops, once, right after the kit's schema push.
 migrateOldCopy(kit);
@@ -109,16 +108,7 @@ tileRoutes(flock.hono, { dir: join(kit.ctx.dataDir, "cache", "tiles") });
 // City and idea photos, the same way: fetched once from their link, kept, served same-origin.
 photoRoutes(flock.hono, { dir: join(kit.ctx.dataDir, "cache", "photos") });
 
-// The app's own API path ("/a/<app id>/api"), for the agent's calls after $FLOCK_API_URL.
-const apiPath = () => `${(process.env.APP_BASE_PATH ?? (process.env.APP_ID ? `/a/${process.env.APP_ID}` : "")).replace(/\/+$/, "")}/api`;
-// The daily watch wakes the agent only when a flight leaves within 3 days or a train ticket is still waitlisted, and re-arms
-// each flight's soon look (3 hours before it leaves; only when not looked up in the last 2). Both stand down once Flock's
-// core prep watches the trip's events (platform.events.prepInCore; false on an older Flock or any failure).
-const inCore = () => prepInCore(events);
-const soon = soonWatch({ kit, jobs: flock.platform.jobs, store: routineStateStore(kit.ctx.dataDir, "trip-watch-switch"), api: apiPath, inCore, holdBusy: flock.holdBusy });
-soon.followChanges();
-const watch = watchRoutine(kit, apiPath, undefined, inCore);
-flock.setRoutines({ [WATCH_ROUTINE]: async (ctx) => { await soon.watchRan(); await watch(ctx); }, [NEWS_ROUTINE]: () => news.flush() });
-// A search run's deadline job finishes the run if its last batch never came; each flight's soon job looks it up.
-flock.setJobs({ [RUN_DEADLINE_JOB]: () => finishDueRuns(kit, searchDeps), [SOON_JOB]: (ctx, item) => soon.look(ctx, item) });
+flock.setRoutines({ [NEWS_ROUTINE]: () => news.flush() });
+// A search run's deadline job finishes the run if its last batch never came.
+flock.setJobs({ [RUN_DEADLINE_JOB]: () => finishDueRuns(kit, searchDeps) });
 flock.listen();

@@ -16,9 +16,7 @@ import { agentOps } from "./agentOps";
 import { activities } from "./search/schema";
 import { event_puts } from "./db/schema";
 import { activityRef, bookingRef, pushAfterChange, pushOnBoot, type FamilyPush, type PushDeps } from "./calendar-push";
-import { putTripEvents, prepInCore, type TripEvents } from "./events-put";
-import { watchRoutine } from "./watch";
-import { SOON_JOB, soonWatch } from "./watch-soon";
+import { putTripEvents, type TripEvents } from "./events-put";
 import type { RouteRow } from "./route/types";
 
 const APP = "trip1";
@@ -31,7 +29,6 @@ const fakeStore = () => {
   const ids = new Map<string, string>();
   const checks = new Map<string, unknown>();
   let fail: { code: string; message: string } | null = null;
-  let inCore: boolean | "throw" = false;
   const events: TripEvents = {
     put: async (item) => {
       puts.push(JSON.parse(JSON.stringify(item)));
@@ -51,9 +48,8 @@ const fakeStore = () => {
       const ev = { id, title: "x", ...(checks.has(id) ? { checks: checks.get(id) } : {}) };
       return { ok: true, data: ev } as any;
     },
-    prepInCore: async () => { if (inCore === "throw") throw new Error("socket closed"); return inCore; },
   };
-  return { events, puts, cancels, ids, checks, failWith: (f: typeof fail) => { fail = f; }, setInCore: (v: boolean | "throw") => { inCore = v; } };
+  return { events, puts, cancels, ids, checks, failWith: (f: typeof fail) => { fail = f; } };
 };
 
 const fakeFamily = () => {
@@ -247,62 +243,6 @@ describe("an older Flock, or a store that refuses", () => {
     t.kit.db.update(event_puts).set({ sent_hash: null }).run();
     expect(await putTripEvents(t.kit, boom, APP)).toEqual({ sent: 0, waiting: 1 });
     expect(t.outbox()[0].last_error).toContain("socket closed");
-  });
-});
-
-describe("prep in core: the watch routines stand down", () => {
-  const due = async () => {
-    const t = await boot();
-    await t.share(lh763());
-    const woke: unknown[] = [];
-    const ctx = { wakeAgent: async (m: string, p: unknown) => { woke.push(p); return { ok: true } as any; } };
-    return { t, woke, ctx, now: () => "2026-05-30T06:00" };
-  };
-
-  it("prepInCore is false with no method, on a throw or a refusal, and true only when the store says so", async () => {
-    expect(await prepInCore(undefined)).toBe(false);
-    expect(await prepInCore({} as any)).toBe(false);
-    expect(await prepInCore({ prepInCore: async () => { throw new Error("x"); } } as any)).toBe(false);
-    expect(await prepInCore({ prepInCore: async () => ({ ok: false, code: "unavailable", message: "x" }) } as any)).toBe(false);
-    expect(await prepInCore({ prepInCore: async () => true } as any)).toBe(true);
-    expect(await prepInCore({ prepInCore: async () => ({ ok: true, data: { core: true } }) } as any)).toBe(true);
-  });
-
-  it("trip-watch wakes the agent as today when core prep is off, and not at all when it is on", async () => {
-    const { t, woke, ctx, now } = await due();
-    await watchRoutine(t.kit, () => "/api", now, () => prepInCore(t.store.events))(ctx);
-    expect(woke.length).toBe(1);
-    t.store.setInCore(true);
-    await watchRoutine(t.kit, () => "/api", now, () => prepInCore(t.store.events))(ctx);
-    expect(woke.length).toBe(1);
-    t.store.setInCore("throw");
-    await watchRoutine(t.kit, () => "/api", now, () => prepInCore(t.store.events))(ctx);
-    expect(woke.length).toBe(2);
-  });
-
-  it("the soon looks stand down when core prep is on: none armed, and an armed one does nothing", async () => {
-    const { t, woke, now } = await due();
-    const jobs = new Map<string, { at?: string }>();
-    const fake = {
-      schedule: async (key: string, j: { handler: string; at?: string }) => { jobs.set(key, j); return { ok: true as const, data: { nextAt: j.at! } }; },
-      cancel: async (key: string) => ({ ok: true as const, data: { cancelled: jobs.delete(key) } }),
-      list: async () => ({ ok: true as const, data: { jobs: [...jobs].map(([key, j]) => ({ key, handler: SOON_JOB, nextAt: j.at!, pending: false })), subscriptions: [] } }),
-    };
-    let v: unknown = null;
-    const soon = soonWatch({ kit: t.kit, jobs: fake, store: { get: <T>() => v as T | null, set: (x) => { v = x; } }, api: () => "/api", now, inCore: () => prepInCore(t.store.events),
-      clock: () => Date.parse("2026-05-30T00:29:00Z") });
-    const ctx = { platform: { routines: { wake: async (_id: string, _m: string, p: unknown) => { woke.push(p); return { ok: true }; } } } } as any;
-    await soon.watchRan();
-    const [key] = [...jobs.keys()];
-    expect(key).toBeDefined();
-    const item = { kind: "job" as const, key, handler: SOON_JOB, dueAt: "", payload: { stop_id: key.slice("soon:".length) } };
-    await soon.look(ctx, item);
-    expect(woke.length).toBe(1);
-    t.store.setInCore(true);
-    await soon.look(ctx, item);
-    expect(woke.length).toBe(1);
-    await soon.rearm();
-    expect(jobs.size).toBe(0);
   });
 });
 

@@ -5,7 +5,6 @@ import { fakeJobs } from "./fake-jobs";
 process.env.APP_DATA_DIR = mkdtempSync(join(tmpdir(), "calendar-desk-init-retry-"));
 const S = await import("../store");
 const { retryFirstRead, initRetryJob, initRetryJobKey, completeFirstRead, retriesAhead } = await import("../init-retry");
-const { storeEnabledRoutines } = await import("../routine-state");
 
 const T0 = new Date(2026, 9, 5, 9, 0);
 const at = (min: number, sec = 0) => new Date(T0.getTime() + min * 60_000 + sec * 1000);
@@ -109,25 +108,5 @@ describe("first-read retry: a one-off job at the backoff time", () => {
     expect(await completeFirstRead(p.ctx, "acct2", { ok: false, events: 0, fault: "timeout" }, () => at(1))).toBe("done");
     expect(await completeFirstRead(p.ctx, "acct2", { ok: false, events: 0, fault: "guard_busy", busy: true }, () => at(1))).toBe("done");
     expect(S.listInit().find((r) => r.accountId === "acct2")).toMatchObject({ outcome: "done" });
-  });
-});
-
-describe("first-read retry: planning", () => {
-  test("a retried first success plans with the time planning starts when planning is on", async () => {
-    storeEnabledRoutines(["event-planning"]);
-    let t = at(10).getTime();
-    const p = platform(() => { t += 90_000; return ok({ ok: true, events: [STANDUP] }); });
-    expect(await retryFirstRead(p.ctx, "acct", { clock: () => new Date(t) })).toBe("done");
-    const calls = p.intents.filter((i) => i.name === "plan_events");
-    expect(calls).toHaveLength(1);
-    expect(calls[0].payload.nowLocal).toBe("09:11");
-    const P = await import("../planning-store");
-    expect(P.openPlan()?.createdAt).toBe(t);
-  });
-  test("planning off: the retry succeeds and no plan is made", async () => {
-    storeEnabledRoutines(["meeting-prep"]);
-    const p = works();
-    expect(await retry(p, at(0))).toBe("done");
-    expect(p.intents).toHaveLength(0);
   });
 });

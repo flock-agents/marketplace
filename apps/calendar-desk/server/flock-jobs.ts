@@ -2,7 +2,7 @@
 // are the keys of index.ts's `jobs`.
 import type { PlatformContext } from "@flock/app-sdk";
 
-export const JOB_HANDLERS = { prep: "prep", read: "read", initRetry: "initRetry", plan: "plan", move: "move", eventsSaved: "eventsSaved", accountRemoved: "accountRemoved" } as const;
+export const JOB_HANDLERS = { read: "read", initRetry: "initRetry", move: "move", eventsSaved: "eventsSaved", accountRemoved: "accountRemoved" } as const;
 
 export type AppJobs = NonNullable<PlatformContext["jobs"]>;
 /** platform.jobs: every Flock this version runs on has it (minFlockVersion). */

@@ -1,8 +1,6 @@
-// Family Calendar 4.0's own prep over the store's events, for as long as Flock does not prep this group itself (contract E
-// prepInCore; the routines return early once it does). It is 3.6's prep as it was: plan-prep offers the events that came in
-// (not the ones a person typed) that are new or moved, plan_done files the steps, trip offers follow the plan's types. What
-// changed is where things live: the events and their steps on the store event (steps written with adoptSteps, each with its
-// Home to-do), the plan marks in fc_store_plan, the trip sources from the store's sources.
+// The plan over the store's events, as the app made it until 4.5.0; Flock prepares events now. plan_done still answers a plan
+// an older version left open: it files the steps (written on the store event with adoptSteps, each with its Home to-do) and
+// marks the events planned (fc_store_plan). Making a plan (storePlanPrep) is only done by the tests, to have one to answer.
 import { addDays, isoDate, lastDay, pad, repeats } from "../src/pages/dates";
 import {
   basisOf, getMeta, habitsOf, idsOf, markPlanAnswered, markTripOffers, openPlan, PLAN_MESSAGE, PLAN_HORIZON_DAYS, PLAN_MAX_CHARS, PLAN_MAX_EVENTS, PLAN_WAIT_MS, setMeta, stepRefusal, typesOf,
