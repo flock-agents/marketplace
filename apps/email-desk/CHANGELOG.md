@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.4.2-beta.1
+
+- Your assistant can name a mailbox by its address as well as its id when it reads a thread or writes a draft, so preparing a reply works the first time.
+- A mailbox that is not one of yours, or an address two of your accounts share, is refused with the mailboxes that would work. Nothing is written and nothing is guessed.
+
 ## 3.4.1
 
 - Removed an unused copy of Flock's old word rules for bookings and cancellations. Nothing the app does changes.
