@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.4.1-beta.1
+
+- Removed an unused copy of Flock's old word rules for bookings and cancellations. Nothing the app does changes.
+
 ## 3.4.0
 
 - A "Read new mail automatically" switch on your Email Desk page: Off stops Flock reading your new mail on its own, for every Gmail account; looking things up when you ask still works.

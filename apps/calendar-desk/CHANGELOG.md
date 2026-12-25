@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.3-beta.1
+
+- Removed the unused code that made events from memory's facts and compared them with Google events by their words. Facts have made no events since 2.2.0, and the running app only takes off rows an older version made. The function that writes such a row (`upsertFactEvent`) stays, used by the tests and the evals alone. Nothing the app does changes.
+
 ## 3.1.2
 
 - The assistant's notes and the app's tool descriptions use no long dashes: a colon, comma or full stop instead.

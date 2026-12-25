@@ -255,8 +255,11 @@
             "id": "ev9",
             "title": "PTM",
             "date": "2026-12-06",
-            "status": "moved",
-            "was": "2026-12-05"
+            "status": "changed",
+            "moved": {
+              "was": { "date": "2026-12-05", "end_date": null },
+              "now": { "date": "2026-12-06", "end_date": null }
+            }
           }
         ],
         "new": [],

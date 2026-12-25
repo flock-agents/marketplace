@@ -17,7 +17,7 @@ import * as K from "./kinds";
 import { placeState, placeTally, tally, type TallyRow } from "./tally";
 import { ensureStoreTables, STORE_TABLES, storeOf } from "./store";
 import { importToStore } from "./store-writes";
-import { storeBrief } from "./store-reads";
+import { storeBrief, unanswered } from "./store-reads";
 import { prepRows, storeBookingTravellers, storePlanDone, storeTripOfferEvents } from "./store-prep";
 
 type Db = BunSQLiteDatabase<any>;
@@ -229,20 +229,7 @@ export const ITEM_FIELDS = ["ref", "event_id", "match", "kind", "title", "date",
 /** A new timed import is nudged this long before it starts. */
 export const IMPORT_REMINDER_MINUTES = 30;
 
-const STOP = new Set(["the", "a", "an", "of", "for", "to", "and", "on", "at", "in", "with", "is", "our", "your", "my", "s"]);
-/** A title as the words that name the thing: lower case, no punctuation or possessive, no small words. */
-export const titleWords = (t: string): Set<string> =>
-  new Set(t.toLowerCase().replace(/['’]s\b/g, "").replace(/[^a-z0-9ऀ-ॿ]+/g, " ").split(" ").filter((w) => w && !STOP.has(w)));
-/** Rule 3's titles: one word set contains the other, or their Jaccard is 0.5 or more. */
-export function titlesAlike(a: string, b: string): boolean {
-  const A = titleWords(a), B = titleWords(b);
-  if (!A.size || !B.size) return false;
-  const inter = [...A].filter((w) => B.has(w)).length;
-  if (inter === A.size || inter === B.size) return true;
-  return inter / (A.size + B.size - inter) >= 0.5;
-}
-const timesNear = (a: string | null, b: string | null) => !a || !b || Math.abs(toMin(a) - toMin(b)) <= 60;
-const idsOf = (m: string | null): string[] => { try { const v = JSON.parse(m ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
+export const idsOf = (m: string | null): string[] => { try { const v = JSON.parse(m ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
 /** An identifier as both sides compare it: case, spaces and hyphens ignored ("6E-512" from a mail is the trip's "6E512"). */
 const norm = (id: string) => id.trim().toLowerCase().replace(/[\s-]+/g, "");
 
@@ -321,10 +308,10 @@ const changedAt = (v: unknown): number | null => {
   return Number.isFinite(t) ? t : null;
 };
 
-/** The event an item is: rule 1 (same source and ref), else rule 2 (a shared identifier on the same date), else rule 3 (the same
- *  date, titles alike, times within an hour). Rules 2 and 3 look only at events that do not repeat, and take a match only when
- *  exactly one event fits: when two could be meant, or a set `who` differs, nothing matches and both are kept. */
-function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref" | "id" | "title" } | null {
+/** The event an item is: rule 1 (same source and ref), else rule 2 (a shared identifier on the same date). Never by its words.
+ *  Rule 2 looks only at events that do not repeat, and takes a match only when exactly one event fits: when two could be
+ *  meant, or a set `who` differs, nothing matches and both are kept. */
+function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref" | "id" } | null {
   const own = db.select().from(event_sources).where(and(eq(event_sources.source, source), eq(event_sources.ref, it.ref))).get();
   if (own) { const e = db.select().from(events).where(eq(events.id, own.event_id)).get(); if (e) return { hit: e, by: "ref" }; }
   const sameDay = db.select().from(events).where(eq(events.date, it.date)).all().filter((e) => !repeats(e) && !(it.who && e.who && !same(it.who, e.who)));
@@ -335,19 +322,13 @@ function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref"
   const want = new Set(it.match.concat(it.ref).map(norm));
   const hits = sameDay.filter((e) => db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all()
     .some((s) => !(s.source === source && s.ref === it.ref) && idsOf(s.match).concat(s.ref).some((m) => want.has(norm(m)))));
-  if (hits.length === 1) return { hit: hits[0], by: "id" };
-  if (hits.length > 1) return null;
-  // Found by its title alone, a booking never joins a cancelled event: a new booking after a cancellation is a new event (a
-  // cancellation of it still finds it, by title, to say nothing changed).
-  const alike = sameDay.filter((e) => titlesAlike(e.title, it.title) && timesNear(e.start_time, it.start_time) && (it.cancelled || e.status !== "cancelled"));
-  return alike.length === 1 ? { hit: alike[0], by: "title" } : null;
+  return hits.length === 1 ? { hit: hits[0], by: "id" } : null;
 }
 
 /** Whether this item's event is known to another source by a shared identifier (a booking both sides know): found by it
  *  now, or found by its own ref on an event another source row names with one of the same identifiers. */
-function bookingMatched(db: Db, eventId: string, source: string, it: Item, by: "ref" | "id" | "title"): boolean {
+function bookingMatched(db: Db, eventId: string, source: string, it: Item, by: "ref" | "id"): boolean {
   if (by === "id") return true;
-  if (by !== "ref") return false;
   const rows = db.select().from(event_sources).where(eq(event_sources.event_id, eventId)).all();
   const mine = rows.find((r) => r.source === source && r.ref === it.ref);
   const want = new Set([...it.match, it.ref, ...idsOf(mine?.match ?? null)].map(norm));
@@ -727,6 +708,20 @@ export function endsAt(e: { date: string; end_date?: string | null; start_time: 
 /** True when the event ended before `nowLocal` ("YYYY-MM-DDTHH:MM", the household's local time). */
 export const endedBefore = (e: Parameters<typeof endsAt>[0], nowLocal: string): boolean => { const end = endsAt(e); return end != null && end < nowLocal; };
 
+/** One event that changed since the last brief, once: `cancelled`, `on_again` (one a brief told as cancelled) or `changed`,
+ *  which says each thing that changed: `moved` (other days), `new_time`, `people_off` (who no longer goes), `days_off`
+ *  (days of a repeating event called off), `ends_on` (a repeating event that now ends sooner: its last day) and `goes_on` (one a
+ *  brief said ends, that goes on after all: until its new last day, null when it has none). */
+export interface BriefChange {
+  id: string; title: string; date: string; status: "cancelled" | "on_again" | "changed";
+  moved?: { was: { date: string; end_date: string | null }; now: { date: string; end_date: string | null } };
+  new_time?: { was: { start_time: string; end_time: string | null }; now: { start_time: string | null; end_time: string | null } };
+  people_off?: string[];
+  days_off?: string[];
+  ends_on?: string;
+  goes_on?: { until: string | null };
+}
+
 /** The day's events (and, in the morning, the to-dos showing) for the family's morning or evening brief, with what imports added, moved or cancelled since the
  *  last brief of either kind; the call moves that mark on. */
 export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unknown> | OpError | Promise<Record<string, unknown> | OpError> {
@@ -756,13 +751,13 @@ export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unkn
   const nowLocal = `${today}T${hhmm(now)}`;
   const news = [...fresh].map((id) => byId.get(id)).filter((e): e is EventRow => !!e && e.status === "active" && !endedBefore(e, nowLocal))
     .map((e) => ({ id: e.id, title: e.title, date: e.date, sources: labelsOf(db, e.id) }));
-  const changed: { id: string; title: string; date: string; status: "cancelled" | "moved"; was?: string }[] = [];
+  const changed: BriefChange[] = [];
   for (const id of new Set(log.filter((l) => l.change !== "added" && !fresh.has(l.event_id)).map((l) => l.event_id))) {
     const e = byId.get(id);
     if (!e) continue;
     if (e.status === "cancelled") { changed.push({ id, title: e.title, date: e.date, status: "cancelled" }); continue; }
     const first = log.find((l) => l.event_id === id && l.change === "moved");
-    if (first?.was_date && first.was_date !== e.date) changed.push({ id, title: e.title, date: e.date, status: "moved", was: first.was_date });
+    if (first?.was_date && first.was_date !== e.date) changed.push({ id, title: e.title, date: e.date, status: "changed", moved: { was: { date: first.was_date, end_date: null }, now: { date: e.date, end_date: lastDay(e) } } });
   }
 
   // The morning's "To do": the to-dos already showing. The evening names none (owner 2026-12-06: a to-do is its own reminder,
@@ -955,9 +950,11 @@ export function getBookingTravellers(cal: Cal, p: Record<string, unknown>): { tr
 /** The offers handed to the agent and not turned down, with their ids and travel: the answer may come in another chat than the
  *  wake's, and `trip_offer_answer` and `trip_offer_events` take the id. */
 export async function tripOffers(cal: Cal) {
-  const rows = cal.kit.sqlite.query("SELECT * FROM trip_offers WHERE state IN ('handed', 'asked', 'yes') ORDER BY first_date, rowid").all() as TripOfferRow[];
   const store = storeOf(cal.platform());
-  const all: EventRow[] = store ? (await prepRows(cal, store)) ?? [] : tableTravel(cal).all;
+  // The events first: reading them moves an offer's event joined into another to that one.
+  const all: EventRow[] | null = store ? await prepRows(cal, store) : tableTravel(cal).all;
+  if (!all) return unanswered("its events could not be read");
+  const rows = cal.kit.sqlite.query("SELECT * FROM trip_offers WHERE state IN ('handed', 'asked', 'yes') ORDER BY first_date, rowid").all() as TripOfferRow[];
   return { offers: rows.map((o) => { const ids = idsOf(o.event_ids); return { state: o.state, ...offerFacts(o, all.filter((e) => ids.includes(e.id)).sort(byStart)) }; }) };
 }
 

@@ -4,13 +4,13 @@
 import type { Context, Hono } from "hono";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { eq } from "drizzle-orm";
-import { event_sources, events, members, todos } from "./db/schema";
+import { events, members, todos } from "./db/schema";
 import { COLOURS, KINDS, MONTHLY_BY, REPEATS } from "./db/constants";
-import { addDays, isoDate, monthlyByProblem, normaliseEvent, parseClock, parseDate, toMin, weekOfMonth } from "../src/pages/dates";
+import { addDays, isoDate, monthlyByProblem, normaliseEvent, parseClock, parseDate, toMin } from "../src/pages/dates";
 import { extras, setTodoDone, syncTodos, type Cal, type TasksPlatform } from "./calendar";
 import { mountWidget } from "./widget";
 import { mountStoreReads, storeExtras, storeTodoDone } from "./store-reads";
-import { cancelAsPerson, isAdminsOnly, itemOf, keepRef, listRows, personIdOf, putAsPerson, restoreAsPerson, refOf, storeOf, type StoreApi, type StoreRow } from "./store";
+import { cancelAsPerson, isAdminsOnly, itemOf, keepRef, personIdOf, putAsPerson, refFrom, refOf, restoreAsPerson, storeOf, type StoreApi } from "./store";
 import { moveDone } from "./store-migrate";
 
 type Db = BunSQLiteDatabase<any>;
@@ -138,6 +138,10 @@ function checkEvent(v: unknown, today: string, near: (given: string, names: stri
     ...(reminder_minutes !== undefined ? { reminder_minutes } : {}), ...(kind ? { kind } : {}), ...(v.added_by !== undefined ? { added_by: text(v.added_by) } : {}) } };
 }
 
+/** The nudge an event gets, in minutes before its start: the call's own word, else the default. */
+const reminderOf = (e: Checked): number | null =>
+  e.reminder_minutes !== undefined ? e.reminder_minutes : e.start_time && nudgedByDefault(e.repeat) ? DEFAULT_REMINDER_MINUTES : null;
+
 type CheckedMember = { name: string; emoji?: string | null; colour?: string };
 function checkMember(v: unknown, near: (given: string, names: string[]) => string | null): { ok: CheckedMember } | { errors: string[] } {
   if (!isObject(v)) return { errors: ["must be an object: { name, emoji?, colour? }"] };
@@ -149,20 +153,6 @@ function checkMember(v: unknown, near: (given: string, names: string[]) => strin
   if (v.colour != null && !(COLOURS as readonly unknown[]).includes(v.colour)) errors.push(`colour must be one of: ${COLOURS.join(", ")}`);
   if (errors.length) return { errors };
   return { ok: { name: name!, ...(v.emoji !== undefined ? { emoji: text(v.emoji) } : {}), ...(v.colour != null ? { colour: v.colour as string } : {}) } };
-}
-
-/** Events in one call that differ only by who (the same class sent once per kid) become one event naming them all. Rows
- *  whose times, place or anything else differ stay apart: two kids at skating at different times are two events. */
-function sharedOnce(checked: Checked[]): Checked[] {
-  const out: Checked[] = [], keys: string[] = [];
-  for (const e of checked) {
-    const { who, added_by, ...rest } = e;
-    const key = JSON.stringify({ ...rest, title: rest.title.toLowerCase() }, Object.keys({ ...rest }).sort());
-    const i = who.length ? keys.indexOf(key) : -1;
-    if (i >= 0 && out[i].who.length) { for (const n of who) if (!out[i].who.some((m) => same(m, n))) out[i].who.push(n); continue; }
-    out.push({ ...e, who: [...who] }); keys.push(who.length ? key : "");
-  }
-  return out;
 }
 
 /** Who is writing: the agent Flock relayed, the person on the page, or the app itself. */
@@ -186,8 +176,6 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
 
   // "Your Schedule" in Flock reads the family's days here (flock.app.json widgets).
   mountWidget(hono, db, cal.now, store, kit.sqlite);
-  // The viewer's role as Flock's proxy sends it (X-Flock-Role: owner, admin or member): the pages hide Edit and Delete from a member.
-  hono.get("/api/events/me", (c) => c.json({ role: c.req.header("x-flock-role")?.trim() || null }));
   hono.get("/api/events/mode", (c) => c.json(pagesStore() ? { mode: "store" } : store() ? { mode: "tables", moving: true } : { mode: "tables" }));
   mountFormRoutes(hono, cal, store);
   mountStoreReads(hono, cal, store);
@@ -216,8 +204,7 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
   });
 
   // add_events { events: [...], members?: [...] } → POST /api/events/add. All or nothing: a refusal (400) names each bad event
-  // and field, and nothing is written. An event sent again (the same title, person, start time and day) changes the one there,
-  // so a call repeated after a timeout does not double the calendar.
+  // and field, and nothing is written. Every event sent is added: whether two are one real thing is Flock's to say, never this app's.
   hono.post("/api/events/add", async (c) => {
     let b: unknown = null;
     try { b = await c.req.json(); } catch { /* no JSON: refused below */ }
@@ -238,7 +225,6 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
       if ("errors" in r) problems.push(...r.errors.map((x) => `members[${i}]: ${x}`)); else people.push(r.ok);
     });
     if (problems.length) return refuse(`Nothing was added. ${problems.join(". ")}. Fix these and send the whole call again.`);
-    const shared = sharedOnce(checked);
 
     const by = writer(c);
     // The sample family and its week give way to the real one: cleared through the kit's own route (one change the owner can
@@ -253,7 +239,7 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
 
     const s = store();
     if (s) {
-      const r = await addToStore(cal, s, shared, people, by, addedBy, today);
+      const r = await addToStore(cal, s, checked, people, by, addedBy);
       if ("reason" in r) return c.json({ ok: false, reason: r.reason }, r.status as any);
       return c.json({ ...r, samples_cleared });
     }
@@ -278,54 +264,23 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
       };
       for (const m of people) member(m);
 
-      const existing = tx.select().from(events).all();
       const rows: EventRow[] = [];
-      let made = 0, updated = 0;
-      /** Rows with to-dos or sources stay their own: folding them would cut those links. */
-      const linked = (id: string) => !!tx.select().from(todos).where(eq(todos.event_id, id)).get() || !!tx.select().from(event_sources).where(eq(event_sources.event_id, id)).get();
-      for (const e of shared) {
+      for (const e of checked) {
         // Each name is written exactly as the member is named: the week view matches on it.
         const names = e.who.map((n) => member({ name: n }).name);
+        const who = names.length ? names.join(WHO_JOIN) : null;
+        // A timed event is nudged before it starts unless the call said otherwise, a weekly or daily routine never; who asked
+        // is kept as added_by.
+        const added_by = e.added_by !== undefined ? e.added_by : addedBy;
         for (const date of e.dates) {
-          // The same event: on the same day for a one-off, the same weekday for a weekly one, the same day of the month for a
-          // monthly one (or the same weekday of the month, read as this call says: so a meeting first kept by date and sent again
-          // with monthly_by is changed, not doubled); a daily one has no day to differ by.
-          const day = (d: string, x?: EventRow) => {
-            const reading = e.monthly_by !== undefined ? e.monthly_by : (x?.monthly_by ?? null);
-            return e.repeat === "weekly" ? parseDate(d).getDay() : e.repeat === "monthly" ? (reading === "weekday" ? `${weekOfMonth(d)}:${parseDate(d).getDay()}` : reading === "last_weekday" ? `last:${parseDate(d).getDay()}` : parseDate(d).getDate())
-              : e.repeat === "yearly" ? d.slice(5) : e.repeat === "daily" ? 0 : d;
-          };
-          // The same event for anyone it names: a row for one kid, sent again for both kids, is that row, now for both; the
-          // rows a re-run finds one per kid (identical but for who) fold into one, so the class is on the calendar once.
-          const sameSlot = (x: EventRow) => same(x.title, e.title) && x.repeat === e.repeat && (x.start_time ?? null) === e.start_time && day(x.date, x) === day(date, x);
-          const forThem = (x: EventRow) => { const xs = whoNames(x.who); return names.length ? xs.some((n) => names.some((m) => same(n, m))) : !xs.length; };
-          const hits = existing.filter((x) => x.status !== "cancelled" && sameSlot(x) && forThem(x));
-          const had = hits[0] ?? existing.find((x) => sameSlot(x) && forThem(x));
-          const folded = hits.slice(1).filter((x) => !linked(x.id));
-          // The names the row had first, then the call's, then the folded rows'.
-          const all: string[] = [];
-          for (const n of [...whoNames(had?.who), ...names, ...folded.flatMap((x) => whoNames(x.who))]) if (!all.some((m) => same(m, n))) all.push(n);
-          const who = all.length ? all.join(WHO_JOIN) : null;
-          const set = { end_time: e.end_time, ...(e.monthly_by !== undefined ? { monthly_by: e.monthly_by } : {}), ...(e.end_date !== undefined ? { end_date: e.end_date } : {}), ...(e.location !== undefined ? { location: e.location } : {}), ...(e.notes !== undefined ? { notes: e.notes } : {}),
-            ...(e.reminder_minutes !== undefined ? { reminder_minutes: e.reminder_minutes } : {}), ...(e.kind ? { kind: e.kind } : {}) };
-          let row: EventRow;
-          if (had) {
-            // A repeating event already there keeps the day it began, unless this call says the date.
-            row = tx.update(events).set({ ...set, ...(e.repeat !== "none" && !e.dated ? {} : { date }), ...(who !== had.who ? { who } : {}), updated_at: new Date().toISOString(), updated_by: by }).where(eq(events.id, had.id)).returning().get();
-            existing[existing.indexOf(had)] = row; updated++; changes.push(["events", row.id, "update"]);
-            for (const x of folded) { tx.delete(events).where(eq(events.id, x.id)).run(); existing.splice(existing.indexOf(x), 1); changes.push(["events", x.id, "delete"]); }
-          } else {
-            // A new timed event is nudged before it starts unless the call said otherwise, a weekly or daily routine never;
-            // who asked is kept as added_by.
-            const added_by = e.added_by !== undefined ? e.added_by : addedBy;
-            row = tx.insert(events).values({ title: e.title, date, repeat: e.repeat, start_time: e.start_time, who, added_by,
-              ...(e.start_time && e.reminder_minutes === undefined && nudgedByDefault(e.repeat) ? { reminder_minutes: DEFAULT_REMINDER_MINUTES } : {}), ...set, updated_by: by }).returning().get();
-            existing.push(row); made++; changes.push(["events", row.id, "insert"]);
-          }
+          const row = tx.insert(events).values({ title: e.title, date, repeat: e.repeat, start_time: e.start_time, end_time: e.end_time, who, added_by, reminder_minutes: reminderOf(e),
+            ...(e.monthly_by !== undefined ? { monthly_by: e.monthly_by } : {}), ...(e.end_date !== undefined ? { end_date: e.end_date } : {}), ...(e.location !== undefined ? { location: e.location } : {}),
+            ...(e.notes !== undefined ? { notes: e.notes } : {}), ...(e.kind ? { kind: e.kind } : {}), updated_by: by }).returning().get();
+          changes.push(["events", row.id, "insert"]);
           rows.push(row);
         }
       }
-      return { added: made, updated, members_added: added, events: rows };
+      return { added: rows.length, members_added: added, events: rows };
     });
     for (const [table, id, op] of changes) kit.emitChange(table, id, op, by);
     return c.json({ ...out, samples_cleared,
@@ -370,6 +325,8 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     if (ref) return { ref };
     const got = await s.get(id);
     if (!got.ok) return { res: c.json({ ok: false, reason: got.code === "not_found" ? "No such event" : got.message }, got.code === "not_found" ? 404 : 502) };
+    const joined = refFrom(sqlite, got.data, cal.appId);
+    if (joined) return { ref: joined };
     return { res: c.json({ ok: false, reason: `This event came from ${sourceWords(got.data.sources)}: ask the assistant in the chat to change it.` }, 409) };
   };
   const failed = (c: Context, message: string) => c.json({ ok: false, reason: `Flock did not take it: ${message}` }, 502);
@@ -428,13 +385,12 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
 }
 
 /**
- * add_events into the store: the members are the app's own, the events this app's (`add:<id>` refs). An event sent again
- * (the same title, start time and day, for anyone it names) changes the one this app wrote, so a call repeated after a timeout
- * never doubles the calendar; one another source wrote is left as it is. The rows a re-run finds one per kid fold into one.
- * Not all or nothing once the store is reached: a write Flock refused is said, and the call can be sent again whole.
+ * add_events into the store: the members are the app's own, the events this app's (`add:<id>` refs). Each event is put as it is
+ * sent: whether two are one real thing is Flock's to say, never this app's.
+ * Not all or nothing once the store is reached: a write Flock refused is said, and only that event is sent again.
  */
-async function addToStore(cal: Cal, s: StoreApi, shared: Checked[], people: CheckedMember[], by: string, addedBy: string | null, today: string):
-  Promise<{ added: number; updated: number; members_added: string[]; events: unknown[] } | { reason: string; status: number }> {
+async function addToStore(cal: Cal, s: StoreApi, checked: Checked[], people: CheckedMember[], by: string, addedBy: string | null):
+  Promise<{ added: number; members_added: string[]; events: unknown[] } | { reason: string; status: number }> {
   const { db, sqlite } = cal.kit;
   const changes: [string, string, "insert" | "update" | "delete"][] = [];
   const added: string[] = [];
@@ -456,62 +412,29 @@ async function addToStore(cal: Cal, s: StoreApi, shared: Checked[], people: Chec
     };
     for (const m of people) member(m);
     const out = new Map<string, string>();
-    for (const e of shared) for (const n of e.who) out.set(n.toLowerCase(), member({ name: n }).name);
+    for (const e of checked) for (const n of e.who) out.set(n.toLowerCase(), member({ name: n }).name);
     return out;
   });
   for (const [table, id, op] of changes) cal.kit.emitChange(table, id, op, by);
 
-  const dates = shared.flatMap((e) => e.dates).sort();
-  const listed = await listRows(s, sqlite, dates[0] ?? today, dates.at(-1) ?? today, addDays);
-  if (!listed.ok) return { reason: `Nothing was added: Flock's event store did not answer (${listed.message}). Send the call again.`, status: 502 };
-  const existing: StoreRow[] = listed.data;
   const rows: { id: string; row: Record<string, any> }[] = [];
-  let made = 0, updated = 0;
   const problems: string[] = [];
-  for (const e of shared) {
-    const names = e.who.map((n) => nameOf.get(n.toLowerCase()) ?? n);
+  for (const e of checked) {
+    const who = e.who.map((n) => nameOf.get(n.toLowerCase()) ?? n).join(WHO_JOIN) || null;
     for (const date of e.dates) {
-      const day = (d: string, x?: StoreRow) => {
-        const reading = e.monthly_by !== undefined ? e.monthly_by : (x?.monthly_by ?? null);
-        return e.repeat === "weekly" ? parseDate(d).getDay() : e.repeat === "monthly" ? (reading === "weekday" ? `${weekOfMonth(d)}:${parseDate(d).getDay()}` : reading === "last_weekday" ? `last:${parseDate(d).getDay()}` : parseDate(d).getDate())
-          : e.repeat === "yearly" ? d.slice(5) : e.repeat === "daily" ? 0 : d;
-      };
-      const sameSlot = (x: StoreRow) => same(x.title, e.title) && x.repeat === e.repeat && (x.start_time ?? null) === e.start_time && day(x.date, x) === day(date, x);
-      const forThem = (x: StoreRow) => { const xs = whoNames(x.who); return names.length ? xs.some((n) => names.some((m) => same(n, m))) : !xs.length; };
-      const hits = existing.filter((x) => x.status !== "cancelled" && sameSlot(x) && forThem(x));
-      const had = hits[0];
-      const hadRef = had ? refOf(sqlite, had.id) : null;
-      // Only this app's own rows with no steps fold: folding one with steps, or another source's, would cut those links.
-      const folded = hadRef ? hits.slice(1).filter((x) => !x.steps.length && refOf(sqlite, x.id)) : [];
-      const all: string[] = [];
-      for (const n of [...whoNames(had?.who), ...names, ...folded.flatMap((x) => whoNames(x.who))]) if (!all.some((m) => same(m, n))) all.push(n);
-      const who = all.length ? all.join(WHO_JOIN) : null;
-      if (had && !hadRef) { rows.push({ id: had.id, row: had }); continue; }   // another source's event: on the calendar already
-      const base = had ?? { title: e.title, date, repeat: e.repeat, start_time: e.start_time, end_time: null, location: null, notes: null, reminder_minutes: null, kind: "event", monthly_by: null, end_date: null,
-        added_by: e.added_by !== undefined ? e.added_by : addedBy };
-      const row = { ...base, title: e.title, end_time: e.end_time, who, ...(e.monthly_by !== undefined ? { monthly_by: e.monthly_by } : {}), ...(e.end_date !== undefined ? { end_date: e.end_date } : {}),
-        ...(e.location !== undefined ? { location: e.location } : {}), ...(e.notes !== undefined ? { notes: e.notes } : {}), ...(e.reminder_minutes !== undefined ? { reminder_minutes: e.reminder_minutes } : {}),
-        ...(e.kind ? { kind: e.kind } : {}), ...(had && e.repeat !== "none" && !e.dated ? {} : { date }) };
-      const ref = hadRef ?? `add:${crypto.randomUUID()}`;
-      // A new event's reminder is left to the store when the call said none: 30 minutes before a timed one-off, monthly or
-      // yearly event, none for a weekly or daily routine (nudgedByDefault), as 3.6 set it.
-      const put = await s.put(itemOf(ref, row, { reminder: !had && e.reminder_minutes === undefined ? "omit" : "keep" }));
+      const row = { title: e.title, date, end_date: e.end_date ?? null, repeat: e.repeat, monthly_by: e.monthly_by ?? null, start_time: e.start_time, end_time: e.end_time, who,
+        location: e.location ?? null, notes: e.notes ?? null, reminder_minutes: reminderOf(e), kind: e.kind ?? "event", added_by: e.added_by !== undefined ? e.added_by : addedBy };
+      const ref = `add:${crypto.randomUUID()}`;
+      // The reminder is left to the store when the call said none: its default is reminderOf's.
+      const put = await s.put(itemOf(ref, row, { reminder: e.reminder_minutes === undefined ? "omit" : "keep" }));
       if (!put.ok) { problems.push(`${e.title} on ${date}: ${put.message}`); continue; }
       keepRef(sqlite, ref, put.data.id, "add");
-      if (had) updated++; else made++;
-      const reminder = e.reminder_minutes !== undefined ? e.reminder_minutes : had ? had.reminder_minutes : e.start_time && nudgedByDefault(e.repeat) ? DEFAULT_REMINDER_MINUTES : null;
-      const kept = { ...row, id: put.data.id, reminder_minutes: reminder };
-      if (had) existing[existing.indexOf(had)] = { ...had, ...kept } as StoreRow; else existing.push({ ...(kept as any), status: "active", steps: [] });
-      for (const x of folded) {
-        const r = await s.cancel({ ref: refOf(sqlite, x.id)!, sourceAt: cal.now().toISOString() });
-        if (r.ok) existing.splice(existing.indexOf(x), 1);
-      }
-      rows.push({ id: put.data.id, row: kept });
+      rows.push({ id: put.data.id, row });
     }
   }
   if (problems.length && !rows.length) return { reason: `Nothing was added: Flock's event store refused ${problems.join("; ")}. Fix these and send the whole call again.`, status: 502 };
-  return { added: made, updated, members_added: added,
-    ...(problems.length ? { not_added: problems.map((p) => `${p} (send the call again: what is there is changed, never doubled)`) } : {}),
+  return { added: rows.length, members_added: added,
+    ...(problems.length ? { not_added: problems.map((p) => `${p} (send only this one again)`) } : {}),
     events: rows.map(({ id, row: r }) => ({ id, title: r.title, who: r.who ?? null, date: r.date, end_date: r.end_date ?? null, repeat: r.repeat, monthly_by: r.repeat === "monthly" ? r.monthly_by ?? "date" : null,
       start_time: r.start_time ?? null, end_time: r.end_time ?? null, reminder_minutes: r.reminder_minutes ?? null, kind: r.kind, added_by: r.added_by ?? null })) };
 }

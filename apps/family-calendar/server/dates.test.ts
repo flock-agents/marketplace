@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { addMonths, canEdit, deadlineNoticeAt, eveningBeforeMinutes, eventOrder, eventRemindersDue, minutesBefore, monthlyByProblem, mondayOf, nextOccurrence, normaliseEvent, occurrences, ordinal, parseClock, repeatText, spanLabel } from "../src/pages/dates";
+import { addMonths, deadlineNoticeAt, eveningBeforeMinutes, eventOrder, eventRemindersDue, minutesBefore, monthlyByProblem, mondayOf, nextOccurrence, normaliseEvent, occurrences, ordinal, parseClock, repeatText, spanLabel } from "../src/pages/dates";
 
 describe("parseClock: what people type as a time", () => {
   it("reads 24-hour, 12-hour and loose forms", () => {
@@ -274,10 +274,6 @@ describe("skipped days and a series end (Flock's event store, 0.29)", () => {
   });
   it("a skip or end on a one-off changes nothing", () => {
     expect(occurrences({ date: "2026-12-07", skipDates: ["2026-12-07"] }, "2026-12-01", "2026-12-31")).toEqual(["2026-12-07"]);
-  });
-  it("a member may not change or delete; the owner, admins and an unknown role may", () => {
-    expect(canEdit("member")).toBe(false);
-    for (const r of ["owner", "admin", null, undefined]) expect(canEdit(r)).toBe(true);
   });
 });
 
