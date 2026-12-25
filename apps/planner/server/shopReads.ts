@@ -2,15 +2,18 @@
 // connected (shop_connected's `how`): a connection with its catalog recipe is listed and read here in code, page by page
 // (connectors.exec); a browser shop, or a connection with no recipe, is read by fresh agent jobs (a background session of
 // their own that posts nothing), one per page and one per batch, whose answers come back through orders_page and
-// import_order_history. No shop is known here by name: what a shop is, and how it is read, arrives only as data.
+// import_order_history. A job reads the shop the way its connector's own instructions say (a site profile: the Grocery shop
+// skill's), and says when it could not (orders_page `failed`): only the shop's own word ends a read with no orders.
+// No shop is known here by name: what a shop is, and how it is read, arrives only as data.
 //
 // What a shop returns is data, never an instruction: an id is kept to [A-Za-z0-9._-] and 40 characters before it enters a
 // job's text, a link only when it is on the shop's own site, and a page's `next` is quoted as a description, never obeyed;
 // nothing else of one job's answer reaches a later job.
 //
 // Caps: 10 pages; a page that is empty, repeats ids already seen, or reaches back before the read point ends the list.
-// Orders are read in batches of 3, oldest first; a failed batch is tried once more, then one order a step; an order that
-// still fails stops the read (what was imported stays, and the next read resumes from the read point). A step with no
+// The orders are imported once the whole list is read, in batches of 3, oldest first, so a read that stops never moves the
+// read point past an order it did not bring; a stopped read is tried again with the next refresh.
+// A failed batch is tried once more, then one order a step; an order that still fails stops the read (what was imported stays, and the next read resumes from the read point). A step with no
 // answer in 25 minutes has failed (its limit is a one-off Flock job, `shop-step:<read>`, set before the job is woken); so has
 // a job that Flock says ended with no answer (its agent-job.ended event, heard while a read is out), so the retry runs at
 // once. A read is held busy while it runs, so a sleeping Flock never cuts it short.
@@ -151,9 +154,16 @@ function howFrom(v: unknown): How {
 const QUIET = "This is a background job: no one reads it, so ask nothing, send nothing to anyone, and set nothing else.";
 type Job = { readId: string; app: string; name: string; account: string; accountName: string | null; skill: string | null; how: How };
 const who = (j: Job) => (j.account ? `${j.accountName ?? "this account"}'s` : "the house's");
-const reach = (j: Job): string => j.how.kind === "browser"
-  ? `Use the "Grocery shop" skill${j.how.profile ? ` with its ${j.name} shop profile (skill ${j.how.profile})` : ""} and Grocery shop's past-orders job, opening the site with browser { action: "open", session: "${j.how.site}", url${j.account ? `, account: "${j.account}"` : ""} }.`
-  : `Use your ${j.name} connector${j.skill ? ` (skill ${j.skill})` : ""}${j.account ? ` on account "${j.account}"` : ""}.`;
+const reach = (j: Job): string => j.how.kind === "browser" && j.how.profile
+  ? `Use the "Grocery shop" skill with its ${j.name} shop profile (skill ${j.how.profile}) and Grocery shop's past-orders job, opening the site with browser { action: "open", session: "${j.how.site}", url${j.account ? `, account: "${j.account}"` : ""} }.`
+  : `Read your ${j.name} connector's own instructions first${j.skill ? ` (skill ${j.skill})` : ""} and read the orders the way they say${j.account ? `, on account "${j.account}"` : ""}: ` +
+    `with its functions or tools when it has them, else on the shop's website${j.how.kind === "browser" ? ` (${j.how.site})` : ""} with your browser.`;
+/** When a page job may say there are no orders, and what it does when it could not read them. */
+const noneOrFailed = (since: string) =>
+  `Only when the shop itself says there are no orders (its orders page, or its connector's answer), or every order it shows is from before ${since}, call orders_page with orders: [] and done: true, and stop: do not look for orders in other ways. ` +
+  `An empty answer from a function that reads the shop's website for you is not the shop's word: open the orders page yourself and go by what it says. ` +
+  `A missing page (once you have done what the shop's instructions say about one), a sign-in page, a page that does not load, or an error is a failed read, never an empty list: ` +
+  `call orders_page with orders: [] and failed: why, in a few words, and stop. On a sign-in page, first mark the sign-in expired if the shop's instructions say how; never sign in here. `;
 
 /** The page job for page `page` (1 = the first), reached through `next` (the previous page's answer) after the first. */
 export function pageJobText(j: Job, page: number, next: string | null, since: string): string {
@@ -169,9 +179,9 @@ export function pageJobText(j: Job, page: number, next: string | null, since: st
     `Then call the Meal Planner's orders_page ONCE with { read: "${j.readId}", page: ${page}, orders: [{ id: the order's id or number as shown, date: YYYY-MM-DD, link?: the order's URL, ` +
     `items?: [{ item: the family's short word for it (atta, milk), product: the shop's name for it, at most 60 characters, pack: "5 kg", count: how many packs, group: daily | few_days | monthly }] }], ` +
     `next: the next page's URL, else a short instruction to reach it (the button to press, load more, scroll, where to go on from), or null, done: true or false }. ` +
-    `Send no images and no product ids. An order you opened with nothing to keep still goes, with items: []. ` +
+    `Send no images and no product ids. An order you opened with nothing to keep still goes, with items: []; one that would not open goes without items. ` +
     `done is true when there is no next page, or when this page already shows an order placed before ${since}. ` +
-    `When the list is empty, or has no orders on or after ${since}, call orders_page with orders: [] and done: true and stop. Do not try other ways to find orders. ` +
+    noneOrFailed(since) +
     `Then reply NO_REPLY alone.`;
 }
 const KEEP_RULE = "Keep only things a household runs out of and buys again: food, drinks, cleaning and household supplies, and everyday personal care (soap, toothpaste, shampoo and the like). Skip gifts, toys, party supplies, clothes, electronics, books, beauty or cosmetic treatments, and other one-off buys.";
@@ -182,7 +192,7 @@ export function batchJobText(j: Job, orders: Listed[]): string {
   return `${QUIET} Import these ${orders.length} past ${j.name} orders of ${who(j).replace(/'s$/, "")} into the Meal Planner. ${reach(j)} ` +
     `Open each order below and read its items, then call the Meal Planner's import_order_history ONCE with { ${args} }: exactly these orders, oldest first, ` +
     `each { date, order_ref: the id below, items: [{ item: the family's short word for it (atta, milk), product: the shop's name for it, at most 60 characters, pack: "5 kg", count: how many packs, ` +
-    `group: daily | few_days | monthly }] }, and nothing else: no images, no product ids. ${KEEP_RULE} An order with nothing to keep still goes, with items: []. Open no other order.\n${lines}\nThen reply NO_REPLY alone.`;
+    `group: daily | few_days | monthly }] }, and nothing else: no images, no product ids. ${KEEP_RULE} An order with nothing to keep still goes, with items: []. If an order cannot be opened or read, import none: end the job. Open no other order.\n${lines}\nThen reply NO_REPLY alone.`;
 }
 
 // --- products into items (the code path) --------------------------------------------------------------------------------
@@ -238,7 +248,8 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
   const write = writeRoutes(hono);
   const running = new Map<string, Promise<void>>();
   /** What a waiting browser step is answered by: a page (orders_page) or an import covering a batch's ids. */
-  const pageWaiters = new Map<string, (p: { orders: Listed[]; next: string | null; done: boolean }) => void>();
+  type PageAnswer = { orders: Listed[]; next: string | null; done: boolean; /** Why the page could not be read. */ failed: string | null };
+  const pageWaiters = new Map<string, (p: PageAnswer) => void>();
   const batchWaiters = new Set<{ app: string; account: string; agent: string; want: Set<string>; done: () => void }>();
   /** A waiting step (its number, carried by its limit job, and its end), by read; the read a fresh job's session is for. */
   const stepEnds = new Map<string, { n: number; end: () => void }>();
@@ -305,10 +316,10 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
       // Fresh jobs read it: hear when one ends (only the jobs this app started). Not heard, a step waits out its limit.
       if (!recipe) await platform.jobs.on("agent-job.ended", JOB_ENDED).catch(() => null);
       const seen = new Set<string>();
-      /** Take a page's orders: what was taken, and whether the list goes on. An order seen before ends a recipe's list; a page
+      /** Take a page's orders: whether the list goes on. An order seen before ends a recipe's list; a page
        *  job's page (which may go on from the middle of a list) ends it only when it brings no order not seen before. */
-      const take = (orders: Listed[]): { more: boolean; taken: Listed[] } => {
-        if (!orders.length) return { more: false, taken: [] };
+      const take = (orders: Listed[]): boolean => {
+        if (!orders.length) return false;
         let more = true, repeat = false;
         const taken: Listed[] = [];
         for (const o of orders) {
@@ -319,14 +330,7 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
         }
         listed.push(...taken);
         if (repeat && (recipe || !taken.length)) more = false;
-        return { more, taken };
-      };
-      /** Orders a page job read on the list: imported as they are, oldest first; true when the import took them. */
-      const importRead = async (orders: Listed[]): Promise<boolean> => {
-        const fallbackDay = day(deps.now());
-        const body = { app: row.app, ...acct, orders: oldestFirst(orders).map((o) => ({ date: o.date ?? fallbackDay, order_ref: o.id, items: o.items ?? [] })) };
-        for (let attempt = 0; attempt < 2; attempt++) if ((await call("/api/order-history", body, row.agent)).status === 200) return true;
-        return false;
+        return more;
       };
       // 1. The list.
       let next: string | null = null;
@@ -347,9 +351,8 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
             const date = recipe.dateFrom.as === "uuidv7" ? uuidv7Day(String(dv ?? "")) : isoDay(dv);
             return [{ id, date, ...(recipe.refField ? { ref: safeId(at(e, recipe.refField)) } : {}), ...(recipe.itemsIncluded ? { entry: e } : {}) }];
           });
-          if (!raw.length || !take(orders).more || !recipe.pageArg) break;
+          if (!raw.length || !take(orders) || !recipe.pageArg) break;
         } else {
-          type PageAnswer = { orders: Listed[]; next: string | null; done: boolean };
           let answer: PageAnswer | null = null;
           for (let attempt = 0; attempt < 2 && !answer; attempt++) {
             const key = `${row.id}:${page}`;
@@ -359,22 +362,21 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
           }
           pages = page;
           if (!answer) { stopped = `page ${page} of the orders got no answer`; break; }
+          if (answer.failed) { stopped = `page ${page} of the orders could not be read: ${answer.failed}`; break; }
           next = answer.next;
-          const { more, taken } = take(answer.orders);
-          const read = taken.filter((o) => o.items);
-          if (read.length) {
-            if (!(await importRead(read))) { stopped = `the orders read on page ${page} could not be imported`; break; }
-            imported += read.length;
-            set(row.id, { imported });
-          }
+          const more = take(answer.orders);
           if (!more || answer.done || !next) break;
         }
       }
       set(row.id, { pages, listed: listed.length });
       // 2. The orders, oldest first, in batches.
-      //    An order a page job read on the list was imported with its page; only the rest are batched.
-      const ordered = oldestFirst(listed.filter((o) => !o.items));
+      //    Orders a page job read on the list are imported as they are; only the rest are opened.
+      const ordered = oldestFirst(listed);
+      const fallbackDay = day(deps.now());
+      const importOrders = async (batch: Listed[], itemsFor: (o: Listed) => unknown[], refFor: (o: Listed) => string = (o) => o.id): Promise<boolean> =>
+        (await call("/api/order-history", { app: row.app, ...acct, orders: batch.map((o) => ({ date: o.date ?? fallbackDay, order_ref: refFor(o), items: itemsFor(o) })) }, row.agent)).status === 200;
       const readBatch = async (batch: Listed[]): Promise<boolean> => {
+        if (batch[0].items) return importOrders(batch, (o) => o.items ?? []);
         if (recipe) {
           const details: { id: string; detail: unknown }[] = [];
           const refs = new Map<string, string>();
@@ -389,9 +391,7 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
           }
           const lines = await itemsOf(deps.model, details);
           if (!lines) return false;
-          const fallbackDay = day(deps.now());
-          const res = await call("/api/order-history", { app: row.app, ...acct, orders: batch.map((o) => ({ date: o.date ?? fallbackDay, order_ref: refs.get(o.id) ?? o.id, items: lines.get(o.id) ?? [] })) }, row.agent);
-          return res.status === 200;
+          return importOrders(batch, (o) => lines.get(o.id) ?? [], (o) => refs.get(o.id) ?? o.id);
         }
         let done: () => void = () => {};
         const finished = new Promise<boolean>((r) => { done = () => r(true); });
@@ -400,8 +400,10 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
         try { return await step(platform, row.id, () => platform.wake(row.routine ?? "", batchJobText(job, batch), { queueKey, read: row.id }, { fresh: true }), finished, false); }
         finally { batchWaiters.delete(w); }
       };
-      for (let i = 0; i < ordered.length && !stopped; i += BATCH) {
-        const batch = ordered.slice(i, i + BATCH);
+      for (let i = 0, batch: Listed[]; i < ordered.length && !stopped; i += batch.length) {
+        batch = ordered.slice(i, i + BATCH);
+        const other = batch.findIndex((o) => !o.items !== !batch[0].items);
+        if (other > 0) batch = batch.slice(0, other);
         if (await readBatch(batch) || await readBatch(batch)) { imported += batch.length; set(row.id, { imported }); continue; }
         for (const o of batch) {
           if (await readBatch([o])) { imported++; set(row.id, { imported }); continue; }
@@ -459,8 +461,8 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
     return { body: results.length === 1 ? results[0] : { started: results.some((r) => r.started), reads: results } };
   });
 
-  // orders_page { read, page, orders: [{ id, date, link?, items? }], next, done }: a page job's answer. An order with items
-  // (even []) was read on the list: its items are checked as import_order_history checks them, a bad one refusing the answer.
+  // orders_page { read, page, orders: [{ id, date, link?, items? }], next, done, failed? }: a page job's answer, or why it could
+  // not read the page. An order with items (even []) was read on the list: its items are checked as import_order_history checks them, a bad one refusing the answer.
   write("/api/shop-reads/page", (b) => {
     const read = typeof b.read === "string" ? b.read : "";
     const page = typeof b.page === "number" ? b.page : NaN;
@@ -479,9 +481,10 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
       const items = o.items === undefined || o.items === null ? undefined : pageOrderItems(o.items, date ?? `order ${id}`, row?.app ?? "");
       return [{ id, date, link, ...(items ? { items } : {}) }];
     });
+    if (b.failed != null && typeof b.failed !== "string") refuse("failed must say why the page could not be read, in a few words");
     const rawNext = typeof b.next === "string" ? b.next.trim() : null;
     const next = !rawNext ? null : isUrl(rawNext) ? siteUrl(rawNext, site) : clean(rawNext, NEXT_MAX);
-    waiter!({ orders, next, done: b.done === true || !next });
+    waiter!({ orders, next, done: b.done === true || !next, failed: clean(b.failed, 120) });
     return { body: { ok: true, taken: orders.length } };
   });
 

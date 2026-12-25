@@ -7,6 +7,7 @@ import { join } from "path";
 import { boot, fakeJobs } from "./testkit";
 import { KNOWN_APPS } from "./db/constants";
 import { uuidv7Day, safeId, shopReadJobs, JOB_ENDED, STEP_JOB, STEP_MS, type ShopPlatform } from "./shopReads";
+import { ORDERS_FRESH_MS } from "./ordersRead";
 import type { ModelCall } from "./model";
 
 const NOW = new Date(2026, 11, 11, 10);
@@ -466,22 +467,116 @@ describe("an order import keeps only what a household buys again", () => {
   });
 });
 
-// Live 2026-12-12: a connector answered an empty list ("Found 0 orders") and the page job, not believing it, tried other args,
-// the browser and addresses for 25 minutes. An empty list (or none on or after the date) ends the page job at once.
-describe("an empty list ends the page job", () => {
-  it("the page job is told: no orders on or after the date, orders_page with orders: [] and done: true, and stop", async () => {
+// Live 2026-12-12: a connector said "Found 0 orders" and the page job tried other ways for 25 minutes. Live 2026-12-25: told that any
+// empty list was the end, no read of a browser shop had brought an order since: a moved page and an expired sign-in were
+// kept as "no orders". Only the shop's own word ends a read with none; anything else is a failed read, tried again later.
+describe("no orders, or a read that failed", () => {
+  const browser = { kind: "browser", site: "examplegreens.in" };
+  const begin = async (how: unknown = browser) => {
+    let now = NOW;
+    const { shop, wakes } = connector([]);
+    const k = await boot({ now: () => now, model, shop });
+    await k.op("shop_connected", connected(how, { id: "acct-a", name: "Asha" }));
+    await until(() => wakes.length === 1);
+    const status = async () => (await k.op("read_status", {})).reads[0];
+    const answer = (page: number, body: Record<string, unknown>) => k.op("orders_page", { read: wakes[wakes.length - 1].data.read, page, orders: [], ...body });
+    return { k, wakes, status, answer, later: (ms: number) => { now = new Date(now.getTime() + ms); } };
+  };
+
+  it("the shop itself says there are none: done, one job", async () => {
+    const { k, wakes, status, answer } = await begin({ kind: "connector" });
+    await answer(1, { done: true });
+    await k.reads.idle();
+    expect(await status()).toMatchObject({ state: "done", listed: 0, imported: 0, stopped_reason: null });
+    expect(wakes).toHaveLength(1);
+  });
+
+  it("the page job is told when a list is empty, and that anything else is a failed read", async () => {
+    const { wakes } = await begin();
+    const text = wakes[0].message;
+    expect(text).toContain("Only when the shop itself says there are no orders");
+    expect(text).toContain("orders: [] and done: true");
+    expect(text).toContain("orders: [] and failed:");
+    for (const why of ["missing page", "sign-in page", "does not load", "error"]) expect(text, why).toContain(why);
+    expect(text).not.toContain("When the list is empty");
+  });
+
+  it("a reported failure stops the read with its reason, at once; it is read again when next due, from the same day", async () => {
+    const { k, wakes, status, answer, later } = await begin();
+    expect(await answer(1, { failed: "the sign-in\n has expired" })).toMatchObject({ ok: true });
+    await k.reads.idle();
+    expect(await status()).toMatchObject({ state: "stopped", imported: 0, stopped_reason: "page 1 of the orders could not be read: the sign-in has expired" });
+    expect(wakes).toHaveLength(1);
+    expect(k.reads.refresh(ORDERS_FRESH_MS)).toBe(0);
+    later(ORDERS_FRESH_MS);
+    expect(k.reads.refresh(ORDERS_FRESH_MS)).toBe(1);
+    await until(() => wakes.length === 2);
+    expect(wakes[1].message).toBe(wakes[0].message);
+    await answer(1, { done: true });
+    await k.reads.idle();
+    expect(await status()).toMatchObject({ state: "done", stopped_reason: null });
+  });
+
+  it("a read kept as done with no orders (before 5.9.0-beta.2) is read again when next due, 3 months back", async () => {
+    const { k, wakes, answer, later } = await begin();
+    await answer(1, { done: true });
+    await k.reads.idle();
+    later(ORDERS_FRESH_MS);
+    expect(k.reads.refresh(ORDERS_FRESH_MS)).toBe(1);
+    await until(() => wakes.length === 2);
+    expect(wakes[1].message).toBe(wakes[0].message);
+    expect(await k.op("read_until", { app: "examplemart", account: "acct-a" })).toMatchObject({ read_until: null });
+  });
+
+  it("a later page that fails leaves the read point where it was, so the older orders are read next time", async () => {
+    const { k, wakes, status, answer } = await begin();
+    await answer(1, { orders: [{ id: "H1", date: daysBack(1), items: [{ item: "spinach", group: "few_days" }] }], next: "Load more", done: false });
+    await until(() => wakes.length === 2);
+    await answer(2, { failed: "the next page did not load" });
+    await k.reads.idle();
+    expect(await status()).toMatchObject({ state: "stopped", imported: 0, stopped_reason: "page 2 of the orders could not be read: the next page did not load" });
+    expect(await k.op("read_until", { app: "examplemart", account: "acct-a" })).toMatchObject({ read_until: null });
+  });
+
+  it("failed must be the reason in words; an empty one beside orders is no failure", async () => {
+    const { k, status, answer } = await begin();
+    expect(await answer(1, { failed: true })).toMatchObject({ code: "APP_REFUSED" });
+    await answer(1, { orders: [{ id: "H1", date: daysBack(1), items: [] }], failed: "", done: true });
+    await k.reads.idle();
+    expect(await status()).toMatchObject({ state: "done", listed: 1 });
+  });
+
+  it("a batch job never passes an order it could not open off as one with nothing to keep", async () => {
+    const { wakes, answer } = await begin();
+    await answer(1, { orders: [{ id: "G1", date: daysBack(3), link: "https://examplegreens.in/orders/G1" }], done: true });
+    await until(() => wakes.length === 2);
+    expect(wakes[1].message).toContain("If an order cannot be opened or read, import none");
+  });
+});
+
+// A shop's connector says how its orders are read: by its functions or tools (an older copy, a tool connector), or on the
+// website, with the pages it names and what to do when one is missing. The Grocery shop skill is for site profiles only.
+describe("the job reads a shop the way its own connector says", () => {
+  const textFor = async (how: unknown) => {
     const { shop, wakes } = connector([]);
     const { k } = await start(shop);
-    await k.op("shop_connected", connected({ kind: "connector" }));
+    await k.op("shop_connected", connected(how, { id: "acct-a", name: "Asha" }));
     await until(() => wakes.length === 1);
-    const text = wakes[0].message;
-    expect(text).toContain("When the list is empty, or has no orders on or after");
-    expect(text).toContain("call orders_page with orders: [] and done: true and stop");
-    expect(text).toContain("Do not try other ways to find orders");
-    await k.op("orders_page", { read: wakes[0].data.read, page: 1, orders: [], done: true });
-    await k.reads.idle();
-    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", listed: 0, imported: 0 });
-    expect(wakes).toHaveLength(1);
+    return wakes[0].message;
+  };
+  it("a browser shop with a connector, and a tool connector: its own instructions, on its account, never the Grocery shop skill", async () => {
+    for (const how of [{ kind: "browser", site: "examplegreens.in" }, { kind: "connector" }]) {
+      const text = await textFor(how);
+      expect(text).toContain("Read your Example Mart connector's own instructions first (skill mcp-examplemart-0001)");
+      expect(text).toContain("its functions or tools when it has them");
+      expect(text).toContain('account "acct-a"');
+      expect(text).not.toContain("Grocery shop");
+    }
+    expect(await textFor({ kind: "browser", site: "examplegreens.in" })).toContain("examplegreens.in");
+  });
+  it("a site profile is still read through the Grocery shop skill", async () => {
+    const text = await textFor({ kind: "browser", site: "examplegreens.in", profile: "grocery-shop-examplegreens" });
+    expect(text).toContain('Use the "Grocery shop" skill with its Example Mart shop profile (skill grocery-shop-examplegreens)');
   });
 });
 
@@ -539,15 +634,17 @@ describe("a page job reads the items of an order with no link of its own", () =>
     return { k, wakes, read: wakes[0].data.read as string };
   };
 
-  it("orders sent with items are imported at once, no batch job for them; only the order without items is batched", async () => {
+  it("orders sent with items get no batch job; only the order without items is batched, all of them oldest first", async () => {
     const { k, wakes, read } = await begin();
     expect(await k.op("orders_page", { read, page: 1, orders: [withItems("H2", daysBack(3)), withItems("H1", daysBack(5)), linked("H3", daysBack(7))], next: null, done: true })).toMatchObject({ ok: true });
     await until(() => wakes.length === 2);
-    expect(k.rows("item_events").map((e) => e.order_ref).filter(Boolean).sort()).toEqual(["H1", "H2"]);
+    // H3 is the oldest: nothing newer is imported before it.
+    expect(k.rows("item_events")).toHaveLength(0);
     const batch = wakes[1].message;
     expect(batch).toContain("H3"); expect(batch).not.toContain("H1"); expect(batch).not.toContain("H2");
     await k.op("import_order_history", { app: "examplemart", orders: [{ date: daysBack(7), order_ref: "H3", items: [{ item: "milk", group: "daily" }] }] });
     await k.reads.idle();
+    expect(k.rows("item_events").map((e) => e.order_ref).filter(Boolean).sort()).toEqual(["H1", "H2", "H3"]);
     // The read ended with milk to show: the refill question is due for the next morning message (refill.ts), and nobody is woken.
     expect(wakes.map((w) => w.fresh)).toEqual([true, true]);
     expect(k.planner.week.households.load().setup.grocery?.refillAskDue).toBe(true);
@@ -581,9 +678,9 @@ describe("a page job reads the items of an order with no link of its own", () =>
     await until(() => wakes.length === 2);
     expect(wakes[1].data.page).toBe(2);
     expect(wakes[1].message).toContain("«orders list, from the 6th order»");
-    expect(k.rows("item_events").map((e) => e.order_ref).filter(Boolean).sort()).toEqual(["H1", "H2", "H3", "H4", "H5"]);
     await k.op("orders_page", { read, page: 2, orders: [withItems("H6", daysBack(6))], next: null, done: true });
     await k.reads.idle();
+    expect(k.rows("item_events").map((e) => e.order_ref).filter(Boolean).sort()).toEqual(["H1", "H2", "H3", "H4", "H5", "H6"]);
     // The read ended with milk to show: the refill question is due for the next morning message (refill.ts), and nobody is woken.
     expect(wakes.map((w) => w.fresh)).toEqual([true, true]);
     expect(k.planner.week.households.load().setup.grocery?.refillAskDue).toBe(true);
