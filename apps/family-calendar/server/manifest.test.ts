@@ -104,7 +104,7 @@ describe("the agent's interface", () => {
     expect(manifest.version).toBe("4.4.6-beta.1");
     // Not customizable (soft-and-hard app updates, 2026-12-16): every copy runs this code.
     expect(manifest.customizable).toBe(false);
-    expect(manifest.minFlockVersion).toBe("0.34.0");
+    expect(manifest.minFlockVersion).toBe("0.37.1");
   });
 
   // 3.6.1 (Butler 1.13.0: its SOUL is personality only): the Butler always has these instructions, so the reminder

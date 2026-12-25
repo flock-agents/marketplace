@@ -23,6 +23,8 @@ export interface StoreEvent {
   timezone?: string | null; repeat: string; monthlyBy: "date" | "weekday" | "last_weekday" | null; location: string | null; fromPlace: string | null; toPlace: string | null;
   people: string[]; details: Record<string, unknown>; refs: string[]; status: "active" | "cancelled"; statusAt: string | null; reminderMinutes: number | null;
   skipDates?: string[]; repeatUntil?: string | null;
+  /** Short names Flock found to be someone it has by a longer one, by the short name in small letters (a later Flock). */
+  calledAs?: Record<string, string>;
   version?: string; createdAt: number; updatedAt: number;
   steps?: StoreStep[]; checks?: Record<string, unknown>;
   sources?: { source: string; sourceRef: string; label: string | null; firstSeenAt: number; lastSeenAt: number }[];
@@ -241,7 +243,7 @@ export function markPlanned(sqlite: Database, eventId: string, at: number, basis
 /** A store event as the app's code reads an event row, plus its steps (contract E). `who` is its people, joined as the app
  *  joins them; `kind` is the app's (deadline or event; `store_kind` keeps the store's own); `imported` is 1 unless a person
  *  typed it into this app. */
-export type StoreRow = EventRow & { skipDates?: string[]; repeatUntil?: string | null; store_kind: string; steps: StoreStep[]; refs: string[]; version: string | null };
+export type StoreRow = EventRow & { skipDates?: string[]; repeatUntil?: string | null; calledAs?: Record<string, string>; store_kind: string; steps: StoreStep[]; refs: string[]; version: string | null };
 export function toRow(e: StoreEvent, origins?: Map<string, Origin>): StoreRow {
   const origin = origins?.get(e.id);
   const travellers = Array.isArray(e.details?.travellers) ? (e.details.travellers as unknown[]).filter((x) => typeof x === "string") : [];
@@ -255,7 +257,7 @@ export function toRow(e: StoreEvent, origins?: Map<string, Origin>): StoreRow {
     planned_at: null, plan_basis: null, imported: origin && TYPED_ORIGINS.has(origin) ? 0 : 1,
     monthly_by: e.monthlyBy ?? null, end_date: e.endDate ?? null, changed_at: e.statusAt ? Date.parse(e.statusAt) || null : null,
     travellers: travellers.length ? JSON.stringify(travellers) : null,
-    ...(e.skipDates?.length ? { skipDates: e.skipDates } : {}), ...(e.repeatUntil ? { repeatUntil: e.repeatUntil } : {}),
+    ...(e.skipDates?.length ? { skipDates: e.skipDates } : {}), ...(e.repeatUntil ? { repeatUntil: e.repeatUntil } : {}), ...(e.calledAs ? { calledAs: e.calledAs } : {}),
     store_kind: e.kind, steps: Array.isArray(e.steps) ? e.steps : [], refs: Array.isArray(e.refs) ? e.refs : [], version: e.version ?? null,
   };
 }
@@ -274,8 +276,8 @@ export function storeRef(ref: string): string {
 
 /** The names in a `who`, as the app joins them ("Agastya, Amudha"). */
 export const peopleOf = (who: string | null | undefined): string[] => (who ?? "").split(",").map((n) => n.trim()).filter(Boolean);
-const nameKey = (n: string): string => n.trim().replace(/\s+/g, " ").toLowerCase();
-/** One person under two spellings, as Flock's store reads names when it unites two events' people: the same name, or one is the
+export const nameKey = (n: string): string => n.trim().replace(/\s+/g, " ").toLowerCase();
+/** Whether two names may be one person under two spellings: the same name, or one is the
  *  other and a further word ("Imran", "Imran Khan"). */
 export function samePerson(a: string, b: string): boolean {
   const x = nameKey(a), y = nameKey(b);

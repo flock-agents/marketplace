@@ -13,7 +13,7 @@ import { agentOps, closest } from "./agentOps";
 import { guardEventTable, mountEventRoutes } from "./events";
 import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES } from "./calendar";
 import { migrateToStore } from "./store-migrate";
-import { samePerson, type AdoptStep, type StoreEvent, type StorePutItem, type StorePutOptions } from "./store";
+import { type AdoptStep, type StoreEvent, type StorePutItem, type StorePutOptions } from "./store";
 
 export type TaskRow = { sourceRef: string; status: "open" | "done" | "dismissed"; withdrawn?: true; title: string; due: number | null; dueTimed: boolean; showFrom: number | null; updatedAt: number };
 
@@ -149,15 +149,11 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
     if (mine) mine.lastSeenAt = now; else sources.push({ eventId: e.id, source, sourceRef: it.ref, label: it.label ?? null, firstSeenAt: now, lastSeenAt: now });
     return ok({ id: e.id, created, merged });
   }
-  /** People united as Flock's store unites them: one person once, under the longer of two spellings. */
-  function unionNames(a: string[], b: string[]): string[] {
-    const out: string[] = [];
-    for (const n of [...a, ...b]) {
-      const at = out.findIndex((m) => samePerson(m, n));
-      if (at < 0) out.push(n);
-      else if (n.length > out[at]!.length) out[at] = n;
-    }
-    return out;
+  /** Flock's word that short names on an event are someone it has by a longer one: that one stays, and the event says so. */
+  function settleNames(id: string, names: Record<string, string>): void {
+    const e = byId.get(id)!;
+    e.calledAs = { ...e.calledAs, ...Object.fromEntries(Object.entries(names).map(([short, full]) => [short.toLowerCase(), full])) };
+    e.people = [...new Set(e.people.map((n) => names[n] ?? n))];
   }
   /** Flock's join: `kept` takes the other's sources, refs, people and steps and fills its own empty fields; the other's row
    *  goes. Flock refuses a repeating event with a one-off, and one cancelled with one that is on: so does this. */
@@ -166,7 +162,7 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
     if ((k.repeat === "none") !== (g.repeat === "none") || k.status !== g.status) throw new Error("Flock never joins these two events");
     for (const s of sources) if (s.eventId === gone) s.eventId = kept;
     k.refs = [...new Set([...k.refs, ...g.refs])];
-    k.people = unionNames(k.people, g.people);
+    k.people = [...new Set([...k.people, ...g.people])];   // two spellings stay two until Flock has asked who they are
     k.steps = [...k.steps!, ...g.steps!.filter((x) => !k.steps!.some((y) => y.key === x.key))];
     for (const f of ["endDate", "startTime", "endTime", "location", "notes"] as const) k[f] ??= g[f];
     byId.delete(gone);
@@ -225,7 +221,7 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
     events, byId, sources, puts, cancels, adopted, lists,
     /** Another source writes (mail, a trip): `typed:t` is the app itself. */
     as: (source: string, it: StorePutItem) => put(source, it),
-    join,
+    join, settleNames,
     core: (v: boolean) => { core = v; },
     down: (v: boolean) => { down = v; },
     /** The live events, as list would answer them over every day. */

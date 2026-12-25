@@ -5,7 +5,7 @@ import type { Context, Hono } from "hono";
 import { addDays, isoDate, lastDay, occurrences, pad, repeats } from "../src/pages/dates";
 import { endedBefore, getMeta, setMeta, type BriefChange, type Cal, type OpError } from "./calendar";
 import { defaultShowFrom } from "./db/reminder-events";
-import { adoptSteps, listRows, peopleOf, samePerson, toRow, type StoreApi, type StoreEvent, type StoreRow } from "./store";
+import { adoptSteps, listRows, nameKey, peopleOf, samePerson, toRow, type StoreApi, type StoreEvent, type StoreRow } from "./store";
 import { followJoins } from "./store-joins";
 
 const realDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -94,9 +94,11 @@ export function changesSince(seen: Seen, e: StoreRow, today: string): Pick<Brief
     out.moved = { was: { date: seen.date, end_date: seen.end_date ?? null }, now: { date: now.date, end_date: now.end_date } };
   if (seen.start_time && now.start_time && (seen.start_time !== now.start_time || (seen.end_time && seen.end_time !== now.end_time)))
     out.new_time = { was: { start_time: seen.start_time, end_time: seen.end_time ?? null }, now: { start_time: now.start_time, end_time: now.end_time } };
-  // Another spelling of a name is that person still, unless it was there beside them already: then it is someone else.
+  // Another spelling of a name is that person still. One that was there beside them already is someone else, unless Flock has
+  // found since that the two are one person (calledAs).
   const before = seen.who ?? [];
-  const off = now.who.length ? before.filter((n) => !now.who.some((m) => m === n || (samePerson(n, m) && !before.includes(m)))) : [];
+  const isOne = (n: string, m: string): boolean => m === n || nameKey(e.calledAs?.[nameKey(n)] ?? n) === nameKey(m) || (samePerson(n, m) && !before.includes(m));
+  const off = now.who.length ? before.filter((n) => !now.who.some((m) => isOne(n, m))) : [];
   if (off.length) out.people_off = off;
   const days = seen.skip ? (now.skip ?? []).filter((d) => d >= today && !seen.skip!.includes(d)) : [];
   if (days.length) out.days_off = days;

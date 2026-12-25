@@ -9,7 +9,7 @@
   "description": "Family events, schedules, and reminders at a glance",
   "version": "4.4.6-beta.1",
   "customizable": false,
-  "minFlockVersion": "0.34.0",
+  "minFlockVersion": "0.37.1",
   "type": "fullstack",
   "access": "private",
   "spa": true,

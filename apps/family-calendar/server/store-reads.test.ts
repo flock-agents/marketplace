@@ -364,8 +364,10 @@ describe("two copies joined into one", () => {
       const booking = k.put("email:mail", { ...flight, people: ["Imran Khan", "Zoya Khan"] }, 1);
       const [kept, gone] = keep === "family" ? [k.stay, booking] : [booking, k.stay];
       k.store.join(kept, gone);
+      expect(await k.brief(2)).toEqual(SILENT);                      // both spellings are there until Flock knows who they are
+      k.store.settleNames(kept, { Imran: "Imran Khan", Zoya: "Zoya Khan" });
       expect(k.store.byId.get(kept)!.people).toEqual(["Imran Khan", "Zoya Khan"]);
-      expect(await k.brief(2)).toEqual(SILENT);
+      expect(await k.brief(3)).toEqual(SILENT);
       k.store.byId.get(kept)!.people = ["Imran"];
       expect((await k.brief(4)).changed.map((c: any) => c.people_off)).toEqual([["Zoya Khan"]]);
     });

@@ -48,7 +48,7 @@
       "chat": "group",
       "expect": "self",
       "where": "apps/planner/flock.app.json",
-      "rule": "a change now goes to update_plan (their words and the dated meals it names)"
+      "rule": "a change now to update_plan"
     },
     {
       "ask": "Set my quiet hours to 10 pm to 7 am",
