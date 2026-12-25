@@ -256,9 +256,9 @@ describe("create_draft", () => {
     expect(f.calls).toHaveLength(0);
   });
 
-  test("a thread this copy never read is refused NOT_DESK_THREAD", async () => {
+  test("a thread this copy never read is refused NOT_DESK_THREAD, an account it does not hold UNKNOWN_ACCOUNT", async () => {
     expect((await create({ threadId: "someone-elses", body: "Hi." })).code).toBe("NOT_DESK_THREAD");
-    expect((await create({ threadId: THREAD, accountId: "acct-other", body: "Hi." })).code).toBe("NOT_DESK_THREAD");
+    expect((await create({ threadId: THREAD, accountId: "acct-other", body: "Hi." })).code).toBe("UNKNOWN_ACCOUNT");
     expect(f.calls).toHaveLength(0);
   });
 

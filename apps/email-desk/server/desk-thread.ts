@@ -5,12 +5,14 @@
 // reads it from Gmail on demand, under the mailbox's read turn and as one of THIS copy's own accounts, keeps it in the
 // journal like a gathered thread, and goes on with the usual draft rules. Only a thread Gmail does not have, or one named
 // under an account this copy does not hold, is refused. No other account is ever asked.
+//
+// A caller may name the mailbox by its account id or its address (an agent is mostly shown the address).
 import type { PlatformContext } from "@flock/app-sdk";
 import { getStore } from "./store";
 import { appendEvents, GMAIL_SOURCE, normalizeInboxRow, setEventBody } from "./journal";
 import { isOwnMessage, ownAddressSet, type OwnAddresses } from "./lib/own-message";
 import { threadText } from "./routines/gather";
-import { gmailRefusal, notInMailboxRefusal, type DraftRefusal } from "./drafts/rules";
+import { gmailRefusal, notInMailboxRefusal, unknownAccountRefusal, type DraftRefusal } from "./drafts/rules";
 import type { ReadTurnResult } from "./platform-ext";
 import { closeIfRepliedInGmail } from "./replied-in-gmail";
 
@@ -69,13 +71,24 @@ export async function readThreadInTurn(platform: PlatformContext, accountId: str
   }
 }
 
+interface CopyAccount { accountId: string; email: string }
+
 /** This copy's own Gmail accounts (the person's), with their addresses. None when Flock cannot say: fails closed. */
-async function copyAccounts(platform: PlatformContext): Promise<Array<{ accountId: string; email: string }>> {
+async function copyAccounts(platform: PlatformContext): Promise<CopyAccount[]> {
   try {
     const r = await platform.connectors.accounts?.("gmail");
     if (r?.ok) return (r.data?.accounts ?? []).map((a) => ({ accountId: a.accountId, email: a.email ?? "" }));
   } catch { /* none known */ }
   return [];
+}
+
+/** The one account `named` is: its exact id, else its whole address, ignoring case only. Null for none, or for an address
+ *  two accounts share: never a guess. */
+function accountNamed(accounts: CopyAccount[], named: string): CopyAccount | null {
+  const byId = accounts.find((a) => a.accountId === named);
+  if (byId) return byId;
+  const byAddress = accounts.filter((a) => a.email.toLowerCase() === named.toLowerCase());
+  return byAddress.length === 1 ? byAddress[0]! : null;
 }
 
 /** Keeps an on-demand read in the journal like a gathered thread: one row for its newest message from someone other than
@@ -94,18 +107,23 @@ function keepThread(accountId: string, threadId: string, read: any, own: OwnAddr
 }
 
 /**
- * The mailbox a drafting op works the thread in, or its refusal. `read`: Gmail's read when this call had to fetch the
- * thread (so the caller need not read it again).
+ * The mailbox a drafting op works the thread in, or its refusal. `named`: the caller's account id or address, "" for none
+ * (then the mailbox that has the thread). `read`: Gmail's read when this call had to fetch the thread (so the caller need
+ * not read it again).
  */
 export async function resolveDeskThread(
-  platform: PlatformContext, threadId: string, accountId: string,
+  platform: PlatformContext, threadId: string, named: string,
 ): Promise<{ accountId: string; read?: unknown } | DraftRefusal> {
   if (!threadId) return notInMailboxRefusal();
-  const known = deskThreadAccount(threadId, accountId);
+  const known = deskThreadAccount(threadId, named);
   if (known) return { accountId: known };
 
   const accounts = await copyAccounts(platform);
-  const candidates = accountId ? accounts.filter((a) => a.accountId === accountId) : accounts;
+  const account = named ? accountNamed(accounts, named) : null;
+  if (named && !account) return unknownAccountRefusal(accounts);
+  // Named by its address: the journal, which knows accounts by id, answers now.
+  if (account && deskThreadAccount(threadId, account.accountId)) return { accountId: account.accountId };
+  const candidates = account ? [account] : accounts;
   let failed: string | null = null;
   for (const a of candidates) {
     const got = await readThreadInTurn(platform, a.accountId, threadId);
