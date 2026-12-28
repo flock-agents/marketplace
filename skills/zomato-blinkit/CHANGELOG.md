@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1-beta.1
+
+- After your yes the agent finishes the payment itself, as the payments guide says. When a step is stuck or an address needs something it does not know, it asks in the chat instead of handing you the page.
+
 ## 1.5.0
 
 Needs Flock 0.37.1-beta.8, whose own copy of this shop has no scripts either.

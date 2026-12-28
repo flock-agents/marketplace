@@ -76,7 +76,7 @@ export const COMPOSE_BODY_SCRAPE = `(() => {
 /**
  * A received message's HTML -> readable plain text (Task 27). The thread scrape
  * used `textContent`, which drops every line break: a reply arrived as one
- * run-on paragraph ("Hey Shiva,There have been…?- PlutoOn Fri … wrote:Hi…").
+ * run-on paragraph ("Hey Daniel,There have been…?- NadiaOn Fri … wrote:Hi…").
  *
  * `<br>` is a newline. A block element (div, p, li, tr, td, blockquote, h1-h6,
  * …) starts a new line, and a run of block boundaries is ONE boundary, so
