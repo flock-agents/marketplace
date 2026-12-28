@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.9.1-beta.2
+
+- Shorter tool descriptions: what an operation takes is said by its input alone, and the fields of an answer are not listed when the answer shows them. No operation, input or rule changed.
+
 ## 5.9.1-beta.1
 
 - Paying for a grocery cart: after the yes the agent finishes the payment itself, and asks in the chat when it is stuck instead of handing over the page.
