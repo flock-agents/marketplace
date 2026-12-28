@@ -13,7 +13,7 @@
 // are taken verbatim (Ghostwriter §2b computes the full reply-all set from
 // getThread's per-message to/cc) and are never trimmed, deduped, or "tidied"
 // here — dropping a recipient silently removes someone from a thread they
-// were on. Signature widened 2026-09-08 to match Stych's draft_email.
+// were on. Signature widened 2026-09-08 to match the drafting app's draft_email.
 //
 // This function must never send. It composes and saves a draft only — no
 // path in this file calls or falls through to sendDraft/sendEmail.

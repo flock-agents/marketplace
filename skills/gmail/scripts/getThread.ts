@@ -149,7 +149,7 @@ function runScript(): void {
 
   // THREAD_DETAILS_ACTIONS: open every message's "Show details" panel. Gmail renders the labelled
   // header rows ("from:", "to:", "cc:") ONLY once this is expanded -- the
-  // collapsed header shows a single merged summary ("to Shiva, me") in which a
+  // collapsed header shows a single merged summary ("to Daniel, me") in which a
   // Cc recipient is indistinguishable from a To one. Verified live on a
   // deliberately cc-only message: the collapsed DOM put both addresses in the
   // same `.hb span[email]` list with no marker, so the old classifier called
@@ -164,7 +164,7 @@ function runScript(): void {
   // came back as "to", so the To-only rule saw the owner as a direct recipient
   // of mail they were merely cc'd on and would have drafted a reply to it.
   // Caught by a real cc-only message whose Gmail headers read
-  // "to: shiva@bimacred.com / cc: shiva@gostych.cc" while getThread returned
+  // "to: daniel@example.com / cc: daniel@acorn.example" while getThread returned
   // to: [both], cc: [].
   const scrapeScript = THREAD_SCRAPE_SCRIPT;
 
