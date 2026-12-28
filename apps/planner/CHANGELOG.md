@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.9.1-beta.1
+
+- Paying for a grocery cart: after the yes the agent finishes the payment itself, and asks in the chat when it is stuck instead of handing over the page.
+
 ## 5.9.0
 
 - A shop's past orders are read the way the shop's own connector says: with its functions or tools when it has them, else on its website, with the pages it names and what to do when one is missing. Before, BigBasket, Blinkit and Amazon were read by the "Grocery shop" skill, which does not know them.

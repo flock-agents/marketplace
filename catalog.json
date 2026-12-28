@@ -273,11 +273,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/zomato-blinkit",
-      "latestVersion": "1.5.0",
-      "latestTag": "zomato-blinkit-v1.5.0",
+      "latestVersion": "1.5.1-beta.1",
+      "latestTag": "zomato-blinkit-v1.5.1-beta.1",
       "minFlockVersion": "0.37.1",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-28T00:00:00Z"
     },
     {
       "slug": "bigbasket",
@@ -295,11 +295,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/bigbasket",
-      "latestVersion": "1.5.0",
-      "latestTag": "bigbasket-v1.5.0",
+      "latestVersion": "1.5.1-beta.1",
+      "latestTag": "bigbasket-v1.5.1-beta.1",
       "minFlockVersion": "0.37.1",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-28T00:00:00Z"
     },
     {
       "slug": "amazon",
@@ -808,11 +808,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.9.0",
-      "latestTag": "planner-v5.9.0",
+      "latestVersion": "5.9.1-beta.1",
+      "latestTag": "planner-v5.9.1-beta.1",
       "minFlockVersion": "0.35.1",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-28T00:00:00Z"
     },
     {
       "slug": "tracker",
