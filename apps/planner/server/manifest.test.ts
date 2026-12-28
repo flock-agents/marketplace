@@ -40,7 +40,7 @@ describe("the routines start when the planner is ready", () => {
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.35.1");
-    expect(manifest.version).toBe("5.9.0");
+    expect(manifest.version).toBe("5.9.1-beta.1");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -178,7 +178,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.9.0");
+    expect(manifest.version).toBe("5.9.1-beta.1");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -534,7 +534,7 @@ describe("Grocery shop skill", () => {
   const skill = readFileSync(join(import.meta.dir, "..", "skills", "grocery-shop", "instructions.md"), "utf8");
   it("is published, and its instructions name the jobs' outputs", () => {
     expect(manifest.publishedSkills.map((s: { id: string }) => s.id)).toContain("grocery-shop");
-    for (const w of ["import_order_history", "sync_cart", "outside_lines", "Pay ₹", "show-payment-qr.sh", "api/internal/payments/preference", "\"payment\": true"]) expect(skill).toContain(w);
+    for (const w of ["import_order_history", "sync_cart", "outside_lines", "Pay ₹", "payments guide"]) expect(skill).toContain(w);
   });
   it("names no shop outside the five known apps: the tests' made-up shop never reaches the agent's texts", () => {
     expect(JSON.stringify(manifest.agentInterface.operations.find((o: { name: string }) => o.name === "set_shopping_apps"))).not.toMatch(/example ?greens/i);
