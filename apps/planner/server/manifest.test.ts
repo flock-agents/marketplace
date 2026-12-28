@@ -39,7 +39,8 @@ describe("the routines start when the planner is ready", () => {
       "order-clock": "Starts with your first order" };
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
-    expect(manifest.minFlockVersion).toBe("0.35.1");
+    // Flock 0.37.2-beta.23 gives an agent with no operation tools each operation's input, which the descriptions no longer say.
+    expect(manifest.minFlockVersion).toBe("0.37.2-beta.23");
     expect(manifest.version).toBe("5.9.1-beta.2");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);

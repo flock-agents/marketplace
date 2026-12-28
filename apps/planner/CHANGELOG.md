@@ -2,7 +2,7 @@
 
 ## 5.9.1-beta.2
 
-- Shorter tool descriptions: what an operation takes is said by its input alone, and the fields of an answer are not listed when the answer shows them. No operation, input or rule changed.
+- Shorter tool descriptions: what an operation takes is said by its input alone, and the fields of an answer are not listed when the answer shows them. No operation, input or rule changed. Needs Flock 0.37.2-beta.23 or later, which lists each operation's input for an agent that does not have it as a tool.
 
 ## 5.9.1-beta.1
 

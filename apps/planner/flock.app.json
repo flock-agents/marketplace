@@ -5,7 +5,7 @@
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
   "version": "5.9.1-beta.2",
-  "minFlockVersion": "0.35.1",
+  "minFlockVersion": "0.37.2-beta.23",
   "type": "fullstack",
   "access": "private",
   "customizable": false,
