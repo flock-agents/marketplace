@@ -2,7 +2,7 @@
 
 ## 5.9.1-beta.1
 
-- Paying for a grocery cart: after the yes the agent finishes the payment itself, by card too, and asks in the chat when it is stuck instead of handing over the page.
+- Paying for a grocery cart: after the yes the agent finishes the payment itself, and asks in the chat when it is stuck instead of handing over the page.
 
 ## 5.9.0
 
