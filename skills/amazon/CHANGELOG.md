@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.1.16-beta.1
+## 1.1.16
+
+Needs Flock 0.37.2.
 
 - Much faster: `read-products` and `read-variants` fetch the product pages from the open, signed-in Amazon page, 5 at a time, and read them there, instead of opening each one in a tab. A page that is refused, does not come in time, or gives no title or no price (unless it says the product is sold out) is opened as before.
 - A hidden block's script code no longer lands in a card's stock line, and an empty Amazon's Choice block no longer hides a Best Seller badge.

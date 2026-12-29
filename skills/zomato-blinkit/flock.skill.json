@@ -3,7 +3,7 @@
   "slug": "zomato-blinkit",
   "icon": "icon.svg",
   "description": "Search products, manage cart, and place grocery orders on Blinkit, in the browser (by Zomato)",
-  "version": "1.5.1-beta.1",
+  "version": "1.5.1",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -13,7 +13,7 @@
     "blinkit",
     "zomato"
   ],
-  "minFlockVersion": "0.37.1",
+  "minFlockVersion": "0.37.2",
   "tier": "installable",
   "requires": [
     {

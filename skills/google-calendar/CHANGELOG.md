@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.6-beta.1
+## 1.0.6
 
 - An example in a comment uses a made-up name.
 

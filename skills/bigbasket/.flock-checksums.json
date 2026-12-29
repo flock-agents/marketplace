@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-28T00:00:00.000Z",
-  "sourceVersion": "1.5.1-beta.1",
-  "sourceTag": "bigbasket-v1.5.1-beta.1",
+  "generatedAt": "2026-12-29T07:39:10.000Z",
+  "sourceVersion": "1.5.1",
+  "sourceTag": "bigbasket-v1.5.1",
   "files": {
-    "CHANGELOG.md": "b8b89a31a79f097b77de154b7759171885087a8d24ba8f6ec34b8d38b87bd1fa",
+    "CHANGELOG.md": "61077e9881ab33bc63ffa7636a0c628a216af9818fcd2bfe663401010091ddb7",
     "icon.svg": "05865e6104573352015d59d9dde26a2379b99d1458183318959f4bf015b8a8c6",
-    "flock.skill.json": "fb2227c0a4665587f6331fe4ecb93ec8cba8baa534a97203c15f8864d33589a8",
+    "flock.skill.json": "c7020313a805f258c51ca00e5b86ba6a02038aa32c4f069e5c38403a1de0d544",
     "instructions.md": "a3fd2097e4703ffa8f1c90658895700ce8a02760f873abbe21b7a4ca027a40d7"
   }
 }

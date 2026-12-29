@@ -249,7 +249,7 @@
   },
   "name": "Gmail",
   "slug": "gmail",
-  "version": "1.6.14-beta.2",
-  "minFlockVersion": "0.37.2-beta.18",
+  "version": "1.6.14",
+  "minFlockVersion": "0.37.2",
   "author": "flock"
 }
