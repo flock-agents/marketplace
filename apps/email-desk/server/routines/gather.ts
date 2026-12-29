@@ -809,15 +809,12 @@ async function gatherUnderTurn(
 
   const freshAfter = work.flatMap((b) => b.rows).reduce((m, r) => Math.max(m, r.createdAt ?? 0), 0) || undefined;
   const threads = new Map<string, unknown>();
-  for (let i = 0; i < work.length; i += THREAD_BATCH_SIZE) {
+  let batchStop: string | undefined;
+  for (let i = 0; i < work.length && !batchStop; i += THREAD_BATCH_SIZE) {
     const batch = await gmail("getThreads", {
       threadIds: work.slice(i, i + THREAD_BATCH_SIZE).map((b) => b.key), maxBodyChars: BATCH_MAX_BODY_CHARS, ...(freshAfter ? { freshAfter } : {}),
     }, THREAD_BATCH_TIMEOUT_MS);
-    const batchStop = stopReason(batch);
-    if (batchStop) {
-      for (const b of work) out.deferred += b.rows.length;
-      return { ...out, note: `mailbox not read (${batchStop})`, stopped: batchStop };
-    }
+    batchStop = stopReason(batch) ?? undefined;
     if (batch.ok) {
       const list = parsed(batch.data)?.threads;
       if (Array.isArray(list)) for (const t of list) {
@@ -827,14 +824,22 @@ async function gatherUnderTurn(
     }
   }
 
+  // A stop part way keeps the threads already read; the rest stay pending.
+  const readable = batchStop ? work.filter((b) => threads.has(b.key)) : work;
+  if (batchStop) {
+    for (const b of work) if (!threads.has(b.key)) out.deferred += b.rows.length;
+    out.note = `mailbox not read (${batchStop})`;
+    out.stopped = batchStop;
+  }
+
   const ownDraft = db.query("SELECT 1 FROM draft_records WHERE account_id = ? AND thread_id = ?");
-  for (const [index, block] of work.entries()) {
+  for (const [index, block] of readable.entries()) {
     let thread = threads.get(block.key);
     if (thread === undefined) {
       const one = await gmail("getThread", { threadId: block.key, ...(freshAfter ? { freshAfter } : {}) }, THREAD_TIMEOUT_MS);
       const stop = stopReason(one);
       if (stop) {
-        for (const b of work.slice(index)) out.deferred += b.rows.length;
+        for (const b of readable.slice(index)) out.deferred += b.rows.length;
         return { ...out, note: `mailbox not read (${stop})`, stopped: stop };
       }
       if (!one.ok) {

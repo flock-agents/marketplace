@@ -45,7 +45,7 @@ function fake(opts: {
   turn?: ReadTurnResult;
   throwOn?: string;
   /** A Gmail function that answers this refusal instead. */
-  refuseOn?: { fn: string; result: Record<string, unknown> };
+  refuseOn?: { fn: string; result: Record<string, unknown>; /** Refuse only from this call of `fn` on (1 = the first). */ from?: number };
   /** Threads the person started: listed by in:sent, read like any thread. */
   sent?: Mail[];
   label?: string | null;
@@ -69,7 +69,7 @@ function fake(opts: {
     f.calls.push({ fn, params, opts: o });
     if (skillId !== "gmail") return { ok: false as const, reason: "unknown skill" };
     if (opts.throwOn === fn) throw new Error(`${fn} blew up`);
-    if (opts.refuseOn?.fn === fn) return { ok: false as const, ...opts.refuseOn.result } as { ok: false; reason: string };
+    if (opts.refuseOn?.fn === fn && f.calls.filter((c) => c.fn === fn).length >= (opts.refuseOn.from ?? 1)) return { ok: false as const, ...opts.refuseOn.result } as { ok: false; reason: string };
     if (fn === "listInbox") return { ok: true as const, data: opts.inbox.map(rowOf) };
     if (fn === "getThreads") {
       const ids = (params.threadIds as string[]) ?? [];
@@ -208,6 +208,18 @@ describe("gatherNewMail", () => {
     expect(r.stopped).toBe("quarantined");
     expect(r.kept).toEqual([]);
     expect(r.deferred).toBeGreaterThan(0);
+  });
+
+  test.each([["guard_busy", "busy"], ["turn_mismatch", "turn_mismatch"]])("a stop part way (%s) keeps the threads already read and leaves the rest pending", async (code, stopped) => {
+    const inbox = Array.from({ length: THREAD_BATCH_SIZE + 2 }, (_, i): Mail => ({ ...ASHA, threadId: `t-part-${i}`, minutesAgo: 10 + i }));
+    const f = fake({ mailbox: "me@acme.com", inbox, refuseOn: { fn: "getThreads", from: 2, result: { reason: code, code } } });
+    const r = await gatherNewMail(f.ctx, ACCOUNT);
+    expect(r.kept.map((k) => k.threadId).sort()).toEqual(inbox.slice(0, THREAD_BATCH_SIZE).map((m) => m.threadId));
+    expect(r.stopped).toBe(stopped);
+    expect(r.deferred).toBe(2);
+    // Nothing more is asked of a mailbox that stopped.
+    expect(f.calls.filter((c) => c.fn === "getThread")).toEqual([]);
+    expect(stateOf(`t-part-${THREAD_BATCH_SIZE}`)?.state).toBe("pending");
   });
 
   test("threads over the run's cap are left pending and counted (overCap)", async () => {

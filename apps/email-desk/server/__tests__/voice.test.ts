@@ -263,6 +263,25 @@ describe("the crawl", () => {
     expect(f.lease.size).toBe(0);
   });
 
+  test("short pages, and one that fails costs its reads while the next is still read", async () => {
+    const pages: Array<{ offset: number; limit: number }> = [];
+    const exec = f.platform.connectors.exec;
+    f.platform.connectors.exec = async (req: any) => {
+      if (req.functionName !== "getThreads") return exec(req);
+      const { offset, limit } = req.params;
+      pages.push({ offset, limit });
+      if (offset === 5) return { ok: false, reason: "BROWSER_ERROR: did not finish rendering" };
+      const threads = Array.from({ length: limit }, (_, j) => ({
+        threadId: `s-${offset + j}`, subject: "Re: numbers", messages: [{ from: `Me <${ME[A1]}>`, body: sentBody(offset + j) }],
+      }));
+      return { ok: true, data: { listed: 50, threads, truncated: false } };
+    };
+    const out = await runVoiceCrawl(f.platform, A1);
+    expect(pages.slice(0, 3)).toEqual([{ offset: 0, limit: 5 }, { offset: 5, limit: 5 }, { offset: 10, limit: 5 }]);
+    expect(out.started && out.progress.sampled).toBeGreaterThan(5);
+    expect(out.started && out.progress.read).toBeLessThanOrEqual(20);
+  });
+
   test("a mailbox busy between reads is come back to later, not given up on", async () => {
     f.twoPages = true;
     let sleeps = 0;

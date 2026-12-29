@@ -68,9 +68,10 @@ const BUSY_BACKOFF_MIN_MS = 30_000;
 const BUSY_BACKOFF_MAX_MS = 60_000;
 const MAX_BUSY_RETRIES = 3;
 
-/** Voice's read: ONE newest-first page of sent mail, up to the read budget (source VOICE_THREAD_FILTERS). */
+/** Voice's read: newest-first pages of sent mail, up to the read budget (source VOICE_THREAD_FILTERS). A page holds the
+ *  mailbox's Gmail session, so it stays short: something the person asks for gets its turn between two pages. */
 const VOICE_THREAD_FILTERS = { in: "sent" } as const;
-const VOICE_PAGE_LIMIT = MAX_READS;
+const VOICE_PAGE_LIMIT = 5;
 /** Inter-thread pace an interactive crawl asks of the connector: small, not zero (source: a zero gap collided with Gmail's
  *  own navigation). */
 const INTERACTIVE_THREAD_PACE_MIN_MS = 800;
@@ -176,7 +177,7 @@ const pauseMax = (interactive?: boolean): number => interactive ? INTERACTIVE_RE
 type BatchStop = "samples" | "read_cap" | "wall_clock" | "exhausted" | "unavailable";
 
 /**
- * Read the newest sent threads in one held session (getThreads, the source's BATCH FIRST path). Returns the stop reason, or
+ * Read the newest sent threads a page at a time (getThreads, the source's BATCH FIRST path). Returns the stop reason, or
  * "unavailable" when the first page could not be read at all, so the caller falls back to search + per-thread reads.
  */
 async function readSentViaGetThreads(c: {
@@ -196,7 +197,10 @@ async function readSentViaGetThreads(c: {
     // A page must be an OBJECT: anything else is a failed page, never an empty one.
     if (!out || typeof out !== "object" || Array.isArray(out)) {
       if (pages === 0) return "unavailable";
-      break; // a later page failed: keep what was read
+      progress.read += limit; // a later page failed: it cost its reads, and the next page is still tried
+      offset += limit;
+      await c.pause(jitter(pauseMin(c.interactive), pauseMax(c.interactive)));
+      continue;
     }
     const listed = Number(out.listed) || 0;
     if (pages === 0 && listed === 0) return "unavailable"; // a hollow first search: let the fallback retry it
