@@ -95,6 +95,9 @@ const EMPTY_FOLDER_RE_SOURCE = "don't have any saved drafts|no saved drafts|No c
 /** Gmail's own "this search found nothing" copy, every phrasing seen live (see searchViewReadyExpr). */
 const EMPTY_SEARCH_RE_SOURCE = "No exact matches|No matches|No messages matched|didn't match any|no results found|no results";
 
+/** Gmail's own "this inbox is empty" copy: the whole inbox's, or its open tab's. */
+const EMPTY_INBOX_RE_SOURCE = "tab is empty|inbox is empty|No new mail|No conversations";
+
 /**
  * "A VISIBLE div[role=main] shows this copy." Gmail keeps several mains, earlier views' hidden,
  * and a hidden one's "No matches" is not this view's answer (same pattern as _draftList.ts
@@ -106,6 +109,9 @@ function visibleMainSaysExpr(reSource: string): string {
     return b.width > 0 && b.height > 0 && /${reSource}/i.test(m.innerText || '');
   })`;
 }
+
+/** "The inbox on screen says itself that it is empty." */
+export const INBOX_SAYS_EMPTY_EXPR = visibleMainSaysExpr(EMPTY_INBOX_RE_SOURCE);
 
 /**
  * "The mail list has finished rendering" — either it has rows, or Gmail is
