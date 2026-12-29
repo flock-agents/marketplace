@@ -207,7 +207,7 @@ Find the draft for a thread when its id was not captured. Params: `{ threadId: s
 Every thread that has a draft right now, without opening any conversation. Params: `{}` → `{ threadIds, complete, pages, reason }`. `complete: false` means the list could not be read to the end, do not treat a missing thread as having no draft.
 
 ### markRead
-Mark a message as read. Params: `{ messageId: string }`
+Mark a message as read. Params: `{ messageId: string }` → `{ ok, confirmed, message, subject }`. `confirmed: false` means Gmail's list could not be checked: do not say it is marked as read for certain.
 
 ### markUnread
 Mark a message as unread. Params: `{ messageId: string }`
