@@ -317,11 +317,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/amazon",
-      "latestVersion": "1.1.15",
-      "latestTag": "amazon-v1.1.15",
+      "latestVersion": "1.1.16-beta.1",
+      "latestTag": "amazon-v1.1.16-beta.1",
       "minFlockVersion": "0.24.0",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-29T00:00:00Z"
     },
     {
       "slug": "linkedin",

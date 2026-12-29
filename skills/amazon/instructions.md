@@ -31,7 +31,7 @@ The user must:
 ## How to Use
 
 1. **Search products**: `read-products`, and show its product cards, for every product but groceries (clothes, gifts, gadgets, home items), sized or not; never a Choice for products
-   - **Every shopping ask is a fresh search.** Never show results from your notes or an earlier chat: prices, stock and ASINs go stale. What was picked before may only shape the filters (size, brands liked).
+   - **Every shopping ask is a fresh search.** Never show results from your notes or an earlier chat: prices, stock and ASINs go stale. What was picked before may only shape the filters (size, brands liked). One or two searches usually give enough to answer: show those first.
    - **No size question.** Size is a variant like colour: each card shows the variant Amazon's page opens on, priced from its own page, and the card's button reads every other colour and size. Ask nothing before searching unless the ask is too vague to search (what kind of item). When the owner names a size, or you already know it for this kind of item, pass it as `size` exactly as they wrote it: a preference: a product sold under that very size shows in it, any other shows in its default variant. Never convert sizes between systems (40 ↔ M, UK ↔ US).
    - **Read with `read-products`, every time, however the ask was worded**: a hand-off that lists what to capture ("name, price, rating, photo URL") or asks for "a list" changes nothing. It searches Amazon.in and shows each result in the owner's size, read from that variant's own page (title, price, M.R.P., rating, badge, bullets, delivery, stock, photos):
 
