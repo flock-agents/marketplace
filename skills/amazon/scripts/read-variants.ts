@@ -4,13 +4,13 @@
  *
  * Params: asin (the product, as on its card); size? (the owner's size, as for read-products: "40" or
  * ["40", "M"]; read first in every colour);
- * max? (variant pages to open, default and at most 48, the card's limit); title? (the block's title).
+ * max? (variant pages to read, default and at most 48, the card's limit); title? (the block's title).
  *
- * Amazon's price, stock and delivery differ per variant, so each variant's page is opened (5 tabs at a
- * time) and read on its own: no variant on the card is priced from another. Works for any dimensions
+ * Amazon's price, stock and delivery differ per variant, so each variant's page is fetched (5 at a
+ * time, _amazon.ts) and read on its own: no variant on the card is priced from another. Works for any dimensions
  * Amazon lists — colour, size, style, pattern (_variants.ts). Whole colours only, the shown one first:
  * a colour whose sizes do not all fit under `max` is left for the card's "+N more colours" link, so no
- * size reads as sold out for being unread. It takes a minute or two: the owner asked for it on the card's button.
+ * size reads as sold out for being unread. The owner asked for it on the card's button.
  *
  * Answer: { block, variants, read, failed, products, note? }; `block` is the cards the product was shown
  * with (kept by read-products, _store.ts), this one now with every variant — or this card alone when

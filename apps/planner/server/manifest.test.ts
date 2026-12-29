@@ -15,7 +15,7 @@ import { PREP_EARLIEST, PREP_LATEST } from "./reminderAsks";
 const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
 const guide = readFileSync(join(import.meta.dir, "..", "skills", "planner", "instructions.md"), "utf8");
 const instructions: string = manifest.agentInterface.instructions;
-const operations: { name: string; description: string }[] = manifest.agentInterface.operations;
+const operations: { name: string; description: string; input: { type: string; properties: Record<string, { description?: string }> } }[] = manifest.agentInterface.operations;
 type Target = { operation?: string; setting?: string; preference?: string };
 type SetupQ = { id: string; ask?: string; recall?: string; reask?: string; clarify?: string; fallback?: string; help?: string; when?: string; fixed?: boolean; multi?: boolean; fills?: string[]; after?: string[]; default?: unknown;
   action?: string; args?: unknown; answer?: Target | Target[]; show?: Record<string, { operation: string; field: string }> };
@@ -39,8 +39,9 @@ describe("the routines start when the planner is ready", () => {
       "order-clock": "Starts with your first order" };
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
-    expect(manifest.minFlockVersion).toBe("0.35.1");
-    expect(manifest.version).toBe("5.9.0");
+    // Flock 0.37.2 gives an agent with no operation tools each operation's input, which the descriptions no longer say.
+    expect(manifest.minFlockVersion).toBe("0.37.2");
+    expect(manifest.version).toBe("5.9.1");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -68,10 +69,12 @@ describe("the agent's interface", () => {
     for (const n of [...GONE, "plan_meals", "dish_items", "dish_book"]) expect(all, n).not.toMatch(new RegExp(`\\b${n}\\b`));
   });
 
-  it("every operation says what it does and what it takes", () => {
+  it("every operation says what it does, and its input says what it takes: every tool goes with every chat, so a thing is said once", () => {
     for (const o of operations) {
       expect(typeof o.description === "string" && o.description.trim().length > 0, o.name).toBe(true);
-      expect(o.description, o.name).toContain("{");
+      expect(o.input.type, o.name).toBe("object");
+      // orders_page is only for the planner's own page jobs, whose brief it answers: it keeps its shape.
+      if (o.name !== "orders_page") expect(o.description, o.name).not.toMatch(/\{ \w+\?[:,]|Answers \{/);
     }
   });
 
@@ -178,7 +181,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.9.0");
+    expect(manifest.version).toBe("5.9.1");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -462,7 +465,7 @@ describe("the agent's interface", () => {
     for (const text of [guide, JSON.stringify(manifest)]) expect(text).not.toContain("75 g");
   });
 
-  it("the operations' fields are the code's: each description and every call written in the skill name exactly those", () => {
+  it("the operations' fields are the code's: each input and every call written in the skill name exactly those", () => {
     expect(Object.keys(FIELDS).sort()).toEqual([...OPERATION_NAMES].sort());
     /** The field names at the top level of the "{ ... }" that starts at `at`: nested lists and objects are not looked into. */
     const keysAt = (text: string, at: number): string[] => {
@@ -476,11 +479,7 @@ describe("the agent's interface", () => {
       const words = top.replace(/"[^"]*"/g, " ").split(/[,;]/).map((part) => /^\s*(?:or\s+)?([a-z_]+)\??\s*(?::|$)/.exec(part)?.[1]).filter((w): w is string => !!w && w !== "null");
       return words.flatMap((w) => (w === "date" && /date and slot/.test(top) ? ["date", "slot"] : [w]));
     };
-    for (const o of operations) {
-      const at = o.description.indexOf("{");
-      const keys = keysAt(o.description, at);
-      expect(new Set(keys), o.name).toEqual(new Set(FIELDS[o.name].fields));
-    }
+    for (const o of operations) expect(new Set(Object.keys(o.input.properties)), o.name).toEqual(new Set([...FIELDS[o.name].fields, ...(FIELDS[o.name].flock ?? [])]));
     for (const [, op, rest] of guide.matchAll(/`([a-z_]+) (\{[^`]*\})`/g)) {
       if (!FIELDS[op]) continue;
       for (const k of keysAt(rest, 0)) expect(FIELDS[op].fields, `${op} ${k} in the guide`).toContain(k);
@@ -534,7 +533,7 @@ describe("Grocery shop skill", () => {
   const skill = readFileSync(join(import.meta.dir, "..", "skills", "grocery-shop", "instructions.md"), "utf8");
   it("is published, and its instructions name the jobs' outputs", () => {
     expect(manifest.publishedSkills.map((s: { id: string }) => s.id)).toContain("grocery-shop");
-    for (const w of ["import_order_history", "sync_cart", "outside_lines", "Pay ₹", "show-payment-qr.sh", "api/internal/payments/preference", "\"payment\": true"]) expect(skill).toContain(w);
+    for (const w of ["import_order_history", "sync_cart", "outside_lines", "Pay ₹", "payments guide"]) expect(skill).toContain(w);
   });
   it("names no shop outside the five known apps: the tests' made-up shop never reaches the agent's texts", () => {
     expect(JSON.stringify(manifest.agentInterface.operations.find((o: { name: string }) => o.name === "set_shopping_apps"))).not.toMatch(/example ?greens/i);

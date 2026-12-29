@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.9.1
+
+- Shorter tool descriptions: what an operation takes is said by its input alone, and the fields of an answer are not listed when the answer shows them. No operation, input or rule changed. Needs Flock 0.37.2 or later, which lists each operation's input for an agent that does not have it as a tool.
+- Paying for a grocery cart: after the yes the agent finishes the payment itself, and asks in the chat when it is stuck instead of handing over the page.
+
 ## 5.9.0
 
 - A shop's past orders are read the way the shop's own connector says: with its functions or tools when it has them, else on its website, with the pages it names and what to do when one is missing. Before, BigBasket, Blinkit and Amazon were read by the "Grocery shop" skill, which does not know them.

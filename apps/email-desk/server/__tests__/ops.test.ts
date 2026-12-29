@@ -376,7 +376,7 @@ describe("an older thread the journal does not hold (the person's own ask)", () 
     gmailByThread = new Map([[`acct-someone-else|${OLD}`, oldThread]]);
     for (const op of ["create_draft", "reply_context"]) {
       const out = await call(op, { threadId: OLD, accountId: "acct-someone-else", body: "Hi Ravi, the invoice is attached here today." });
-      expect(out.json.code).toBe("NOT_DESK_THREAD");
+      expect(out.json.code).toBe("UNKNOWN_ACCOUNT");
     }
     expect(calls).toHaveLength(0);
     expect(turnsAsked).toEqual([]);
@@ -514,5 +514,94 @@ describe("the router", () => {
   test("a bad token reaches nothing", async () => {
     const res = await router().request("/ops/last_harvest", { method: "POST", headers: { authorization: "Bearer wrong" }, body: "{}" });
     expect(res.status).toBe(401);
+  });
+});
+
+describe("accountId names a mailbox by its id or its address", () => {
+  // Expectations (prod 18 to 25 Dec 2026: create_draft failed 4 of 4 times in card preparation when given accountId): the
+  // agent is shown its mailbox by address ("Mailbox: me@acme.com"), so the address works like the id. One of the copy's own
+  // accounts matches exactly (an address ignores case only) or the call is refused naming the mailboxes that would work;
+  // nothing is written, read or guessed on a refusal.
+  const BODY = "Hi Asha, Tuesday works.";
+  const CHOICES = `me@acme.com (${A1}), me@home.com (${A2})`;
+  const OTHER_PERSON = { id: "acct-other-person", email: "sam@else.com" };
+  const written = () => calls.filter((c) => c.functionName === "createReplyDraft").map((c) => c.accountHint);
+  const drafts = () => db.query("SELECT account_id, thread_id FROM draft_records").all();
+
+  test("the address of the thread's mailbox, in any case: drafted there, with no extra Gmail read", async () => {
+    const made = await call("create_draft", { threadId: T1, accountId: " Me@ACME.com ", body: BODY });
+    expect(made.status).toBe(200);
+    expect(written()).toEqual([A1]);
+    expect(drafts()).toEqual([{ account_id: A1, thread_id: T1 }]);
+    expect(calls.map((c) => c.functionName)[0]).toBe("createReplyDraft");
+  });
+
+  test("the id works as before", async () => {
+    expect((await call("create_draft", { threadId: T1, accountId: A1, body: BODY })).status).toBe(200);
+    expect(written()).toEqual([A1]);
+  });
+
+  test("reply_context takes the address too", async () => {
+    const { status, json } = await call("reply_context", { threadId: T1, accountId: ME });
+    expect(status).toBe(200);
+    expect(json.thread.subject).toBe("Re: Tuesday?");
+    expect(calls).toEqual([{ functionName: "getThread", accountHint: A1 }]);
+  });
+
+  test("a thread the journal does not hold: only the named mailbox is asked, and drafted in", async () => {
+    gmailByThread = new Map([[`${A2}|${T2}`, { ...gmailThread, threadId: T2 }]]);
+    expect((await call("create_draft", { threadId: T2, accountId: "me@home.com", body: BODY })).status).toBe(200);
+    expect(turnsAsked).not.toContain(A1);
+    expect(written()).toEqual([A2]);
+  });
+
+  test("the person's other mailbox, which does not have the thread: refused, never drafted where the thread is", async () => {
+    gmailByThread = new Map([[`${A1}|${T1}`, gmailThread]]);
+    const out = await call("create_draft", { threadId: T1, accountId: "me@home.com", body: BODY });
+    expect(out.json.code).toBe("NOT_DESK_THREAD");
+    expect(turnsAsked).toEqual([A2]);
+    expect(written()).toEqual([]);
+    expect(drafts()).toEqual([]);
+  });
+
+  test("an unknown account, a near miss or another person's mailbox: refused with this person's mailboxes, Gmail untouched", async () => {
+    // The other person's mailbox holds the thread and is still never asked.
+    gmailByThread = new Map([[`${OTHER_PERSON.id}|${T1}`, gmailThread]]);
+    for (const accountId of ["nobody@acme.com", "acme.com", "me", "m.e@acme.com", `Me <${ME}>`, OTHER_PERSON.email, OTHER_PERSON.id]) {
+      for (const op of ["create_draft", "reply_context"]) {
+        const out = await call(op, { threadId: T1, accountId, body: BODY });
+        expect(out.status).toBe(400);
+        expect(out.json.code).toBe("UNKNOWN_ACCOUNT");
+        expect(out.json.error).toContain(CHOICES);
+      }
+    }
+    expect(calls).toEqual([]);
+    expect(turnsAsked).toEqual([]);
+    expect(drafts()).toEqual([]);
+  });
+
+  test("an address two accounts share is refused naming both ids; an id still picks one", async () => {
+    accountsAnswer = { ok: true, data: { accounts: [{ accountId: A1, email: ME, label: null }, { accountId: A2, email: ME.toUpperCase(), label: null }] } };
+    const out = await call("create_draft", { threadId: T1, accountId: ME, body: BODY });
+    expect(out.json.code).toBe("UNKNOWN_ACCOUNT");
+    expect(out.json.error).toContain(A1);
+    expect(out.json.error).toContain(A2);
+    expect(written()).toEqual([]);
+    expect((await call("create_draft", { threadId: T1, accountId: A1, body: BODY })).status).toBe(200);
+    expect(written()).toEqual([A1]);
+  });
+
+  test("Flock cannot list the accounts: an address is refused to try again, never guessed", async () => {
+    accountsAnswer = { ok: false, reason: "unreachable" };
+    const out = await call("create_draft", { threadId: T1, accountId: ME, body: BODY });
+    expect(out.json.code).toBe("UNKNOWN_ACCOUNT");
+    expect(out.json.error).toContain("Try again");
+    expect(calls).toEqual([]);
+  });
+
+  test("no account given: the mailbox the thread is in, as before", async () => {
+    seed(A2, T2, "Dev <dev@club.org>", "Club night", ["From: Dev <dev@club.org>\nSaturday works for the club?"]);
+    expect((await call("create_draft", { threadId: T2, body: "Hi Dev, Saturday works." })).status).toBe(200);
+    expect(written()).toEqual([A2]);
   });
 });

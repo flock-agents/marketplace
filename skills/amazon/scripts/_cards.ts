@@ -20,7 +20,11 @@ export interface PageRead {
 export interface Health { asin: string; title?: string; missing: string[] }
 
 const SOLD_OUT = /currently unavailable|out of stock|unavailable|not available/i;
-const inStock = (r: PageRead) => !!r.price && !(r.stock && SOLD_OUT.test(r.stock));
+const soldOut = (r: PageRead) => !!r.stock && SOLD_OUT.test(r.stock);
+const inStock = (r: PageRead) => !!r.price && !soldOut(r);
+
+/** Whether a read says what a card needs: a title, and a price or that it is sold out (such a page shows none). */
+export const isWholeRead = (r: PageRead | null): r is PageRead => !!r && !r.captcha && !!r.title && (!!r.price || soldOut(r));
 
 /** The product-level fields of a card (the same for every variant), from one page read. */
 function productFields(r: PageRead, asin: string): any {

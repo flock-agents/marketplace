@@ -6,12 +6,13 @@
  * colorImages, the gallery's colorImages 'initial') first, as it changes least; then several
  * selectors; then the page's own text. A field none of them finds is left out and named in
  * `missing`, never guessed, and one field failing never stops the others (each is read in its own
- * try). The function runs in the browser: it is sent as source (readProductPageSource), so it
- * uses nothing from outside its own body.
+ * try). The function runs in the browser: it is sent as source, so it uses nothing from outside its
+ * own body but the page it is given: the one open (readProductPageSource) or one fetched from it
+ * (fetchProductPagesSource).
  */
 
 /* eslint-disable */
-export function readProductPage(): string {
+export function readProductPage(document: Document, location: { href: string; pathname: string }): string {
   const out: any = { found: [], missing: [] };
   const take = (name: string, fn: () => any) => {
     let v: any;
@@ -20,10 +21,18 @@ export function readProductPage(): string {
     if (empty) out.missing.push(name); else { out[name] = v; out.found.push(name); }
   };
   const clean = (t: any) => String(t == null ? "" : t).replace(/\s+/g, " ").trim();
+  // An element's words as shown; else (hidden, or on a fetched page) all it holds but its scripts' and styles' code.
+  const wordsOf = (el: any): string => {
+    const shown = el.getClientRects().length ? el.innerText : "";
+    if (shown) return shown;
+    const words = el.cloneNode(true);
+    words.querySelectorAll("script, style").forEach((code: any) => code.remove());
+    return words.textContent;
+  };
   const textOf = (sels: string[]) => {
     for (const s of sels) {
       const el = document.querySelector(s);
-      const t = el ? clean((el as any).innerText || el.textContent) : "";
+      const t = el ? clean(wordsOf(el)) : "";
       if (t) return t;
     }
     return "";
@@ -38,7 +47,7 @@ export function readProductPage(): string {
   const moneyOf = (sels: string[]) => {
     for (const s of sels) {
       for (const el of Array.from(document.querySelectorAll(s)).slice(0, 3)) {
-        const n = money((el as any).value || (el as any).innerText || el.textContent);
+        const n = money((el as any).value || wordsOf(el));
         if (n) return n;
       }
     }
@@ -114,7 +123,7 @@ export function readProductPage(): string {
   });
   take("bullets", () => {
     for (const s of ["#feature-bullets li span.a-list-item", "#feature-bullets li", "#productFactsDesktopExpander li span.a-list-item", "#productFactsDesktop_feature_div li"]) {
-      const list = Array.from(document.querySelectorAll(s)).map((el) => clean((el as any).innerText || el.textContent)).filter((t) => t.length > 3 && !/^(see more|show more)/i.test(t));
+      const list = Array.from(document.querySelectorAll(s)).map((el) => clean(wordsOf(el))).filter((t) => t.length > 3 && !/^(see more|show more)/i.test(t));
       if (list.length) return list.slice(0, 3).map((t) => t.length > 160 ? t.slice(0, 157).replace(/\s+\S*$/, "") + "…" : t);
     }
     return undefined;
@@ -173,12 +182,35 @@ export function readProductPage(): string {
     }
   } catch (e) { out.missing.push("twister"); }
 
-  out.captcha = /validateCaptcha|Enter the characters you see below/i.test(location.href + " " + (document.body ? document.body.innerText.slice(0, 2000) : ""));
+  out.captcha = /validateCaptcha|Enter the characters you see below/i.test(location.href + " " + (document.body ? wordsOf(document.body).slice(0, 2000) : ""));
   return JSON.stringify(out);
 }
 
 /** The page reader as an `evaluate` script: an expression that returns its JSON. */
-export const readProductPageSource = `(${readProductPage.toString()})()`;
+export const readProductPageSource = `(${readProductPage.toString()})(document, location)`;
+
+/**
+ * Product pages fetched from the open Amazon.in page (its cookies, its address), all at once, each read by
+ * `read` in a document of its own: none of its scripts run, none of its pictures load. Answers each one's
+ * read in order, null for a page refused or not come in time. Runs in the browser, as readProductPage does.
+ */
+export async function fetchProductPages(asins: string[], read: typeof readProductPage, timeoutMs: number): Promise<string> {
+  const reads = await Promise.all(asins.map(async (asin) => {
+    try {
+      const resp = await fetch("/dp/" + asin, { headers: { accept: "text/html" }, signal: AbortSignal.timeout(timeoutMs) });
+      if (!resp.ok) return null;
+      return JSON.parse(read(new DOMParser().parseFromString(await resp.text(), "text/html"), new URL(resp.url)));
+    } catch (e) { return null; }
+  }));
+  return JSON.stringify(reads);
+}
+
+/** Below the 30 s Flock gives a page script, so one slow page never loses the others. */
+const FETCH_TIMEOUT_MS = 15_000;
+
+/** fetchProductPages as an `evaluate` script. */
+export const fetchProductPagesSource = (asins: string[]) =>
+  `(${fetchProductPages.toString()})(${JSON.stringify(asins)}, ${readProductPage.toString()}, ${FETCH_TIMEOUT_MS})`;
 
 /** Search results, best first: organic results, then sponsored ones, each ASIN once. */
 export function readSearchPage(): string {

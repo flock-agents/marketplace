@@ -4,8 +4,8 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.9.0",
-  "minFlockVersion": "0.35.1",
+  "version": "5.9.1",
+  "minFlockVersion": "0.37.2",
   "type": "fullstack",
   "access": "private",
   "customizable": false,
@@ -390,7 +390,7 @@
     "operations": [
       {
         "name": "status",
-        "description": "Where the setup is, as this turn's instruction, for you only (never say it back). { person?: who you are talking to }. Answers { done, focus, act_now? }: focus says the next questions and when to plan; act_now: true, do it now; done: true, setup is finished. No model call.",
+        "description": "Where the setup is, as this turn's instruction, for you only (never say it back). In the answer, focus says the next questions and when to plan; act_now: true, do it now; done: true, setup is finished. No model call.",
         "use": "Every setup turn, before asking the next setup question.",
         "input": {
           "type": "object",
@@ -405,7 +405,7 @@
       },
       {
         "name": "joiner_apps",
-        "description": "A person who just joined: the grocery apps they order on, kept as theirs only (the household's apps are set_shopping_apps and never change here). Only in that person's own setup, when status asked their apps question. { apps?: [the apps they named, by name; [] for none, a skip or \"I don't order the groceries\"], connect_offered?: true once the connect offer went }. Naming an app only saves it: start no sign-in from this call. Answers { ok, apps, not_ours?, done, focus } like status: do what focus says.",
+        "description": "A person who just joined: the grocery apps they order on, kept as theirs only (the household's apps are set_shopping_apps and never change here). Only in that person's own setup, when status asked their apps question. Naming an app only saves it: start no sign-in from this call. Its answer has a focus, as status's does: do what it says.",
         "use": "A person who just joined answered the Meal Planner's grocery apps question in their own setup.",
         "input": {
           "type": "object",
@@ -415,7 +415,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "The apps they named, by name; [] for none or a skip"
+              "description": "The apps they named, by name; [] for none, a skip or \"I don't order the groceries\""
             },
             "connect_offered": {
               "type": "boolean",
@@ -427,7 +427,7 @@
       },
       {
         "name": "tell",
-        "description": "One of three calls { lines?: [{ id?, text, who?, from? }], butler?: your name, who?: a person's name or \"family\", meals?: the meals it is about, what?: the thing itself in their words, kind?: wish | always | never | target, target?: { nutrient, amount, bound }, remove?: a saved preference's id }. During the setup (the skill planner-setup), lines: the family's messages, word for word (several in a row in one call; your own last message before them too, whole and exactly as they saw it, any choices in it included, who: your name; your own note or concern: from: \"butler\"; a line in a person's name is only what that person actually wrote); the app's own agent reads them together, and the answer follows the setup's focus (applied, saved, confirm, facts?, facts_say?, message?, done, focus, act_now?, not_read_yet?, cannot?, cannot_say?, kept?, kept_say?). A message (the first plan's answers, before then) is sent exactly as written, as its own message; then do what its focus says. After the setup, who, meals, what and kind: only what lasts (their words say always, every day, daily, never, from now on, or a standing habit of where or when someone eats; not a meal they don't want planned, even every week: that is skip_meals alone), saved exactly as sent, changing no meal; answers { ok, saved, breaks?, breaks_say? }: breaks are planned meals that go against a rule just saved, information only (change them with update_plan only if the family wants). A wish or target for how someone eats (more or less of something, a daily number; not a liking alone) changes the meals already planned for them: once it is saved, call update_plan with their words over their planned meals ahead (for a daily target, every planned day ahead). Never tell the family their meals changed unless update_plan changed them. remove drops a saved preference by the id get_plan lists; answers { ok, removed }.",
+        "description": "One of three calls: lines (with butler); who, meals, what and kind (with target); or remove. During the setup (the skill planner-setup), lines: the family's messages, word for word (several in a row in one call; your own last message before them too, whole and exactly as they saw it, any choices in it included, who: your name; your own note or concern: from: \"butler\"; a line in a person's name is only what that person actually wrote); the app's own agent reads them together, and the answer follows the setup's focus. A message (the first plan's answers, before then) is sent exactly as written, as its own message; then do what its focus says. After the setup, who, meals, what and kind: only what lasts (their words say always, every day, daily, never, from now on, or a standing habit of where or when someone eats; not a meal they don't want planned, even every week: that is skip_meals alone), saved exactly as sent, changing no meal; in the answer, breaks are planned meals that go against a rule just saved, information only (change them with update_plan only if the family wants). A wish or target for how someone eats (more or less of something, a daily number; not a liking alone) changes the meals already planned for them: once it is saved, call update_plan with their words over their planned meals ahead (for a daily target, every planned day ahead). Never tell the family their meals changed unless update_plan changed them.",
         "use": "During the setup: every message about food or the plan, as the setup skill says, except one that only starts or stops nutrition tracking for the family (set_tracking). After it: only something that lasts, or a remove.",
         "input": {
           "type": "object",
@@ -508,7 +508,7 @@
       },
       {
         "name": "plan",
-        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday, replan?: true }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan the days not planned yet (all planned: already_planned, with those days as facts); week_start plans the days of that week not planned yet (\"plan next week\"); week_start with replan: true, only when the family asks to redo or re-plan days already planned (\"redo the week\"), plans the whole week again, keeping the meals that are locked (past, edited on the page, too close to cook). A wish or target for how someone eats is never a replan: update_plan changes their planned meals ahead. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, message, instructions } for the setup's first plan and any plan before it (send message word for word) or { ok: false, facts: { failed }, facts_say }. Once the first plan is made it answers { ok, from, to, facts: { meals, week_link, nutrition? }, facts_say, confirm } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says, and ask its confirm.",
+        "description": "Plan meals and save them, in one call. With no dates, the setup's plan (3 days from tomorrow, as status says); from and days plan the days not planned yet (all planned: already_planned, with those days as facts); week_start plans the days of that week not planned yet (\"plan next week\"); week_start with replan: true, only when the family asks to redo or re-plan days already planned (\"redo the week\"), plans the whole week again, keeping the meals that are locked (past, edited on the page, too close to cook). A wish or target for how someone eats is never a replan: update_plan changes their planned meals ahead. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. The setup's first plan, and any plan before it, answers with a message: send it word for word. Once the first plan is made, or when a plan failed, answer in your own words as facts_say says, and ask its confirm when there is one.",
         "use": "The status says to plan, or the family asks for some days or a week planned.",
         "input": {
           "type": "object",
@@ -521,7 +521,7 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 14,
-              "description": "How many days"
+              "description": "How many days, 1 to 14"
             },
             "week_start": {
               "type": "string",
@@ -529,7 +529,7 @@
             },
             "replan": {
               "type": "boolean",
-              "description": "With week_start, only when the family asks to redo or re-plan days already planned (\"redo the week\"): plans the week again, keeping its locked meals. Never for \"plan next week\", nor for a wish or target for how someone eats (update_plan)."
+              "description": "With week_start, only when the family asks to redo or re-plan days already planned. Never for \"plan next week\", nor for a wish or target for how someone eats (update_plan)."
             }
           },
           "additionalProperties": false
@@ -538,7 +538,7 @@
       },
       {
         "name": "skip_meals",
-        "description": "Marks meals as not planned on dates, or plans them again: only a flag, saved at once for any date ahead, planned yet or not. { from: YYYY-MM-DD, to?: the last day (none: only from), weekdays?: only these days (with no to: from then on), meals?: the meals (none: every meal), reason?: a short note of why (\"eating out\"), undo?: true to plan them again }. It plans nothing. Answers { ok, saved, taken_off?, back?, no_dishes?, say }: taken_off are the planned meals that had dishes; after an undo, back have their dishes back and no_dishes have none (plan those with update_plan).",
+        "description": "Marks meals as not planned on dates, or plans them again: only a flag, saved at once for any date ahead, planned yet or not. It plans nothing. In the answer, taken_off are the planned meals that had dishes; after an undo, back have their dishes back and no_dishes have none (plan those with update_plan).",
         "use": "The family says not to plan a meal, for any reason: eating out, ordering in, leftovers, a holiday, school closed so no lunch box, everyone away; for one day, a stretch, or a weekday from now on. And with undo when it is on again. One person out while the others eat is set_eating.",
         "input": {
           "type": "object",
@@ -591,7 +591,7 @@
       },
       {
         "name": "set_eating",
-        "description": "Saves that one person eats these meals at home on dates, or does not, whatever their usual day: { who, eating: true or false, from: YYYY-MM-DD, to?: the last day (none: only from), meals?: (none: every meal) }. It plans nothing: planned meals keep their dishes, and the person gets a plate of them or comes off. Answers { ok, saved, who, meals?, cannot_have?, no_dishes?, say }: meals are the planned meals it touches; cannot_have the dishes there against that person's rules; no_dishes the meals they are home for with nothing cooked.",
+        "description": "Saves that one person eats these meals at home on dates, or does not, whatever their usual day. It plans nothing: planned meals keep their dishes, and the person gets a plate of them or comes off. In the answer, meals are the planned meals it touches; cannot_have the dishes there against that person's rules; no_dishes the meals they are home for with nothing cooked.",
         "use": "One person is home for a meal they usually have elsewhere (a child on holiday has lunch at home), or away while the others eat, on some dates. Whether any meal then needs update_plan is yours to decide.",
         "input": {
           "type": "object",
@@ -630,7 +630,7 @@
       },
       {
         "name": "update_plan",
-        "description": "Changes what is cooked at the meals a request names (a meal not to plan is skip_meals, never this), for something that does not last: a swap, a dish for a meal, a guest for a day; and, right after tell saves a wish or target for how someone eats, their planned meals ahead. { change: the family's request in their words (who it is for, what they want), meals: [{ date: YYYY-MM-DD, meal }], every dated meal it names }. The planner changes only those meals; a meal named with no dish is planned again with a dish it picks. Answers { ok, facts: { changed?, notes?, nutrition?, still_short?, left_out? }, facts_say, confirm? } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says. left_out is what the planner could not fit and why, with code's day totals.",
+        "description": "Changes what is cooked at the meals a request names (a meal not to plan is skip_meals, never this), for something that does not last: a swap, a dish for a meal, a guest for a day; and, right after tell saves a wish or target for how someone eats, their planned meals ahead. change says who it is for and what they want. The planner changes only those meals; a meal named with no dish is planned again with a dish it picks. Answer in your own words as facts_say says. left_out is what the planner could not fit and why, with code's day totals.",
         "use": "The family asks for other food now, not from now on (not planning a meal, or planning it again: skip_meals); or tell just saved a wish or target for how someone eats (their planned meals ahead, every planned day ahead for a daily target). Ask first when it is unclear who it is for, which meal, or whether it lasts; a meal with no day said is the next one ahead.",
         "input": {
           "type": "object",
@@ -658,26 +658,26 @@
       },
       {
         "name": "get_plan",
-        "description": "Read only: the plan and what is saved. { from?: YYYY-MM-DD (today by default), days?: 1 to 14 (7 by default) }. Answers { ok, facts: { meals, nutrition?, week_link }, preferences: [{ id, who, kind: rule | wish | target, what, meals? }] }: meals are the planned meals; nutrition each tracked person's day totals; preferences every saved rule, wish and target, with the id a remove names.",
+        "description": "Read only: the plan and what is saved. In the answer, nutrition is each tracked person's day totals; preferences every saved rule, wish and target, with the id a remove names.",
         "use": "A question about the plan, a day, the numbers or what is saved; and before a remove, to find its id.",
         "input": {
           "type": "object",
           "properties": {
-            "from": { "type": "string", "description": "The first date, YYYY-MM-DD" },
-            "days": { "type": "integer", "minimum": 1, "maximum": 14, "description": "How many days" }
+            "from": { "type": "string", "description": "The first date, YYYY-MM-DD; today when left out" },
+            "days": { "type": "integer", "minimum": 1, "maximum": 14, "description": "How many days, 1 to 14; 7 when left out" }
           },
           "additionalProperties": false
         }
       },
       {
         "name": "search_meal_options",
-        "description": "Finds new dishes for a need, checked against the family's saved rules and with their numbers; saves nothing and changes no meal. { who: a person's name or \"family\", need: what the dishes are for in plain words (\"more protein to reach 80 g a day\", \"more variety at breakfast\"), meals?: the meals (none: any), keep?: on a yes, the dishes the family chose, as the last answer's options name them }. Answers { ok, options: [{ dish, meal, one, portions? }], say, keep_say? }: at most 6 dishes, at most 2 per meal, one: a unit's numbers, portions: each tracked person's portion and its numbers; say: one plain line you can use. With keep, it saves those as the family's own dishes and answers { ok, kept, kept_say }.",
+        "description": "Finds new dishes for a need, checked against the family's saved rules and with their numbers; saves nothing and changes no meal. The answer has at most 6 dishes, at most 2 per meal; one: a unit's numbers, portions: each tracked person's portion and its numbers; say: one plain line you can use. With keep, it saves those as the family's own dishes.",
         "use": "When the planner's answer says a person's target can't be reached with the family's meals, call search_meal_options once for that target, offer its dishes to the family in one message (their names and what each adds), and on a yes save them and update that person's planned meals ahead to use them. Once per target: don't search again for the same shortfall unless the family asks. The family can also ask for new dishes any time (\"find something new for breakfast\"): same tool.",
         "input": {
           "type": "object",
           "properties": {
             "who": { "type": "string", "description": "The person's name, or \"family\"." },
-            "need": { "type": "string", "description": "What the dishes are for, in plain words." },
+            "need": { "type": "string", "description": "What the dishes are for, in plain words (\"more protein to reach 80 g a day\", \"more variety at breakfast\")." },
             "meals": { "type": "array", "items": { "type": "string" }, "description": "The meals (\"Breakfast\"); none: any meal." },
             "keep": { "type": "array", "items": { "type": "string" }, "description": "On a yes: the dishes the family chose, as the last answer's options name them." }
           },
@@ -687,7 +687,7 @@
       },
       {
         "name": "set_tracking",
-        "description": "Starts or stops nutrition tracking for the family, and nothing else: it reads no message and plans nothing. Tracking is one switch for the whole house: on, everyone's numbers are kept; targets apply only to the people who stated them. { on: true or false, who?: the name of the person you are talking to }. Once the first plan is made it answers { ok, facts: { notes, meals, nutrition, week_link }, facts_say } (on: whose portions were assumed, and a day with each person's day totals): answer in your own words as facts_say says. Before it, { ok, saved, message } (on: everyone's portions; send message word for word).",
+        "description": "Starts or stops nutrition tracking for the family, and nothing else: it reads no message and plans nothing. Tracking is one switch for the whole house: on, everyone's numbers are kept; targets apply only to the people who stated them. Once the first plan is made, answer in your own words as facts_say says (on: whose portions were assumed, and a day with each person's day totals). Before it, send the answer's message word for word (on: everyone's portions).",
         "use": "The family asked only to start or stop tracking their nutrition, in any words (their food, protein, carbs, calories; for anyone: it is always the whole family). It comes here, not to tell. A tracking ask with a target or a portion (\"track my protein, at least N g\") goes to tell.",
         "input": {
           "type": "object",
@@ -701,14 +701,14 @@
       },
       {
         "name": "set_shopping_apps",
-        "description": "The family's shopping apps. { main: any grocery app, the first they named (never ask which is the main one), by id or name (zepto, swiggy-instamart, zomato-blinkit, bigbasket, amazon, or any other app by its name), fallback: the app to try when something is not on the main one, or null, connected: [the apps just signed in to for the person you are talking to, in their Flock; [] when none yet], disconnected?: [apps they signed out of or no longer use], signed_in?: the sign-in just made and who made it, { app, person: their name, relation: their relation to the owner as Flock gives it } }. Each adult who plans the meals connects their own account: send signed_in right after each sign-in, with the person you are talking to. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. connected only ever adds: an app already connected stays until named in disconnected. main is never needed: left out the first time, the first app the call names is the main one, and once their orders are read the main app becomes the one they order from most. Once saved, a call that records a sign-in (signed_in) or leaves out main keeps main and fallback as they are, so change them only on a call that names main and no sign-in. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
+        "description": "The family's shopping apps: any grocery app, by id or name (zepto, swiggy-instamart, zomato-blinkit, bigbasket, amazon, or any other app by its name). Each adult who plans the meals connects their own account: send signed_in right after each sign-in, with the person you are talking to. main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. connected only ever adds: an app already connected stays until named in disconnected. main is never needed: left out the first time, the first app the call names is the main one, and once their orders are read the main app becomes the one they order from most. Once saved, a call that records a sign-in (signed_in) or leaves out main keeps main and fallback as they are, so change them only on a call that names main and no sign-in. In the answer, next (when a named app is not connected) says what to do about connecting it.",
         "use": "The family named their grocery apps, or signed in to one.",
         "input": {
           "type": "object",
           "properties": {
             "main": {
               "type": "string",
-              "description": "The main shopping app, by id or name: the first app they named"
+              "description": "The main shopping app, by id or name: the first app they named (never ask which is the main one)"
             },
             "fallback": {
               "type": [
@@ -722,7 +722,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "The apps just signed in to in Flock; [] when none. Added to the ones already connected"
+              "description": "The apps just signed in to in Flock, for the person you are talking to; [] when none. Added to the ones already connected"
             },
             "disconnected": {
               "type": "array",
@@ -748,7 +748,7 @@
       },
       {
         "name": "import_order_history",
-        "description": "Give the app the family's past orders on one shopping app, one app a call; read them with that app's connector first, every page back to the start date. { app: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon (by id or name), account?: which of your accounts of this app, when you hold more than one (its account id, else its label; always the same one), orders: [{ date: YYYY-MM-DD, order_ref?: the app's order id, items: [{ item, product?, pack?: \"5 kg\", pack_amount?, pack_unit?, count? }] }] }. item is the family's short word for it (atta; the app files it under the house's item for the same food itself, whatever the shop, brand or variety), product the name on the app, at most 60 characters (a longer one is cut); count is how many packs (1 when left out). Send nothing else for an item: no pictures, no product ids. Send the oldest orders first, at most about 8 orders and 80 items a call, one app a call (a call carries 16 KB at most), and only the last 3 months: older orders are skipped, and so is an order dated after today. Send only delivered or paid orders, never a cancelled or failed one. Each item becomes a paid purchase; an order the family placed through the app that shows here is marked paid; the same order sent again is recorded once, so a call may overlap the last. More than one person may order for the house, each on their own account of the same app: each person's agent gives the orders of that person's account, and all of them count towards one cycle per item for the house. Holding more than one account of an app (Zepto (Arjun), Zepto (Uma)), read each and send each with its account: each has its own read_until, and an order with no order_ref is never taken for one of another account. The app works out each item's cycle (how much, how often) from the purchases by itself: ask the family to confirm nothing. Answers { recorded, duplicates, skipped_old, skipped_future, probably_out: [{ item, days_ago }], read_until: how far you have read this app, or this account of it (YYYY-MM-DD), said: what the house buys most often and how often, in a line (\"milk (1 l every day), eggs (30 pc once a week)\"), \"\" when nothing yet }.",
+        "description": "Give the app the family's past orders on one shopping app, one app a call; read them with that app's connector first, every page back to the start date. item is the family's short word for it (atta; the app files it under the house's item for the same food itself, whatever the shop, brand or variety), product the name on the app (past 60 characters it is cut). Send nothing else for an item: no pictures, no product ids. Send the oldest orders first, at most about 8 orders and 80 items a call (16 KB at most), and only the last 3 months: older orders are skipped, and so is an order dated after today. Send only delivered or paid orders, never a cancelled or failed one. Each item becomes a paid purchase; an order the family placed through the app that shows here is marked paid; the same order sent again is recorded once, so a call may overlap the last. More than one person may order for the house, each on their own account of the same app: each person's agent gives the orders of that person's account, and all of them count towards one cycle per item for the house. Holding more than one account of an app (Zepto (Arjun), Zepto (Uma)), read each and send each with its account: each has its own read_until, and an order with no order_ref is never taken for one of another account. The app works out each item's cycle (how much, how often) from the purchases by itself: ask the family to confirm nothing. In the answer, read_until is how far you have read this app, or this account of it, and said is what the house buys most often and how often, in a line (\"\" when nothing yet).",
         "use": "After reading one shopping app's past orders with its connector: one app a call, oldest first.",
         "input": {
           "type": "object",
@@ -763,7 +763,7 @@
                 "number",
                 "null"
               ],
-              "description": "Which of your accounts of this app, when you hold more than one"
+              "description": "Which of your accounts of this app, when you hold more than one: its account id, else its label; always the same one"
             },
             "orders": {
               "type": "array",
@@ -887,7 +887,7 @@
       },
       {
         "name": "read_until",
-        "description": "How far you have read one shopping app's past orders, or one account of it: the read_until import_order_history last answered you. { app: by id or name, account?: the same account you send to import_order_history }. Answers { read_until: YYYY-MM-DD, or null when nothing is read yet }. Read-only: it records and changes nothing.",
+        "description": "How far you have read one shopping app's past orders, or one account of it: the read_until import_order_history last answered you. null: nothing is read yet. Read-only: it records and changes nothing.",
         "use": "Before reading an app's past orders, to start from where the last read stopped.",
         "input": {
           "type": "object",
@@ -913,7 +913,7 @@
       },
       {
         "name": "shop_connected",
-        "description": "Flock only: Flock calls it when a shop is connected; never call it yourself. { app: the shop's app id, name: its shown name, account?: { id, name }, skill: the connector's skill id, routine: the routine whose agent runs the read's jobs, how: { kind: connector, recipe? } or { kind: browser, site, profile? } }. Saves how the shop is read and starts the planner's own read of its past orders. Answers { started, state }.",
+        "description": "Flock only: Flock calls it when a shop is connected; never call it yourself. Saves how the shop is read and starts the planner's own read of its past orders.",
         "use": "Never: Flock's own call when a shop is connected.",
         "input": {
           "type": "object",
@@ -956,7 +956,7 @@
       },
       {
         "name": "read_orders",
-        "description": "Read a connected shop's past orders again: the planner reads them itself, in the background, back to where its last read stopped (3 months for a shop never read). { app: the shop by id or name, account?: which account of it (its id or name), every account when left out }. Answers { started, state } (state reading: a read is already running, nothing more to do), or code NOT_CONNECTED for a shop Flock has not connected for reads yet.",
+        "description": "Read a connected shop's past orders again: the planner reads them itself, in the background, back to where its last read stopped (3 months for a shop never read). In the answer, state reading: a read is already running, nothing more to do; code NOT_CONNECTED: a shop Flock has not connected for reads yet.",
         "use": "When the family asks to read a shop's orders. Never read orders yourself.",
         "input": {
           "type": "object",
@@ -970,7 +970,7 @@
                 "string",
                 "null"
               ],
-              "description": "Which account of the shop, by id or name"
+              "description": "Which account of the shop, by id or name; every account when left out"
             }
           },
           "required": [
@@ -1094,7 +1094,7 @@
       },
       {
         "name": "read_status",
-        "description": "What the planner is reading of the shops' past orders, and how each shop's last read ended. {}. Answers { reads: [{ app, name, account, account_name, state: reading | done | stopped, started_at, finished_at, pages, listed, imported, stopped_reason }] }. stopped: the orders could not be read this time, which is not the same as no orders; the planner tries again before the next morning message. stopped_reason is for you, never repeated to the family. Read-only.",
+        "description": "What the planner is reading of the shops' past orders, and how each shop's last read ended. In the answer, state stopped: the orders could not be read this time, which is not the same as no orders; the planner tries again before the next morning message. stopped_reason is for you, never repeated to the family. Read-only.",
         "use": "When the family asks whether their orders are read, or what is still being read.",
         "input": {
           "type": "object",
@@ -1104,7 +1104,7 @@
       },
       {
         "name": "record_bought_outside",
-        "description": "The family bought an item outside the apps (\"got atta from the kirana\"). { item, date?: YYYY-MM-DD, today when left out }. It counts as a purchase of the usual amount and restarts the item's estimate. Answers { event_id } or { duplicate: true }, and { item }.",
+        "description": "The family bought an item outside the apps. It counts as a purchase of the usual amount and restarts the item's estimate.",
         "use": "The family bought an item outside the apps (\"got atta from the kirana\").",
         "input": {
           "type": "object",
@@ -1118,7 +1118,7 @@
                 "string",
                 "null"
               ],
-              "description": "Today when left out"
+              "description": "YYYY-MM-DD, today when left out"
             }
           },
           "required": [
@@ -1129,7 +1129,7 @@
       },
       {
         "name": "set_item",
-        "description": "Change one item the family buys, made when it is not there. { item, group?: taken and ignored, usual_amount?: what is bought each time, a number in unit, unit?: g | kg | ml | l | pc, every_days?: how many days one purchase lasts (1: every day; 7: once a week), follows_plan?: true when the week's meals use it up (paneer, rajma), dont_ask?: true to never put it on the cart by itself, snooze_days?: days to leave it alone, for a holiday (null clears) }. usual_amount and every_days are the item's cycle as the family said it (\"milk every day, 1 litre\": { item: \"milk\", usual_amount: 1, unit: \"l\", every_days: 1 }; \"a tray of 30 eggs once a week\": usual_amount: 30, unit: \"pc\", every_days: 7): send them only when the family says so or there is no order history, since the app works the cycle out from the paid purchases and goes by those once they show one; null clears either. An item with a stated cycle, or three paid purchases, and a cycle of a month or less goes on tomorrow's cart by itself when it is due; nothing is asked about. Only what you send changes. Answers { item }.",
+        "description": "Change one item the family buys, made when it is not there. usual_amount and every_days are the item's cycle as the family said it (\"milk every day, 1 litre\": { item: \"milk\", usual_amount: 1, unit: \"l\", every_days: 1 }; \"a tray of 30 eggs once a week\": usual_amount: 30, unit: \"pc\", every_days: 7): send them only when the family says so or there is no order history, since the app works the cycle out from the paid purchases and goes by those once they show one; null clears either. An item with a stated cycle, or three paid purchases, and a cycle of a month or less goes on tomorrow's cart by itself when it is due; nothing is asked about. Only what you send changes.",
         "use": "The family said how much and how often they buy something, or never to put it on the cart, or to leave it for a while.",
         "input": {
           "type": "object",
@@ -1169,11 +1169,11 @@
                 "null"
               ],
               "exclusiveMinimum": 0,
-              "description": "How many days one purchase lasts; null clears"
+              "description": "How many days one purchase lasts (1: every day; 7: once a week); null clears"
             },
             "follows_plan": {
               "type": "boolean",
-              "description": "The week's meals use it up"
+              "description": "The week's meals use it up (paneer, rajma)"
             },
             "dont_ask": {
               "type": "boolean",
@@ -1185,7 +1185,7 @@
                 "null"
               ],
               "minimum": 0,
-              "description": "Days to leave it alone; null clears"
+              "description": "Days to leave it alone, for a holiday; null clears"
             }
           },
           "required": [
@@ -1196,7 +1196,7 @@
       },
       {
         "name": "merge_items",
-        "description": "Make items the family says are one food one item (\"imli and tamarind are the same\", \"elaichi banana is just banana\"). { items: [2 or more item names, or one with into], into?: the name to keep, one of items or a plainer name for the food (\"chips\" for uncle chipps and bingo; else the one bought most often is kept) }. Every purchase, answer and cart line moves to the one kept, an order both had counts once, and the other names are remembered so later orders sent by them land on it. Different foods are never merged (toor and moong dal, garam and chaat masala). Answers { item, merged, purchases }.",
+        "description": "Make items the family says are one food one item (\"imli and tamarind are the same\", \"elaichi banana is just banana\"). Every purchase, answer and cart line moves to the one kept, an order both had counts once, and the other names are remembered so later orders sent by them land on it. Different foods are never merged (toor and moong dal, garam and chaat masala).",
         "use": "The family says two items on the Pantry are the same thing.",
         "input": {
           "type": "object",
@@ -1207,11 +1207,11 @@
                 "type": "string"
               },
               "minItems": 1,
-              "description": "The item names that are one food"
+              "description": "The item names that are one food: 2 or more, or one with into"
             },
             "into": {
               "type": "string",
-              "description": "The name to keep: one of items, or the plain food name"
+              "description": "The name to keep: one of items, or a plainer name for the food (\"chips\" for uncle chipps and bingo). Left out, the one bought most often is kept"
             }
           },
           "required": [
@@ -1222,7 +1222,7 @@
       },
       {
         "name": "set_subscription",
-        "description": "An item delivered outside the apps (Country Delight, a milkman). { item, source: who delivers it, active: true | false }. active: true keeps it out of every cart, and takes it off the carts not yet ordered; active: false makes it an item like any other again. Answers { item }.",
+        "description": "An item delivered outside the apps (Country Delight, a milkman). active: true keeps it out of every cart, and takes it off the carts not yet ordered; active: false makes it an item like any other again.",
         "use": "An item comes from outside the apps (a milkman, Country Delight), or stops coming.",
         "input": {
           "type": "object",
@@ -1251,7 +1251,7 @@
       },
       {
         "name": "get_reminder",
-        "description": "What a daily message is about, as facts, built from the plan and the carts; whether, what and how to tell the family is yours to decide. { which: morning | prep, date?: the date the message's wake gave, YYYY-MM-DD (so a call after midnight builds that same message); without it you are only looking, and no open question comes with it }. morning is tomorrow's meals and tomorrow's cart: it puts on what is due by each item's cycle and what the meals ahead need, each for tomorrow, once however often you call it; when the prep message is set to the same time, tonight's prep is in it too. prep is tonight's prep only, and empty on a day with nothing to do tonight or when the morning message carries it. Nothing is asked about stock. Answers { which, date, empty, facts: { meals?, dish_notes?, prep?, prep_assumed?, cart?: [{ app, for_date, day, items, from_before?, for_later?, total_estimate, free_delivery_short? }], ordered?: [{ order_id, app, items, total_estimate }], notes?, open_questions?: [{ id, find_out, why, then }] (at most one: once you ask it, question_asked), week_link? }, facts_say, added, carts: [{ order_id, app, status, lines, sync }] }. empty: nothing they need to hear. facts_say says what each fact is. Prices are estimates, the last seen; null: only the app's checkout knows. Copy each cart with sync: true (a Zepto or Instamart cart with changes) to its app, then sync_cart, then call get_reminder again with the same which and date and use that answer. Check out every cart in facts.ordered (Order without asking is on; a retry lists the same ones), then record_order.",
+        "description": "What a daily message is about, as facts, built from the plan and the carts; whether, what and how to tell the family is yours to decide. date is the date the message's wake gave (so a call after midnight builds that same message); without it you are only looking, and no open question comes with it. morning is tomorrow's meals and tomorrow's cart: it puts on what is due by each item's cycle and what the meals ahead need, each for tomorrow, once however often you call it; when the prep message is set to the same time, tonight's prep is in it too. prep is tonight's prep only, and empty on a day with nothing to do tonight or when the morning message carries it. Nothing is asked about stock. In the answer, open_questions has at most one: once you ask it, question_asked. empty: nothing they need to hear. facts_say says what each fact is. Prices are estimates, the last seen; null: only the app's checkout knows. Copy each cart with sync: true (a Zepto or Instamart cart with changes) to its app, then sync_cart, then call get_reminder again with the same which and date and use that answer. Check out every cart in facts.ordered (Order without asking is on; a retry lists the same ones), then record_order.",
         "use": "A daily message wake: build the morning message or the evening prep message to send.",
         "input": {
           "type": "object",
@@ -1265,7 +1265,7 @@
             },
             "date": {
               "type": "string",
-              "description": "The date the message's wake gave"
+              "description": "The date the message's wake gave, YYYY-MM-DD"
             }
           },
           "required": [
@@ -1276,7 +1276,7 @@
       },
       {
         "name": "question_asked",
-        "description": "You asked the family a question the Meal Planner would like answered: the open question of a daily message (get_reminder facts.open_questions), or the grocery question a focus gives you. { id: its id }. Call it in the turn you ask it, or when they answer it if you had not; never for one you did not ask or were not given (refused). Until then the question counts as not asked and comes again. Answers { ok, id }.",
+        "description": "You asked the family a question the Meal Planner would like answered: the open question of a daily message (get_reminder facts.open_questions), or the grocery question a focus gives you. Call it in the turn you ask it, or when they answer it if you had not; never for one you did not ask or were not given (refused). Until then the question counts as not asked and comes again.",
         "use": "Right after you ask an open question of the Meal Planner's.",
         "input": {
           "type": "object",
@@ -1294,7 +1294,7 @@
       },
       {
         "name": "set_reminder_time",
-        "description": "Change the time of one of the two daily messages, when the family asks (\"send it at 8\") or answers the open question message_time with a time. { time: 24-hour HH:MM, which?: morning | prep }. morning (the default, also when they name no message) is tomorrow's meals and cart, any time of day; prep is the evening prep reminder, only from 17:00 to 22:00. Both at the same time go as one message. Answers { ok: true, which, time }; { ok: false, reason } for a prep time outside the evening; or { ok: false } when Flock could not change it: tell them the time is as it was.",
+        "description": "Change the time of one of the two daily messages, when the family asks (\"send it at 8\") or answers the open question message_time with a time. morning (the default, also when they name no message) is tomorrow's meals and cart, any time of day; prep is the evening prep reminder, only from 17:00 to 22:00. Both at the same time go as one message. ok: false has a reason for a prep time outside the evening; with no reason, Flock could not change it: tell them the time is as it was.",
         "use": "Change the time of the morning message or the evening prep reminder when the family asks for another.",
         "input": {
           "type": "object",
@@ -1320,7 +1320,7 @@
       },
       {
         "name": "set_refill_reminders",
-        "description": "Refill reminders on or off: their answer to the open question refill_reminders, or whenever they ask to have them on or off. { on: true for a yes, false for a no }. Until a yes, nothing due by its buying cycle goes on a cart or is ordered by itself; the plan's own needs and ordering when they ask work either way. Answers { ok, on }.",
+        "description": "Refill reminders on or off: their answer to the open question refill_reminders, or whenever they ask to have them on or off. Until a yes, nothing due by its buying cycle goes on a cart or is ordered by itself; the plan's own needs and ordering when they ask work either way.",
         "use": "Their yes or no to refill reminders.",
         "input": {
           "type": "object",
@@ -1338,7 +1338,7 @@
       },
       {
         "name": "get_cart",
-        "description": "The carts: one open cart per shopping app, and any being ordered. { app?: one app by id or name }. Answers { carts: [{ order_id, app, app_name, status: open | ordering, lines: [{ id, item, qty, product_id, name_on_app, pack, price, source, for_note, for_date }], total, delivery_gap, sync_state, synced_at, outside_lines, building_at_order }] }. price and total are the last seen: the checkout's are the real ones. A line is kept until it is ordered or taken off (for_date: the delivery day it was first wanted for); only a meal's need (source meal) goes once its meal is over. A Blinkit, BigBasket or Amazon cart is built on the shop only when the family orders (building_at_order).",
+        "description": "The carts: one open cart per shopping app, and any being ordered. price and total are the last seen: the checkout's are the real ones. A line is kept until it is ordered or taken off (for_date: the delivery day it was first wanted for); only a meal's need (source meal) goes once its meal is over. A Blinkit, BigBasket or Amazon cart is built on the shop only when the family orders (building_at_order).",
         "use": "Read the carts before changing, copying or ordering one.",
         "input": {
           "type": "object",
@@ -1353,7 +1353,7 @@
       },
       {
         "name": "set_cart_line",
-        "description": "Put an item on the cart, change its qty or take it off. { item, qty: packs, a whole number (0 takes it off), app?: the app (else the one the family buys it on, else the main app), source?: added (default) | low | everyday | meal, for_note?, for_date?: YYYY-MM-DD, the day it is delivered (tomorrow when left out), product_id?, name_on_app?, pack?, price?, image?: the product's picture link as the app gives it }. It goes on that app's open cart; while a cart is being ordered, a new item goes to a new open cart, and you may lower or take off a line of the cart being ordered (\"remove the ghee\"), and a higher qty or a new item goes to the open cart. Taking off a line the app put there (low, everyday, meal) means the family still has it: the item is left alone for one more cycle. An item delivered outside the apps is refused (code SUBSCRIPTION). Copy the change to the app's own cart yourself in the same turn, then sync_cart. Answers { line, cart }.",
+        "description": "Put an item on the cart, change its qty or take it off. It goes on that app's open cart; while a cart is being ordered, a new item goes to a new open cart, and you may lower or take off a line of the cart being ordered (\"remove the ghee\"), and a higher qty or a new item goes to the open cart. Taking off a line the app put there (low, everyday, meal) means the family still has it: the item is left alone for one more cycle. An item delivered outside the apps is refused (code SUBSCRIPTION). Copy the change to the app's own cart yourself in the same turn, then sync_cart.",
         "use": "Put an item on a cart, change its qty or take it off (\"add dal\", \"remove the ghee\", \"we still have curd\").",
         "input": {
           "type": "object",
@@ -1365,14 +1365,14 @@
             "qty": {
               "type": "integer",
               "minimum": 0,
-              "description": "Packs; 0 takes it off"
+              "description": "Packs, a whole number; 0 takes it off"
             },
             "app": {
               "type": [
                 "string",
                 "null"
               ],
-              "description": "A shopping app by id or name: zepto, swiggy-instamart, zomato-blinkit, bigbasket, amazon (\"Blinkit\" works too)"
+              "description": "A shopping app by id or name: zepto, swiggy-instamart, zomato-blinkit, bigbasket, amazon (\"Blinkit\" works too). Left out: the one the family buys it on, else the main app"
             },
             "source": {
               "type": [
@@ -1400,7 +1400,7 @@
                 "string",
                 "null"
               ],
-              "description": "A date as YYYY-MM-DD"
+              "description": "The day it is delivered, YYYY-MM-DD; tomorrow when left out"
             },
             "product_id": {
               "type": [
@@ -1445,7 +1445,7 @@
       },
       {
         "name": "order_cart",
-        "description": "The family clearly said to order one app's cart (\"order\", a yes to your question whether to order it, or the message \"Order my <App> cart\" from the Order button). When it is not clear what a yes was for, do not call this: ask what they meant. { app }. Call it first, before anything else, the payment question included. The cart is being ordered from now on, and anything added later goes to a new cart. Tell them what is being ordered from its lines, every item and quantity as given and its prices as estimates, then check out on the app, record_order, and tell them the amount the checkout took. Asked again while that order is being placed, it answers the same order. Answers { order_id, app, app_name, lines: [{ id, item, name_on_app?, qty, pack, product_id, price_estimate }], total_estimate (both null when only the checkout knows them), already? }; an empty cart is refused (409).",
+        "description": "The family clearly said to order one app's cart (\"order\", a yes to your question whether to order it, or the message \"Order my <App> cart\" from the Order button). When it is not clear what a yes was for, do not call this: ask what they meant. Call it first, before anything else, the payment question included. The cart is being ordered from now on, and anything added later goes to a new cart. Tell them what is being ordered from its lines, every item and quantity as given and its prices as estimates, then check out on the app, record_order, and tell them the amount the checkout took. Asked again while that order is being placed, it answers the same order. A null price or total: only the checkout knows it. An empty cart is refused (409).",
         "use": "The family clearly said yes to ordering one app's cart, or sent \"Order my <App> cart\".",
         "input": {
           "type": "object",
@@ -1463,7 +1463,7 @@
       },
       {
         "name": "sync_cart",
-        "description": "What the app's own cart holds after you copied a cart to it, or read it back. { order_id, lines: [{ product_id, qty, price?, in_stock?: false when the app does not have it today }], total?: the app's cart total, delivery_gap?: rupees short of free delivery, outside_lines?: [{ name, qty? }] (lines in the app's cart Meal Planner did not put there) }. Answers { cart }.",
+        "description": "What the app's own cart holds after you copied a cart to it, or read it back.",
         "use": "After copying a cart to its app, or reading the app's cart back.",
         "input": {
           "type": "object",
@@ -1553,7 +1553,7 @@
       },
       {
         "name": "record_order",
-        "description": "What happened to an order being placed. { order_id, placed?: true, paid?: true | false, app_order_ref?: the app's order id, total? }. placed: waiting for payment; nothing is bought yet. paid: true: its lines become purchases, each on its delivery day, and the items' estimates restart (late too). paid: false (not paid): nothing was bought, and its lines go back on the open cart. Send app_order_ref whenever you have it, also later. Answers { order }.",
+        "description": "What happened to an order being placed. placed: waiting for payment; nothing is bought yet. paid: true: its lines become purchases, each on its delivery day, and the items' estimates restart (late too). paid: false (not paid): nothing was bought, and its lines go back on the open cart. Send app_order_ref whenever you have it, also later.",
         "use": "An order being placed was placed, paid or not paid, or its order id came in.",
         "input": {
           "type": "object",
@@ -1599,7 +1599,7 @@
       },
       {
         "name": "cancel_order",
-        "description": "Stop an order. { order_id }. One being ordered goes back to the open cart (nothing was placed); a placed one is marked not paid (nothing was bought). Answers { order }.",
+        "description": "Stop an order. One being ordered goes back to the open cart (nothing was placed); a placed one is marked not paid (nothing was bought).",
         "use": "Stop an order being placed, or let a placed one go.",
         "input": {
           "type": "object",
@@ -1617,7 +1617,7 @@
       },
       {
         "name": "remember_product",
-        "description": "Remember the product an item is bought as on a grocery app, so the next order reuses it without searching. { item, app: zepto | swiggy-instamart | zomato-blinkit | bigbasket, product_id, name_on_app, pack?, pack_amount?, pack_unit?, price?, image? }. item is the family's word for it, exactly as on the order line or the pantry item (milk), never the product's name on the app; pack_amount and pack_unit are the pack's size as a number and its measure (500, ml), which the app counts packs with (a plain pack text like \"500 ml\" is read too). One product per item and app: sending it again takes the place of the one remembered. Answers { product }.",
+        "description": "Remember the product an item is bought as on a grocery app, so the next order reuses it without searching. item is the family's word for it, exactly as on the order line or the pantry item (milk), never the product's name on the app; pack_amount and pack_unit are the pack's size as a number and its measure (500, ml), which the app counts packs with (a plain pack text like \"500 ml\" is read too). One product per item and app: sending it again takes the place of the one remembered.",
         "use": "You picked the product an item is bought as on an app, so the next order reuses it.",
         "input": {
           "type": "object",
@@ -1689,7 +1689,7 @@
       },
       {
         "name": "save_recipe",
-        "description": "Save a recipe, or change one. { recipe_id?, name?, links?: [the reel, short or page], notes?, ingredients?: [{ item, amount?, unit? }], tags?: [\"breakfast\", \"tiffin\"], for?: [names], thumbnail? }. Without recipe_id, a recipe that already holds one of the links is the one changed (new links are added to it), so a link shared twice is saved once; otherwise a new recipe is made, and it needs a name: with none the answer is code NEEDS_NAME, so ask the family what to call it and save again. By recipe_id only what you send changes, and links you send replace its links. Answers { recipe }.",
+        "description": "Save a recipe, or change one. Without recipe_id, a recipe that already holds one of the links is the one changed (new links are added to it), so a link shared twice is saved once; otherwise a new recipe is made, and it needs a name: with none the answer is code NEEDS_NAME, so ask the family what to call it and save again. By recipe_id only what you send changes, and links you send replace its links.",
         "use": "The family shared a reel or recipe and wants it kept, or changed a saved one.",
         "input": {
           "type": "object",
@@ -1764,7 +1764,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "Who it is for"
+              "description": "Who it is for, by name"
             },
             "thumbnail": {
               "type": [
@@ -1778,7 +1778,7 @@
       },
       {
         "name": "set_dish_video",
-        "description": "Give a dish its one video, or take it away. { dish: its name as planned, or dish_id, url: the link (a YouTube video, an Instagram reel, any page; never a file), title?, thumbnail?: the video's picture link, remove?: true }. The video is the dish's, kept by its name: every week the dish is planned it shows on the Week page and in the cook's message, with no call again. Find one with your own search when the family asks (\"find a video for rajma\"); a recipe or reel the family shares for a dish is its video too. A YouTube link's thumbnail is filled in when you send none. A second video takes the place of the first. Answers { dish: { name, video, rating, note, rated_on, said_by, history } }.",
+        "description": "Give a dish its one video, or take it away. Send dish or dish_id. The video is the dish's, kept by its name: every week the dish is planned it shows on the Week page and in the cook's message, with no call again. Find one with your own search when the family asks (\"find a video for rajma\"); a recipe or reel the family shares for a dish is its video too. A YouTube link's thumbnail is filled in when you send none. A second video takes the place of the first.",
         "use": "Give a dish its video (\"find a video for rajma\"), or take it away.",
         "input": {
           "type": "object",
@@ -1796,7 +1796,7 @@
             },
             "url": {
               "type": "string",
-              "description": "The http(s) link, never a file"
+              "description": "The http(s) link (a YouTube video, an Instagram reel, any page), never a file"
             },
             "title": {
               "type": [

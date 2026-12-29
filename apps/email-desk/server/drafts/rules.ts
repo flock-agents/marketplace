@@ -5,7 +5,7 @@
 import { findDash, findPlaceholder } from "../lib/draft-body-check";
 
 export type DraftRefusalCode =
-  | "DRAFT_EXISTS" | "PLACEHOLDER" | "QUALITY" | "VOICE_LEARNING" | "NOT_DESK_THREAD"
+  | "DRAFT_EXISTS" | "PLACEHOLDER" | "QUALITY" | "VOICE_LEARNING" | "NOT_DESK_THREAD" | "UNKNOWN_ACCOUNT"
   | "PERSON_EDITED" | "SENT" | "NOT_FOUND" | "GMAIL_FAILED" | "SEND_UNCONFIRMED";
 
 export interface DraftRefusal {
@@ -59,10 +59,19 @@ export function voiceLearningRefusal(until: number, when: string): DraftRefusal 
   return { error: `Voice still learning, try after ${when}. Nothing was written.`, code: "VOICE_LEARNING", tryAfter: new Date(until).toISOString() };
 }
 
-/** The thread is in none of this person's mailboxes: Gmail has no such thread, or it was named under an account this copy
- *  does not hold. */
+/** The thread is in none of this person's mailboxes, or not in the one named. */
 export function notInMailboxRefusal(): DraftRefusal {
   return refuse("NOT_DESK_THREAD", "There is no such email thread in this person's Gmail, so nothing was written.");
+}
+
+/** The accountId given is none of this person's mailboxes, or an address two of them share: the ones that would work. */
+export function unknownAccountRefusal(accounts: Array<{ accountId: string; email: string }>): DraftRefusal {
+  if (!accounts.length) {
+    return refuse("UNKNOWN_ACCOUNT", "This person's Gmail accounts could not be read, so accountId matched none and nothing was written. Try again.");
+  }
+  const choices = accounts.map((a) => (a.email ? `${a.email} (${a.accountId})` : a.accountId)).join(", ");
+  return refuse("UNKNOWN_ACCOUNT",
+    `accountId does not name exactly one of this person's mailboxes, so nothing was written. Use the id in brackets of the right one: ${choices}.`);
 }
 
 export function notFoundRefusal(): DraftRefusal {

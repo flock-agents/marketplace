@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6
+
+- An example in a comment uses a made-up name.
+
 ## 1.0.5
 
 - The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.

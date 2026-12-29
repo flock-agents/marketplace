@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-25T13:58:39Z",
+  "updatedAt": "2026-12-29T07:38:55Z",
   "items": [
     {
       "slug": "linear",
@@ -163,11 +163,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/gmail",
-      "latestVersion": "1.6.12",
-      "latestTag": "gmail-v1.6.12",
-      "minFlockVersion": "0.35.1",
+      "latestVersion": "1.6.14",
+      "latestTag": "gmail-v1.6.14",
+      "minFlockVersion": "0.37.2",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-22T14:00:00Z"
+      "updatedAt": "2026-12-29T07:38:55Z"
     },
     {
       "slug": "google-calendar",
@@ -184,11 +184,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/google-calendar",
-      "latestVersion": "1.0.5",
-      "latestTag": "google-calendar-v1.0.5",
+      "latestVersion": "1.0.6",
+      "latestTag": "google-calendar-v1.0.6",
       "minFlockVersion": "0.24.0",
       "publishedAt": "2026-10-06T00:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-29T07:38:55Z"
     },
     {
       "slug": "google-drive",
@@ -273,11 +273,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/zomato-blinkit",
-      "latestVersion": "1.5.0",
-      "latestTag": "zomato-blinkit-v1.5.0",
-      "minFlockVersion": "0.37.1",
+      "latestVersion": "1.5.1",
+      "latestTag": "zomato-blinkit-v1.5.1",
+      "minFlockVersion": "0.37.2",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-29T07:38:55Z"
     },
     {
       "slug": "bigbasket",
@@ -295,11 +295,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/bigbasket",
-      "latestVersion": "1.5.0",
-      "latestTag": "bigbasket-v1.5.0",
-      "minFlockVersion": "0.37.1",
+      "latestVersion": "1.5.1",
+      "latestTag": "bigbasket-v1.5.1",
+      "minFlockVersion": "0.37.2",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-29T07:38:55Z"
     },
     {
       "slug": "amazon",
@@ -317,11 +317,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/amazon",
-      "latestVersion": "1.1.15",
-      "latestTag": "amazon-v1.1.15",
-      "minFlockVersion": "0.24.0",
+      "latestVersion": "1.1.16",
+      "latestTag": "amazon-v1.1.16",
+      "minFlockVersion": "0.37.2",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-29T07:38:55Z"
     },
     {
       "slug": "linkedin",
@@ -433,8 +433,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.4.1",
-      "latestTag": "email-desk-v3.4.1",
+      "latestVersion": "3.4.2",
+      "latestTag": "email-desk-v3.4.2",
       "minFlockVersion": "0.37.1",
       "personalAssistant": {
         "always": true,
@@ -444,7 +444,7 @@
         ]
       },
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z",
+      "updatedAt": "2026-12-29T07:38:55Z",
       "onboardingCard": {
         "id": "email",
         "label": "Stay on top of email",
@@ -808,11 +808,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.9.0",
-      "latestTag": "planner-v5.9.0",
-      "minFlockVersion": "0.35.1",
+      "latestVersion": "5.9.1",
+      "latestTag": "planner-v5.9.1",
+      "minFlockVersion": "0.37.2",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-29T07:38:55Z"
     },
     {
       "slug": "tracker",

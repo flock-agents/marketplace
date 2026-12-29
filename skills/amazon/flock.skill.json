@@ -3,7 +3,7 @@
   "slug": "amazon",
   "icon": "icon.svg",
   "description": "Search products, add to cart, place orders, and track deliveries on Amazon.in",
-  "version": "1.1.15",
+  "version": "1.1.16",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -12,7 +12,7 @@
     "amazon",
     "ecommerce"
   ],
-  "minFlockVersion": "0.20.0",
+  "minFlockVersion": "0.37.2",
   "tier": "installable",
   "requires": [
     {
@@ -29,11 +29,11 @@
   "functions": {
     "read-products": {
       "timeoutMs": 180000,
-      "reason": "Searches, then opens up to 13 product pages in rounds of 5 tabs (and a variant's own page when the result is another size) and reads each in the page: 30-90s. Killed at 30s, the agent would get no cards and read the pages by hand."
+      "reason": "Searches, then fetches up to 10 product pages from the open Amazon page, 5 at a time (and a variant's own page when the result is another size). A page that cannot be fetched is opened instead, and with every page opened it takes up to 140s. Killed at 30s, the agent would get no cards and read the pages by hand."
     },
     "read-variants": {
       "timeoutMs": 300000,
-      "reason": "Opens every colour and size's own page (up to 40), 5 tabs at a time, and reads each: 1-3 minutes. The owner asked for it on the card's button and is told it takes a minute or two."
+      "reason": "Fetches every colour and size's own page (up to 48) from the open Amazon page, 5 at a time. A page that cannot be fetched is opened instead: 1-3 minutes with every page opened. The owner asked for it on the card's button and is told it takes a minute or two."
     }
   },
   "security": {

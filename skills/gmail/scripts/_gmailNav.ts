@@ -150,7 +150,7 @@ const VISIBLE_SEARCH_EVIDENCE = `if (${VISIBLE_ROWS_EXPR}.length > 0) return tru
  *    page, and after a cross-document load Gmail's SPA renders the previous view
  *    (or the inbox) before it routes to the search -- so `tr.zA` rows exist
  *    immediately and they belong to the wrong query. Caught by a concurrent
- *    probe: `from:me to:shiva@bimacred.com` came back holding an inbox row from
+ *    probe: `from:me to:daniel@example.com` came back holding an inbox row from
  *    Razorpay. The hash check is what separates the two, exactly as
  *    DRAFTS_VIEW_READY_EXPR does for the drafts list.
  *
