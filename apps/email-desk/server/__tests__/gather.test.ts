@@ -6,7 +6,7 @@ import { join } from "path";
 import { openStore, _setStoreForTesting } from "../store";
 import {
   gatherNewMail, gatherWaitingOutBusy, BUSY_RETRY_MS, HARVEST_CONSUMER, EARLIER_MESSAGE_MARK, LIST_PARAMS, BOOKING_LOOKBACK,
-  bookingLookbackQuery, pendingLookbackThreads, LOOKBACK_THREAD_LIFE_MS, type GatherResult,
+  bookingLookbackQuery, pendingLookbackThreads, LOOKBACK_THREAD_LIFE_MS, THREAD_BATCH_SIZE, type GatherResult,
 } from "../routines/gather";
 import { runMemoryExtraction, runFirstRead, runBookingLookback, bookingLookbackDone } from "../routines/memory-extraction";
 import { prepareBookingReread, bookingRereadDone, rereadThreads, bookingRereadKey, REREAD_ROUND } from "../routines/booking-reread";
@@ -45,13 +45,15 @@ function fake(opts: {
   turn?: ReadTurnResult;
   throwOn?: string;
   /** A Gmail function that answers this refusal instead. */
-  refuseOn?: { fn: string; result: Record<string, unknown> };
+  refuseOn?: { fn: string; result: Record<string, unknown>; /** Refuse only from this call of `fn` on (1 = the first). */ from?: number };
   /** Threads the person started: listed by in:sent, read like any thread. */
   sent?: Mail[];
   label?: string | null;
   platformExtra?: Record<string, unknown>;
   /** What the in:sent lookup (checkEngagedDomains) finds engaged; "fails": the lookup could not run. Default: none. */
   engaged?: string[] | "fails";
+  /** Threads a getThreads batch does not bring back. */
+  batchLeavesOut?: string[];
   /** Domains whose lookup fails (the call that asks about one of them answers an error). */
   engagedFailsFor?: string[];
   /** What the booking lookback's search finds (any searchEmails that is not in:sent); "fails": the search did not finish. */
@@ -69,11 +71,11 @@ function fake(opts: {
     f.calls.push({ fn, params, opts: o });
     if (skillId !== "gmail") return { ok: false as const, reason: "unknown skill" };
     if (opts.throwOn === fn) throw new Error(`${fn} blew up`);
-    if (opts.refuseOn?.fn === fn) return { ok: false as const, ...opts.refuseOn.result } as { ok: false; reason: string };
+    if (opts.refuseOn?.fn === fn && f.calls.filter((c) => c.fn === fn).length >= (opts.refuseOn.from ?? 1)) return { ok: false as const, ...opts.refuseOn.result } as { ok: false; reason: string };
     if (fn === "listInbox") return { ok: true as const, data: opts.inbox.map(rowOf) };
     if (fn === "getThreads") {
       const ids = (params.threadIds as string[]) ?? [];
-      return { ok: true as const, data: { threads: all().filter((m) => ids.includes(m.threadId)).map(threadOf) } };
+      return { ok: true as const, data: { threads: all().filter((m) => ids.includes(m.threadId) && !opts.batchLeavesOut?.includes(m.threadId)).map(threadOf) } };
     }
     if (fn === "getThread") {
       const m = all().find((x) => x.threadId === params.threadId);
@@ -208,6 +210,27 @@ describe("gatherNewMail", () => {
     expect(r.stopped).toBe("quarantined");
     expect(r.kept).toEqual([]);
     expect(r.deferred).toBeGreaterThan(0);
+  });
+
+  test.each([["guard_busy", "busy"], ["turn_mismatch", "turn_mismatch"]])("a stop part way (%s) keeps the threads already read and leaves the rest pending", async (code, stopped) => {
+    const inbox = Array.from({ length: THREAD_BATCH_SIZE + 2 }, (_, i): Mail => ({ ...ASHA, threadId: `t-part-${i}`, minutesAgo: 10 + i }));
+    const f = fake({ mailbox: "me@acme.com", inbox, refuseOn: { fn: "getThreads", from: 2, result: { reason: code, code } } });
+    const r = await gatherNewMail(f.ctx, ACCOUNT);
+    expect(r.kept.map((k) => k.threadId).sort()).toEqual(inbox.slice(0, THREAD_BATCH_SIZE).map((m) => m.threadId));
+    expect(r.stopped).toBe(stopped);
+    expect(r.deferred).toBe(2);
+    // Nothing more is asked of a mailbox that stopped.
+    expect(f.calls.filter((c) => c.fn === "getThread")).toEqual([]);
+    expect(stateOf(`t-part-${THREAD_BATCH_SIZE}`)?.state).toBe("pending");
+  });
+
+  test("a stop while reading a thread its batch left out keeps the later threads already read", async () => {
+    const inbox = [0, 1, 2].map((i): Mail => ({ ...ASHA, threadId: `t-late-${i}`, minutesAgo: 10 + i }));
+    const f = fake({ mailbox: "me@acme.com", inbox, batchLeavesOut: ["t-late-0"], refuseOn: { fn: "getThread", result: { reason: "turn_mismatch", code: "turn_mismatch" } } });
+    const r = await gatherNewMail(f.ctx, ACCOUNT);
+    expect(r.kept.map((k) => k.threadId).sort()).toEqual(["t-late-1", "t-late-2"]);
+    expect(r.stopped).toBe("turn_mismatch");
+    expect(r.deferred).toBe(1);
   });
 
   test("threads over the run's cap are left pending and counted (overCap)", async () => {
@@ -582,9 +605,12 @@ describe("the booking lookback", () => {
     expect(r.kept.filter((k) => k.threadId.startsWith("t-book-"))).toHaveLength(40);
     // The run's own cap still reads its newest inbox thread.
     expect(r.kept.some((k) => k.threadId === "t-asha")).toBe(true);
-    // The lookback's read is its own batches, of at most 20 each.
-    const batches = f.calls.filter((c) => c.fn === "getThreads");
-    expect(batches.map((c) => (c.params.threadIds as string[]).length)).toEqual([1, 20, 20]);
+    // Short reads, the inbox's thread first, each thread asked for once.
+    const batches = f.calls.filter((c) => c.fn === "getThreads").map((c) => c.params.threadIds as string[]);
+    expect(batches.every((ids) => ids.length <= THREAD_BATCH_SIZE)).toBe(true);
+    expect(batches[0]![0]).toBe("t-asha");
+    expect(new Set(batches.flat()).size).toBe(41);
+    expect(batches.flat()).toHaveLength(41);
   });
 
   test("ticket mails come through when Gmail ranks CI noise first: newest-first over 50 rows, tickets of any kind", async () => {

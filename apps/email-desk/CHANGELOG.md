@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.4.3
+
+- New mail is read a few threads at a time, so something you ask for from your Gmail no longer waits behind a long read. If Gmail stops part way, what was already read is kept.
+
 ## 3.4.2
 
 - Your assistant can name a mailbox by its address as well as its id when it reads a thread or writes a draft, so preparing a reply works the first time.
