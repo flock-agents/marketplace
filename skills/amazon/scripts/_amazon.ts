@@ -1,12 +1,12 @@
 /**
  * Amazon.in — what read-products and read-variants share: Flock's browser (one persistent session, product
- * pages read 5 tabs at a time through readPages), and a run that always closes its session before it
- * answers, refusals included.
+ * pages fetched from its page 5 at a time and opened through readPages only when that fails), and a run that
+ * always closes its session before it answers, refusals included.
  */
 import { FLOCK_API, emitResult } from "../../_shared/_helpers";
 import { errorJson } from "../../_shared/_grocery_helpers";
-import { readProductPageSource } from "./_product-read";
-import type { PageRead } from "./_cards";
+import { fetchProductPagesSource, readProductPageSource } from "./_product-read";
+import { isWholeRead, type PageRead } from "./_cards";
 
 export const PARAMS = JSON.parse(process.env.SKILL_PARAMS || "{}");
 const sessionName = process.env.BROWSER_SESSION || "";
@@ -51,27 +51,53 @@ export async function open(url: string, script: string): Promise<Session> {
   return { id, content: json(r?.content) };
 }
 
-/** Each ASIN's product page, read in the page (readProductPage), 5 tabs at a time. */
+const PAGES_AT_ONCE = 5;
+
+/** Runs `readBatch` on `asins`, PAGES_AT_ONCE at a time; its answers in the order of `asins`. */
+async function inBatches<T>(asins: string[], readBatch: (batch: string[]) => Promise<T[]>): Promise<T[]> {
+  const answers: T[] = [];
+  for (let i = 0; i < asins.length; i += PAGES_AT_ONCE) answers.push(...await readBatch(asins.slice(i, i + PAGES_AT_ONCE)));
+  return answers;
+}
+
+/** Product pages fetched from the session's open Amazon page and read there; null for one that did not come. */
+async function fetchPages(session: Session, batch: string[]): Promise<(PageRead | null)[]> {
+  const r = await browserFetch({ persistentSessionId: session.id, pageActions: [{ action: "evaluate", script: fetchProductPagesSource(batch) }] })
+    // The script itself failed (cut off, or its page went away): the pages can still be opened. Any other refusal stands.
+    .catch((e) => { if (e instanceof Fail && e.code === "CRAWL_ERROR") return null; throw e; });
+  const reads = json(r?.content);
+  return batch.map((_, k) => reads?.[k] ?? null);
+}
+
+/** Product pages opened, each in a tab of its own, and read there: the read, or why there is none. */
+async function openPages(session: Session, batch: string[]): Promise<(PageRead | string)[]> {
+  const r = await browserFetch({
+    persistentSessionId: session.id,
+    readPages: batch.map((a) => ({ url: dp(a), pageActions: [{ action: "evaluate", script: readProductPageSource }] })),
+  });
+  const pages = json(r?.content);
+  return batch.map((_, k) => {
+    if (!Array.isArray(pages)) return "no answer from the page";
+    const p = pages[k] ?? {};
+    if (p.error) return String(p.error).slice(0, 120);
+    const read = json(Array.isArray(p.reads) ? p.reads[0] : p.content) as PageRead | null;
+    if (!read) return "the page answered nothing";
+    return read.captcha ? "CAPTCHA" : read;
+  });
+}
+
+/** Each ASIN's product page, read by readProductPage: fetched, and opened (far slower) only when the fetched one was not whole. */
 export async function readProducts(session: Session, asins: string[], failed: { asin: string; reason: string }[]): Promise<Map<string, PageRead>> {
   const reads = new Map<string, PageRead>();
-  for (let i = 0; i < asins.length; i += 5) {
-    const batch = asins.slice(i, i + 5);
-    const r = await browserFetch({
-      persistentSessionId: session.id,
-      readPages: batch.map((a) => ({ url: dp(a), pageActions: [{ action: "evaluate", script: readProductPageSource }] })),
-    });
-    const pages = json(r?.content);
-    if (!Array.isArray(pages)) { for (const a of batch) failed.push({ asin: a, reason: "no answer from the page" }); continue; }
-    batch.forEach((a, k) => {
-      const p = pages[k] ?? {};
-      if (p.error) { failed.push({ asin: a, reason: String(p.error).slice(0, 120) }); return; }
-      const read = json(Array.isArray(p.reads) ? p.reads[0] : p.content) as PageRead | null;
-      if (!read) { failed.push({ asin: a, reason: "the page answered nothing" }); return; }
-      if (read.captcha) { failed.push({ asin: a, reason: "CAPTCHA" }); return; }
-      if (!read.asin) read.asin = a;
-      reads.set(a, read);
-    });
-  }
+  const keep = (asin: string, read: PageRead) => reads.set(asin, { ...read, asin: read.asin || asin });
+  const fetched = await inBatches(asins, (batch) => fetchPages(session, batch));
+  asins.forEach((a, i) => { const read = fetched[i]; if (isWholeRead(read)) keep(a, read); });
+  const toOpen = asins.filter((a) => !reads.has(a));
+  const openedReads = await inBatches(toOpen, (batch) => openPages(session, batch));
+  toOpen.forEach((a, i) => {
+    const read = openedReads[i];
+    if (typeof read === "string") failed.push({ asin: a, reason: read }); else keep(a, read);
+  });
   return reads;
 }
 
