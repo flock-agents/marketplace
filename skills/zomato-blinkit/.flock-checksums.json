@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-28T00:00:00.000Z",
-  "sourceVersion": "1.5.1-beta.1",
-  "sourceTag": "zomato-blinkit-v1.5.1-beta.1",
+  "generatedAt": "2026-12-29T07:39:10.000Z",
+  "sourceVersion": "1.5.1",
+  "sourceTag": "zomato-blinkit-v1.5.1",
   "files": {
-    "CHANGELOG.md": "2b9781b0b345f9ea8be441a3a3addc9c958dbc13fcd426397a896adb57a142e1",
+    "CHANGELOG.md": "014374c93833b633f6bbfc043a0bfd89e8e46612a7fb39e8994525cf3441092a",
     "icon.svg": "02c183b473fc849d6f3c94dd98cbf8028ec0a9ea1e47f59be1d5efd777d46c1a",
-    "flock.skill.json": "75995c3495aeb1773e2add6d958699b2ccd558f04f5f05b955d96759b76c412d",
+    "flock.skill.json": "c509d15a21f40ba1fb43ba29e96b51de93a255ab9acbda279b74ea597d3f41db",
     "instructions.md": "ba1389a7c1369c24efbba148b10c6f6d95caf836c9a7a2d6ccf97dc7729bf8fe"
   }
 }

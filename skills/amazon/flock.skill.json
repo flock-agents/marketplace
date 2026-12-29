@@ -3,7 +3,7 @@
   "slug": "amazon",
   "icon": "icon.svg",
   "description": "Search products, add to cart, place orders, and track deliveries on Amazon.in",
-  "version": "1.1.16-beta.1",
+  "version": "1.1.16",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -12,7 +12,7 @@
     "amazon",
     "ecommerce"
   ],
-  "minFlockVersion": "0.20.0",
+  "minFlockVersion": "0.37.2",
   "tier": "installable",
   "requires": [
     {

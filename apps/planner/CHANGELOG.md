@@ -1,11 +1,8 @@
 # Changelog
 
-## 5.9.1-beta.2
+## 5.9.1
 
-- Shorter tool descriptions: what an operation takes is said by its input alone, and the fields of an answer are not listed when the answer shows them. No operation, input or rule changed. Needs Flock 0.37.2-beta.23 or later, which lists each operation's input for an agent that does not have it as a tool.
-
-## 5.9.1-beta.1
-
+- Shorter tool descriptions: what an operation takes is said by its input alone, and the fields of an answer are not listed when the answer shows them. No operation, input or rule changed. Needs Flock 0.37.2 or later, which lists each operation's input for an agent that does not have it as a tool.
 - Paying for a grocery cart: after the yes the agent finishes the payment itself, and asks in the chat when it is stuck instead of handing over the page.
 
 ## 5.9.0

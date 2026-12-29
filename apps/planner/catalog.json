@@ -1,6 +1,6 @@
 {
   "name": "planner",
-  "version": "5.9.1-beta.2",
+  "version": "5.9.1",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
   "objects": [
     "grocery-bag"
@@ -229,6 +229,24 @@
           "required": false,
           "nullable": true,
           "note": "the data model's version (migrations.ts): null = 4.5 or older; each migration sets its own"
+        },
+        "measures_at": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "when upgrades.ts measuresByFood (5.7.7) moved the bowls: it may run ahead of a model step not done yet, and never twice"
+        },
+        "model_tries": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "JSON { [version]: failed runs } (upgrades.ts runModelUpgrades): a model step with `tries` gives up after that many"
+        },
+        "added_numbers": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "JSON { [dish key]: DishNumbers } (core/added.ts): numbers read for a dish typed in the add sheet, kept apart from the dish book (live run 10: never the planner's dish)"
         }
       }
     },
@@ -306,7 +324,7 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON: the last scores of this meal's plates, per person (internal, never shown)"
+          "note": "JSON: the plan scorer's last verdict on this meal, written before 5.8.0-beta.9 only (internal, never shown, never read)"
         },
         "cook": {
           "type": "string",
@@ -454,6 +472,12 @@
           "nullable": true,
           "note": "JSON string[]: the tags it has (egg, meat, onion_garlic, white_rice, ...)"
         },
+        "nutrition": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "JSON DishNumbers (core/nutrition.ts): its unit and numbers per unit; null = none"
+        },
         "contains_read": {
           "type": "string",
           "required": false,
@@ -464,7 +488,7 @@
           "type": "string",
           "required": true,
           "nullable": false,
-          "note": "family_added (the dish book makes it); setup_named, planner_suggested on rows from before 5.0"
+          "note": "family_added (the dish book makes it); planner_made (a read on a planned dish, not theirs yet); planner_suggested / suggestion_kept (found dishes, written 5.8.0-beta.5 to beta.8 only); setup_named on rows from before 5.0"
         },
         "suggested": {
           "type": "integer",
@@ -1010,7 +1034,7 @@
             "added",
             "returned"
           ],
-          "note": "constants.ts LINE_SOURCES"
+          "note": "usda:<fdcId> | web:<url> | model (the numbers read's own estimate)"
         },
         "for_note": {
           "type": "string",
@@ -1109,7 +1133,7 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "constants.ts LINE_SOURCES"
+          "note": "usda:<fdcId> | web:<url> | model (the numbers read's own estimate)"
         },
         "thumbnail": {
           "type": "string",
