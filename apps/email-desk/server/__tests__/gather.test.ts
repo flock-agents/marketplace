@@ -6,7 +6,7 @@ import { join } from "path";
 import { openStore, _setStoreForTesting } from "../store";
 import {
   gatherNewMail, gatherWaitingOutBusy, BUSY_RETRY_MS, HARVEST_CONSUMER, EARLIER_MESSAGE_MARK, LIST_PARAMS, BOOKING_LOOKBACK,
-  bookingLookbackQuery, pendingLookbackThreads, LOOKBACK_THREAD_LIFE_MS, type GatherResult,
+  bookingLookbackQuery, pendingLookbackThreads, LOOKBACK_THREAD_LIFE_MS, THREAD_BATCH_SIZE, type GatherResult,
 } from "../routines/gather";
 import { runMemoryExtraction, runFirstRead, runBookingLookback, bookingLookbackDone } from "../routines/memory-extraction";
 import { prepareBookingReread, bookingRereadDone, rereadThreads, bookingRereadKey, REREAD_ROUND } from "../routines/booking-reread";
@@ -582,9 +582,12 @@ describe("the booking lookback", () => {
     expect(r.kept.filter((k) => k.threadId.startsWith("t-book-"))).toHaveLength(40);
     // The run's own cap still reads its newest inbox thread.
     expect(r.kept.some((k) => k.threadId === "t-asha")).toBe(true);
-    // The lookback's read is its own batches, of at most 20 each.
-    const batches = f.calls.filter((c) => c.fn === "getThreads");
-    expect(batches.map((c) => (c.params.threadIds as string[]).length)).toEqual([1, 20, 20]);
+    // Short reads, the inbox's thread first, each thread asked for once.
+    const batches = f.calls.filter((c) => c.fn === "getThreads").map((c) => c.params.threadIds as string[]);
+    expect(batches.every((ids) => ids.length <= THREAD_BATCH_SIZE)).toBe(true);
+    expect(batches[0]![0]).toBe("t-asha");
+    expect(new Set(batches.flat()).size).toBe(41);
+    expect(batches.flat()).toHaveLength(41);
   });
 
   test("ticket mails come through when Gmail ranks CI noise first: newest-first over 50 rows, tickets of any kind", async () => {

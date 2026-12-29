@@ -79,8 +79,9 @@ export const BOOKING_LOOKBACK = { days: 180, maxThreads: 40 } as const;
 /** The lookback's one search asks Gmail's whole first page (50 rows, as the inbox listing does); the rows are then sorted newest
  *  first (Gmail returns them by relevance, so CI mails could crowd out a ticket) and the newest `maxThreads` kept. */
 export const BOOKING_SEARCH_ROWS = 50;
-/** Threads per lookback getThreads call (it reads at most 25 by id, 20 s each): `maxThreads` are read in batches of this. */
-export const LOOKBACK_BATCH_SIZE = 20;
+/** Threads per getThreads call. One call holds the mailbox's Gmail session until it ends, so the calls stay short: something
+ *  a person asks for (a sign-in code, a search) gets its turn between two of them. */
+export const THREAD_BATCH_SIZE = 3;
 /** KEEP_SUBJECT's travel and booking words (lib/personal-mail-rules.ts rule 2), plus "itinerary" and "boarding pass". */
 export const BOOKING_SUBJECT_WORDS: readonly string[] = [
   "booking", "booked", "e-ticket", "ticket", "tickets", "pnr", "reservation", "itinerary", "boarding pass", "check-in",
@@ -143,15 +144,14 @@ export function markLookbackExtractFailed(db: Database, accountId: string, threa
   );
 }
 
-/** A lookback batch read: up to LOOKBACK_BATCH_SIZE (20) threads (getThreads reads at most 25 by id, 20 s each): the manifest's own timeout. */
-const LOOKBACK_BATCH_TIMEOUT_MS = 330_000;
-
 const CLAIM_LIMIT = 100;
 const MAX_CLAIM_PAGES = 5;
-/** Threads read per run, in one getThreads call (harvest HARVEST_BATCH_LIMIT); the rest stay pending for the next run. */
+/** Threads read per run (harvest HARVEST_BATCH_LIMIT); the rest stay pending for the next run. */
 export const MAX_THREADS_PER_RUN = 15;
 const BATCH_MAX_BODY_CHARS = 20_000;
 const THREAD_TIMEOUT_MS = 90_000;
+/** One batch: getThreads gives each thread up to 20 s, plus opening Gmail. */
+const THREAD_BATCH_TIMEOUT_MS = THREAD_BATCH_SIZE * 20_000 + 60_000;
 
 export interface KeptMail {
   accountId: string;
@@ -794,7 +794,7 @@ async function gatherUnderTurn(
     offset += rows.length - dropped;
   }
 
-  // 6. READ the threads, newest conversations first, in one held session (getThreads); a thread the batch did not bring
+  // 6. READ the threads, newest conversations first, a few per getThreads call; a thread its batch did not bring
   // back is read alone. Every worked thread is read, parked text or not: the draft gate needs the thread as it is now.
   blocks.sort((a, b) => (b.rows[b.rows.length - 1]?.ts ?? 0) - (a.rows[a.rows.length - 1]?.ts ?? 0));
   const maxThreads = opts.maxThreads ?? MAX_THREADS_PER_RUN;
@@ -809,14 +809,10 @@ async function gatherUnderTurn(
 
   const freshAfter = work.flatMap((b) => b.rows).reduce((m, r) => Math.max(m, r.createdAt ?? 0), 0) || undefined;
   const threads = new Map<string, unknown>();
-  // The run's threads in one held session; the lookback's in a second, with its own budget.
-  const lookbackBatches: Block[][] = [];
-  for (let i = 0; i < lookbackWork.length; i += LOOKBACK_BATCH_SIZE) lookbackBatches.push(lookbackWork.slice(i, i + LOOKBACK_BATCH_SIZE));
-  for (const [group, timeoutMs] of [[inboxWork, THREAD_TIMEOUT_MS * 2], ...lookbackBatches.map((g) => [g, LOOKBACK_BATCH_TIMEOUT_MS] as const)] as (readonly [Block[], number])[]) {
-    if (group.length === 0) continue;
+  for (let i = 0; i < work.length; i += THREAD_BATCH_SIZE) {
     const batch = await gmail("getThreads", {
-      threadIds: group.map((b) => b.key), maxBodyChars: BATCH_MAX_BODY_CHARS, ...(freshAfter ? { freshAfter } : {}),
-    }, timeoutMs);
+      threadIds: work.slice(i, i + THREAD_BATCH_SIZE).map((b) => b.key), maxBodyChars: BATCH_MAX_BODY_CHARS, ...(freshAfter ? { freshAfter } : {}),
+    }, THREAD_BATCH_TIMEOUT_MS);
     const batchStop = stopReason(batch);
     if (batchStop) {
       for (const b of work) out.deferred += b.rows.length;
