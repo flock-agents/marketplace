@@ -194,16 +194,16 @@ async function readSentViaGetThreads(c: {
       filters: VOICE_THREAD_FILTERS, limit, offset, maxBodyChars: VOICE_MAX_BODY_CHARS,
       ...(c.interactive ? { paceMinMs: INTERACTIVE_THREAD_PACE_MIN_MS, paceMaxMs: INTERACTIVE_THREAD_PACE_MAX_MS } : {}),
     }) as any;
-    // A page must be an OBJECT: anything else is a failed page, never an empty one.
-    if (!out || typeof out !== "object" || Array.isArray(out)) {
+    // A page must be an OBJECT that lists something (`listed` counts from the top of the search, so past the end it still
+    // does): anything else is a failed page, never an empty one. On the first page the fallback search retries it.
+    const listed = out && typeof out === "object" && !Array.isArray(out) ? Number(out.listed) || 0 : 0;
+    if (listed === 0) {
       if (pages === 0) return "unavailable";
       progress.read += limit; // a later page failed: it cost its reads, and the next page is still tried
       offset += limit;
       await c.pause(jitter(pauseMin(c.interactive), pauseMax(c.interactive)));
       continue;
     }
-    const listed = Number(out.listed) || 0;
-    if (pages === 0 && listed === 0) return "unavailable"; // a hollow first search: let the fallback retry it
     pages++;
     progress.listed = Math.max(progress.listed, listed);
 

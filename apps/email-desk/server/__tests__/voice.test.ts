@@ -263,14 +263,17 @@ describe("the crawl", () => {
     expect(f.lease.size).toBe(0);
   });
 
-  test("short pages, and one that fails costs its reads while the next is still read", async () => {
+  test.each([
+    ["fails", { ok: false, reason: "BROWSER_ERROR: did not finish rendering" }],
+    ["never showed its results", { ok: true, data: { listed: 0, threads: [], truncated: false } }],
+  ])("short pages, and one that %s costs its reads while the next is still read", async (_how, answer) => {
     const pages: Array<{ offset: number; limit: number }> = [];
     const exec = f.platform.connectors.exec;
     f.platform.connectors.exec = async (req: any) => {
       if (req.functionName !== "getThreads") return exec(req);
       const { offset, limit } = req.params;
       pages.push({ offset, limit });
-      if (offset === 5) return { ok: false, reason: "BROWSER_ERROR: did not finish rendering" };
+      if (offset === 5) return answer;
       const threads = Array.from({ length: limit }, (_, j) => ({
         threadId: `s-${offset + j}`, subject: "Re: numbers", messages: [{ from: `Me <${ME[A1]}>`, body: sentBody(offset + j) }],
       }));

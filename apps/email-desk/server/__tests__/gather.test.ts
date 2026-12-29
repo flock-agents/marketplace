@@ -52,6 +52,8 @@ function fake(opts: {
   platformExtra?: Record<string, unknown>;
   /** What the in:sent lookup (checkEngagedDomains) finds engaged; "fails": the lookup could not run. Default: none. */
   engaged?: string[] | "fails";
+  /** Threads a getThreads batch does not bring back. */
+  batchLeavesOut?: string[];
   /** Domains whose lookup fails (the call that asks about one of them answers an error). */
   engagedFailsFor?: string[];
   /** What the booking lookback's search finds (any searchEmails that is not in:sent); "fails": the search did not finish. */
@@ -73,7 +75,7 @@ function fake(opts: {
     if (fn === "listInbox") return { ok: true as const, data: opts.inbox.map(rowOf) };
     if (fn === "getThreads") {
       const ids = (params.threadIds as string[]) ?? [];
-      return { ok: true as const, data: { threads: all().filter((m) => ids.includes(m.threadId)).map(threadOf) } };
+      return { ok: true as const, data: { threads: all().filter((m) => ids.includes(m.threadId) && !opts.batchLeavesOut?.includes(m.threadId)).map(threadOf) } };
     }
     if (fn === "getThread") {
       const m = all().find((x) => x.threadId === params.threadId);
@@ -220,6 +222,15 @@ describe("gatherNewMail", () => {
     // Nothing more is asked of a mailbox that stopped.
     expect(f.calls.filter((c) => c.fn === "getThread")).toEqual([]);
     expect(stateOf(`t-part-${THREAD_BATCH_SIZE}`)?.state).toBe("pending");
+  });
+
+  test("a stop while reading a thread its batch left out keeps the later threads already read", async () => {
+    const inbox = [0, 1, 2].map((i): Mail => ({ ...ASHA, threadId: `t-late-${i}`, minutesAgo: 10 + i }));
+    const f = fake({ mailbox: "me@acme.com", inbox, batchLeavesOut: ["t-late-0"], refuseOn: { fn: "getThread", result: { reason: "turn_mismatch", code: "turn_mismatch" } } });
+    const r = await gatherNewMail(f.ctx, ACCOUNT);
+    expect(r.kept.map((k) => k.threadId).sort()).toEqual(["t-late-1", "t-late-2"]);
+    expect(r.stopped).toBe("turn_mismatch");
+    expect(r.deferred).toBe(1);
   });
 
   test("threads over the run's cap are left pending and counted (overCap)", async () => {
