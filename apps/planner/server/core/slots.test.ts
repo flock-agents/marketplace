@@ -2,7 +2,7 @@
 // the family's order and names; a meal eaten out or ordered in on set days is saved as that, not planned.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { fakeModel, said } from "./fakeModel.fixture";
+import { fakeModel, said, leftOut } from "./fakeModel.fixture";
 import { inSlotOrder, slotDays, slotsOf, slotsToRead } from "./slots";
 import { mondayOf } from "../dates";
 import type { RoutineMeal } from "./types";
@@ -175,7 +175,7 @@ describe("a day nobody cooks counts as planned", () => {
     const s = k.planner.week.households.load();
     const routine = { meals, where: [], cooks: [], words: [] };
     const all = ["whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "apps"];
-    k.planner.week.households.save({ ...s, household: { ...s.household, routine }, setup: { ...s.setup, answered: all, grocery: { reofferedAt: "2026-12-02T10:00:00Z" } } }, "test");
+    k.planner.week.households.save({ ...s, household: { ...s.household, routine }, setup: { ...s.setup, ...leftOut(all, meals), grocery: { reofferedAt: "2026-12-02T10:00:00Z" } } }, "test");
     expect((await k.op("plan", FIRST)).ok).toBe(true);
     const now = k.planner.week.households.load();
     k.planner.week.households.save({ ...now, setup: { ...now.setup, feedbackAt: "2026-12-03T06:00:00Z", settledAt: "2026-12-03T06:00:00Z" } }, "test");

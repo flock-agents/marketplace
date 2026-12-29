@@ -518,14 +518,17 @@ day of the planned meals they see (tomorrow when none is planned). Otherwise nul
 Asking for more days is not approval: set plan_ok only when they also accept the plan. When they do both ("looks fine, plan the
 rest of the week too"), plan_ok is true and plan_range holds the days.
 Setup: "answered" lists the ids of the open setup questions whose facts are now known, from the new lines or already saved in the
-household ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
+household. A family meal question in "answered" means: plan this meal. A meal the family does not eat, whatever the reason ("we
+don't eat breakfast", "no breakfast for us, we skip it"), is in "skipped" instead, not in "answered". Examples of answers: ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
 question). "partly" lists an open setup question the facts answer only in part: { id, ask }, where ask is only the missing piece,
 recalling what they said ("You said the cook comes at 8 and again at 7 in the evening: which meals does she make at each visit?"). Never ask again
 what is saved, and never put a setup question's missing piece in "question". An answer that names dishes or what they generally
 eat answers its question, however loosely ("my husband has toast, oats or cornflakes"): list it in "answered", never in "partly"
 with an "anything to add?". "skipped" the ones they want to leave for now ("skip that", "later"): "breakfast we can decide
 later", "leave breakfast", "first help with lunch and dinner" skip every open question about that meal (familyBreakfast), never
-a partly. A meal they leave is not planned: never add a slot for it from those lines. Someone saying what they themselves eat
+a partly. So does a meal they do not have or do not want planned ("only plan dinner" skips familyBreakfast and familyLunch). So do the other main meals when what they ask to have planned is one meal ("planning dinner
+meals, protein rich", "help me plan our dinners"); a wish added to what they already told ("and protein packed dinner"), or
+one day's meal ("what should I make for dinner today?"), skips nothing. Every main meal not skipped is planned. A meal they leave is not planned: never add a slot for it from those lines. Someone saying what they themselves eat
 at that meal ("I just have dry fruits before my workout") is their own fact, never an answer that brings the meal back. A
 skipped question listed below goes in "answered" only when they ask for that meal to be planned.
 "setup_continue": when the assistant offered to go on with the setup questions ("I have a few more questions ... Shall I continue
