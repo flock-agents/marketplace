@@ -165,7 +165,7 @@ describe("travel lines between things that have a place", () => {
 describe("a tight change between two things the person placed", () => {
   it("after a short thing inside a longer one, the way is measured from the short one's own end; still tight while the longer one runs", () => {
     const rows = [{ id: "ams", type: "stop", seq: 0, place: "Amsterdam", nights: 2 }] as any;
-    const at = (start: string) => dayLines({ stopId: "ams", rows, tripStart: "2026-11-03", tripEnd: "2026-11-05", activities: [
+    const at = (start: string) => dayLines({ stopId: "ams", rows, tripStart: "2026-11-03", tripEnd: "2026-11-05", stay: null, activities: [
       { id: "a", name: "Function", day: "2026-11-04", start: "12:30", end: "16:30", lat: 52.36, lng: 4.88 },
       { id: "b", name: "Check-in", day: "2026-11-04", start: "13:00", end: "13:15", lat: 52.3, lng: 4.7 },
       { id: "c", name: "Tea", day: "2026-11-04", start, end: "18:00", lat: 52.36, lng: 4.88 },
