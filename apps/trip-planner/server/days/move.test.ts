@@ -49,8 +49,18 @@ describe("checkAt: the placing checks for one time", () => {
     expect(at("2026-10-30", "01:30", "02:30")).toEqual({ ok: false, say: "Closed on Fridays." });
     expect(at("2026-10-30", "20:00", "21:00")).toEqual({ ok: false, say: "Closed on Fridays." });
     expect(at("2026-10-31", "21:00", "23:30")).toEqual({ ok: true });   // closes at midnight
-    const always = { ...bar, opening: { thu: ["00:00", "00:00"] } };
-    expect(checkAt({ ...base, a: always, day: "2026-10-29", start: "03:00", end: "04:00", items: [] })).toEqual({ ok: true });
+  });
+  it("a place that is always open takes a plan across midnight, or for a whole day", () => {
+    const daily = (h: [string, string]) => ({ id: "x", name: "Beach", opening: Object.fromEntries(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].map((d) => [d, h])) }) as any;
+    const at = (h: [string, string], start: string, end: string | number) => checkAt({ ...base, a: daily(h), day: "2026-10-29", start, end, items: [] });
+    for (const h of [["00:00", "00:00"], ["00:00", "24:00"], ["09:00", "09:00"]] as [string, string][]) {
+      expect(at(h, "03:00", "04:00")).toEqual({ ok: true });
+      expect(at(h, "08:00", "10:00")).toEqual({ ok: true });
+      expect(at(h, "23:00", 25 * 60)).toEqual({ ok: true });
+      expect(at(h, "08:00", 32 * 60)).toEqual({ ok: true });
+    }
+    expect(at(["09:00", "17:00"], "16:00", 33 * 60)).toEqual({ ok: false, say: "Open 09:00–17:00 on Thursdays." });
+    expect(at(["18:00", "02:00"], "23:00", 27 * 60)).toEqual({ ok: false, say: "Open 18:00–02:00 on Thursdays." });
   });
   it("the way before is measured from the thing that ended last, not the one that started last", () => {
     const items = [

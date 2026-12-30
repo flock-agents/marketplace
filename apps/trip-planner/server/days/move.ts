@@ -24,6 +24,20 @@ export const travelMinutes = (x: { lat?: number | null; lng?: number | null }, y
   x.lat != null && x.lng != null && y.lat != null && y.lng != null ? travelLine({ lat: x.lat, lng: x.lng }, { lat: y.lat, lng: y.lng }).minutes : 0;
 const way = travelMinutes;
 
+/** Whether a place is open from `s` to `e`, in minutes from that weekday's start. The evening before (its small hours) and the next
+ *  day count too, and hours that close as the next ones open are one opening. */
+function openThrough(opening: Opening | null | undefined, wd: (typeof WEEK)[number], s: number, e: number): boolean {
+  let from = s;
+  for (const shift of [-1, 0, 1]) {
+    const h = opening?.[WEEK[(WEEK.indexOf(wd) + shift + 7) % 7]];
+    if (!h) continue;
+    const [open, close] = openSpan(h).map((m) => m + shift * DAY_MIN);
+    if (open <= from && close > from) from = close;
+    if (from >= e) return true;
+  }
+  return false;
+}
+
 /** Whether the thing fits at {day, start, end}; when not, the plain sentence its card shows. */
 export function checkAt(o: AtInput): { ok: true } | { ok: false; say: string } {
   const no = (say: string) => ({ ok: false as const, say });
@@ -32,12 +46,10 @@ export function checkAt(o: AtInput): { ok: true } | { ok: false; say: string } {
   if (e <= s) return no("The end is before the start.");
   if (e > LATEST && typeof o.end !== "number") return no("That runs past midnight.");
   const wd = weekday(o.day);
-  const h = o.a.opening?.[wd], lastNight = o.a.opening?.[WEEK[(WEEK.indexOf(wd) + 6) % 7]];
-  const within = (hours: [string, string], from: number, to: number) => { const [open, close] = openSpan(hours); return from >= open && to <= close; };
-  // The small hours belong to the evening before, when that place was still open then.
-  if (!(lastNight && within(lastNight, s + DAY_MIN, e + DAY_MIN))) {
+  const h = o.a.opening?.[wd];
+  if (!openThrough(o.a.opening, wd, s, e)) {
     if (h === null) return no(`Closed on ${PLURAL[wd]}.`);
-    if (h && !within(h, s, e)) return no(`Open ${h[0]}–${h[1]} on ${PLURAL[wd]}.`);
+    if (h) return no(`Open ${h[0]}–${h[1]} on ${PLURAL[wd]}.`);
   }
   if (o.day === o.firstDay && o.arriveAt) {
     const ci = toMin(o.arriveAt) + CHECK_IN_AFTER;
