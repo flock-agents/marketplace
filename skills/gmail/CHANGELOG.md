@@ -1,8 +1,16 @@
 # Changelog
 
-## 1.6.15-beta.1
+## 1.6.15-beta.3
 
 - `createReplyDraft` no longer types into a draft already on the thread, which joined the two texts into one email. It writes nothing and answers that draft's text as `existingDraftBody`.
+
+## 1.6.15-beta.2
+
+- Opening one email finishes as soon as its text shows.
+- Searching the inbox never returns emails from before the search, and an inbox that did not load is reported as such, not as empty.
+- Marking an email as read is checked, and says so when it could not be confirmed.
+
+Needs Flock 0.37.5-beta.3: the scripts use its page-reading helpers.
 
 ## 1.6.14
 

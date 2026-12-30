@@ -31,12 +31,17 @@ import {
   parseSettleReply,
   writeBodyActions,
   parseWriteBody,
+  refuseHeldDraftAction,
+  readHeldDraftAction,
+  stoppedAtHeldDraft,
+  parseHeldDraft,
   replyFactsFrom,
   confirmDraftRowActions,
   type ReplyFacts,
 } from "./_replyDraftSteps";
 import {
   errorJson,
+  checkBrowserFetchError,
   requireBrowserSession,
   validateId,
   urlencode,
@@ -350,21 +355,6 @@ function runScript(): void {
       }
       openMode = typeof opened.mode === "string" ? opened.mode : "";
 
-      // Gmail reopened a draft already on this thread. It may be the person's own writing, so nothing is typed
-      // or changed: the caller gets its text and decides.
-      if (settled.held) {
-        restoredUnread = await restoreUnreadIfNeeded();
-        console.log(JSON.stringify({
-          draftId: null,
-          threadId,
-          existingDraftBody: extractDraftBody(settled.held),
-          restoredUnread,
-          unreadDiag: unreadDiagNow(),
-          reason: "Gmail already holds a draft on this thread, so nothing was typed or changed.",
-        }));
-        return;
-      }
-
       // No recipient editing: Gmail's Reply all already set them (see above).
       // NO SUBJECT STEP. Gmail's Reply all already sets the thread's own
       // "Re: ..." subject, which is exactly what the spec asks for (the subject
@@ -423,7 +413,25 @@ function runScript(): void {
       // set by Gmail's Reply all) and the newest message's id, sender and time, so the caller
       // need not read the whole thread again to say who the reply reaches. Read only; a half
       // that cannot be read whole is left out and the caller reads the thread as before.
-      const written = parseWriteBody((await persistentInteract(persistentId, writeBodyActions(bodyActions, waitForDraftSavedScript(12000))))?.content);
+      const write = await persistentInteractRaw(persistentId, [refuseHeldDraftAction, ...writeBodyActions(bodyActions, waitForDraftSavedScript(12000))]);
+      if (stoppedAtHeldDraft(write)) {
+        // Gmail reopened a draft already on this thread. It may be the person's own writing, so nothing is typed
+        // or changed: the caller gets its text and decides.
+        const held = parseHeldDraft((await persistentInteract(persistentId, [readHeldDraftAction]))?.content);
+        restoredUnread = await restoreUnreadIfNeeded();
+        console.log(JSON.stringify({
+          draftId: null,
+          threadId,
+          existingDraftBody: extractDraftBody(held.html),
+          existingDraftOnlyText: held.onlyText,
+          restoredUnread,
+          unreadDiag: unreadDiagNow(),
+          reason: "Gmail already holds a draft on this thread, so nothing was typed or changed.",
+        }));
+        return;
+      }
+      checkBrowserFetchError(write.httpCode, write.body, "BROWSER_ERROR", "Persistent session interaction");
+      const written = parseWriteBody(write.body?.content);
       autosaveSeen = written.autosaveSeen;
       const bodyAsSaved = written.html ? extractDraftBody(written.html) : "";
       facts = replyFactsFrom(written.facts);

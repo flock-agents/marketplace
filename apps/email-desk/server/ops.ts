@@ -19,6 +19,7 @@ import {
 } from "./drafts/rules";
 import { deleteDraft, draftStatus, forgetLeftDraft, getDraft, leftDraftId, lockDraft, openDraftForThread, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
 import { answeredMessage, publishDraftCard, withdrawDraftCard } from "./drafts/card";
+import { sameDraftText } from "./drafts/draft-text";
 import { sendDraft } from "./drafts/send";
 import { addressingForDraft, composedReplyOf, confirmedByWrite } from "./drafts/addressing";
 import { releaseThreadHold, settleUnconfirmedSend, threadSendInDoubt } from "./drafts/send-check";
@@ -140,10 +141,11 @@ export async function createDraft(p: Record<string, unknown>, ctx: OpCtx): Promi
   return withThreadTurn(accountId, threadId, () => writeNewDraft(accountId, threadId, body, str(p.why) || null, ctx));
 }
 
+type GmailDraftRef = Pick<DraftRecord, "draftId" | "accountId">;
 type DraftRead = { ok: true; body: string | null; gone: boolean } | { ok: false; reason: string };
 
 /** One getDraft. `gone` only on Gmail's explicit DRAFT_NOT_FOUND; a body of null without it is a blank read. */
-async function readDraftOnce(platform: PlatformContext, draft: DraftRecord): Promise<DraftRead> {
+async function readDraftOnce(platform: PlatformContext, draft: GmailDraftRef): Promise<DraftRead> {
   const now = await gmail<{ body?: unknown }>(platform, "getDraft", { draftId: draft.draftId }, draft.accountId);
   if (!now.ok) return now.code === "DRAFT_NOT_FOUND" ? { ok: true, body: null, gone: true } : { ok: false, reason: now.reason };
   return { ok: true, body: typeof now.data?.body === "string" ? now.data.body : null, gone: false };
@@ -156,7 +158,7 @@ async function readDraftOnce(platform: PlatformContext, draft: DraftRecord): Pro
  * enough: the draft is gone on Gmail's explicit DRAFT_NOT_FOUND, or on two blank reads in a row. Callers never ask this
  * of a person-edited draft: such a draft is never replaced or dropped on a read.
  */
-async function gmailDraftBody(platform: PlatformContext, draft: DraftRecord): Promise<{ ok: true; body: string | null } | { ok: false; reason: string }> {
+export async function gmailDraftBody(platform: PlatformContext, draft: GmailDraftRef): Promise<{ ok: true; body: string | null } | { ok: false; reason: string }> {
   let read = await readDraftOnce(platform, draft);
   if (read.ok && read.body === null && !read.gone) read = await readDraftOnce(platform, draft);
   if (!read.ok) return read;
@@ -168,6 +170,8 @@ interface ReplyDraftWrite {
   newestMessage?: unknown;
   /** Gmail opened a draft already on the thread instead of an empty reply: its text. Nothing was written. */
   existingDraftBody?: unknown;
+  /** That draft is nothing but plain words: no image, attachment, formatting or answer inside the quoted mail. */
+  existingDraftOnlyText?: unknown;
 }
 
 /** Gmail's reply draft. When Gmail still holds a draft this app left on the thread, that one is discarded and the reply
@@ -180,7 +184,7 @@ async function writeReplyDraft(
   const first = await write();
   const existing = existingIn(first);
   if (existing === null) return first;
-  const leftId = leftDraftId(getStore(), accountId, threadId, existing);
+  const leftId = first.ok && first.data.existingDraftOnlyText === true ? leftDraftId(getStore(), accountId, threadId, existing) : null;
   if (!leftId) return gmailDraftRefusal();
   const gone = await gmail(platform, "discardDraft", { draftId: leftId }, accountId);
   if (!gone.ok) return gmailRefusal("remove an old draft on this thread", gone.reason);
@@ -219,10 +223,20 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
   let ids: { draftId: string; draftMessageId: string } | null = null;
   if (written.ok && str(written.data?.draftId)) ids = { draftId: str(written.data.draftId), draftMessageId: str(written.data.draftMessageId) };
   // A write that timed out, or saved without showing its id, may still have landed: ask Gmail before a retry writes a second.
-  if (!ids) ids = await recoverDraftId(ctx.platform, accountId, threadId);
-  if (!ids) return gmailRefusal("save the draft", written.ok ? str(written.data?.reason) || "the draft did not show up in Gmail" : written.reason);
+  // The thread's draft is ours only when it holds the text just written: any other may be the person's.
+  let saved = written.ok ? str(written.data?.bodyAsSaved) : "";
+  if (!ids) {
+    const why = written.ok ? str(written.data?.reason) || "the draft did not show up in Gmail" : written.reason;
+    ids = await recoverDraftId(ctx.platform, accountId, threadId);
+    if (!ids) return gmailRefusal("save the draft", why);
+    const held = await gmailDraftBody(ctx.platform, { draftId: ids.draftId, accountId });
+    if (!held.ok || held.body === null) return gmailRefusal("save the draft", why);
+    if (!sameDraftText(saved || body, held.body)) {
+      return leftDraftId(db, accountId, threadId, held.body) ? gmailRefusal("save the draft", why) : gmailDraftRefusal();
+    }
+    saved = held.body;
+  }
 
-  const saved = written.ok ? str(written.data?.bodyAsSaved) : "";
   // Who a rule may send this to: the people the thread's fresh live read names, and only when Gmail's own recipients on the
   // reply it composed are exactly them (drafts/addressing.ts). Else none, and the draft waits for the person's Send.
   // An "always follow up" rule's draft (owner decision 2026-11-23): made in a routine run on a thread the follow-up routine

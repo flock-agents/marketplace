@@ -68,9 +68,10 @@ export function emailFromPrintView(content: unknown): EmailRead | null {
   };
 }
 
-/** The conversation view's reply (THREAD_VIEW_EXPR), read as it always was. */
-export function emailFromThreadView(content: unknown): Partial<EmailRead> {
-  return parseJson(content) ?? {};
+/** The conversation view's reply (THREAD_VIEW_EXPR); null when no message was on the page: it never finished loading. */
+export function emailFromThreadView(content: unknown): EmailRead | null {
+  const parsed = parseJson(content);
+  return parsed?.messageCount > 0 ? parsed : null;
 }
 
 export interface EmailReadIo {
@@ -81,13 +82,15 @@ export interface EmailReadIo {
 }
 
 export function threadViewUrl(messageId: string): string {
-  return `https://mail.google.com/mail/u/0/#inbox/${messageId}`;
+  return `https://mail.google.com/mail/u/0/#all/${messageId}`;
 }
 
-export async function readEmail(io: EmailReadIo, messageId: string): Promise<Partial<EmailRead> & { id: string; readVia: "print" | "thread" }> {
+/** The email, or null when neither view showed one: never an empty email, which reads as one that says nothing. */
+export async function readEmail(io: EmailReadIo, messageId: string): Promise<(EmailRead & { id: string; readVia: "print" | "thread" }) | null> {
   const printed = emailFromPrintView(await io.printView(printViewUrl(messageId)).catch(() => null));
   if (printed) return { ...printed, id: messageId, readVia: "print" };
-  return { ...emailFromThreadView(await io.threadView(threadViewUrl(messageId))), id: messageId, readVia: "thread" };
+  const shown = emailFromThreadView(await io.threadView(threadViewUrl(messageId)));
+  return shown && { ...shown, id: messageId, readVia: "thread" };
 }
 
 /** The email to read. searchEmails and listInbox call it `id`, so a row's own field works here as it is. */
@@ -121,7 +124,7 @@ const THREAD_VIEW_EXPR = `(() => {
 const browserEmailIo: EmailReadIo = {
   // soft: a failed print read must fall back, never end the script.
   printView: async (url) =>
-    (await browserInteract(url, [], "table.message", PRINT_BLOCKS_EXPR, { soft: true, timeout: PRINT_VIEW_TIMEOUT_MS }))?.content ?? null,
+    (await browserInteract(url, [], "table.message", PRINT_BLOCKS_EXPR, { soft: true, timeout: PRINT_VIEW_TIMEOUT_MS, isStaticPage: true }))?.content ?? null,
   threadView: async (url) => (await browserWrite(url, THREAD_VIEW_EXPR, ".a3s.aiL"))?.content || "{}",
 };
 
@@ -142,6 +145,8 @@ function runScript(): void {
   validateId(messageId, "messageId");
 
   (async () => {
-    console.log(JSON.stringify(await readEmail(browserEmailIo, messageId)));
+    const email = await readEmail(browserEmailIo, messageId);
+    if (!email) errorJson("BROWSER_ERROR", "Gmail did not finish loading this email, so nothing of it was read. This says nothing about what is in it: try again.");
+    console.log(JSON.stringify(email));
   })();
 }

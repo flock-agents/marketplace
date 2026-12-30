@@ -28,7 +28,7 @@
 //     sent, and never sent again either (Review Focus 1).
 import type { CardClosedEvent, PlatformContext } from "@flock/app-sdk";
 import { getStore } from "../store";
-import { changeDraft, gmail, withThreadTurn, type OpCtx } from "../ops";
+import { changeDraft, gmail, gmailDraftBody, withThreadTurn, type OpCtx } from "../ops";
 import { sameDraftText } from "./draft-text";
 import { deleteDraft, forgetLeftDraft, getDraft, type DraftRecord } from "./records";
 import { DRAFT_SOURCE_PREFIX, withdrawDraftCard } from "./card";
@@ -243,7 +243,7 @@ export async function handleCardClosed(event: CardClosedEvent, ctx: { platform: 
       const draft = getDraft(db, id);
       if (!draft || draft.sentAt !== null) return;
       db.transaction(() => {
-        putPendingDiscard(id, { accountId: draft.accountId, threadId: draft.threadId, draftId: draft.draftId });
+        putPendingDiscard(id, { accountId: draft.accountId, threadId: draft.threadId, draftId: draft.draftId, body: draft.bodyWritten });
         deleteDraft(db, id);
         // The person's no says it did not go: the thread's hold is released (R34).
         releaseThreadHold(draft.accountId, draft.threadId);
@@ -251,7 +251,7 @@ export async function handleCardClosed(event: CardClosedEvent, ctx: { platform: 
     });
     await withdrawDraftCard(ctx.platform, id);
   }
-  await retryPendingDiscard(ctx.platform, id);
+  await retryPendingDiscard(ctx.platform, id, !found);
 }
 
 /** An expired card's draft: left in Gmail (the source's rule), its row deleted so the thread is not muted. */
@@ -264,7 +264,8 @@ async function closeExpired(id: string): Promise<void> {
   });
 }
 
-interface PendingDiscard { accountId: string; threadId: string; draftId: string }
+/** `body`: the declined text, so a later attempt never discards what the person wrote over it since (absent on an old row). */
+interface PendingDiscard { accountId: string; threadId: string; draftId: string; body?: string }
 const pendingKey = (id: string): string => `gmail-discard:${id}`;
 
 function putPendingDiscard(id: string, p: PendingDiscard): void {
@@ -275,8 +276,9 @@ function putPendingDiscard(id: string, p: PendingDiscard): void {
 }
 
 /** Gmail's discard of a declined draft whose row is already gone. Done, already gone, or replaced by a newer draft of ours
- *  on the thread (Gmail's reply draft id is reused): the pending discard is dropped. Any other failure throws. */
-async function retryPendingDiscard(platform: PlatformContext, id: string): Promise<void> {
+ *  on the thread (Gmail's reply draft id is reused), or changed by the person since they declined it (read on a `later`
+ *  attempt): the pending discard is dropped. Any other failure throws. */
+async function retryPendingDiscard(platform: PlatformContext, id: string, later: boolean): Promise<void> {
   const db = getStore();
   const row = db.query("SELECT value FROM app_meta WHERE key = ?").get(pendingKey(id)) as { value: string } | null;
   if (!row) return;
@@ -288,6 +290,11 @@ async function retryPendingDiscard(platform: PlatformContext, id: string): Promi
     const newer = db.query("SELECT 1 FROM draft_records WHERE account_id = ? AND thread_id = ? AND draft_id = ? AND sent_at IS NULL")
       .get(p!.accountId, p!.threadId, p!.draftId);
     if (newer) { drop(); return; }
+    if (later && p!.body !== undefined) {
+      const now = await gmailDraftBody(platform, p!);
+      if (!now.ok) throw new Error(`Gmail could not show draft ${id}: ${now.reason}`);
+      if (now.body !== null && !sameDraftText(p!.body, now.body)) { drop(); return; }
+    }
     const gone = await gmail(platform, "discardDraft", { draftId: p!.draftId }, p!.accountId);
     if (!gone.ok && gone.code !== "DRAFT_NOT_FOUND") throw new Error(`Gmail could not discard draft ${id}: ${gone.reason}`);
     if (gone.ok) forgetLeftDraft(db, p!.accountId, p!.threadId);

@@ -157,8 +157,7 @@ export function forgetLeftDraft(db: Database, accountId: string, threadId: strin
 }
 
 /** The Gmail draft id of the untouched draft this app left on the thread, when `gmailBody` is its text (sameDraftText: a reopened
- *  draft may carry Gmail's own "On … wrote:" line); else null (the
- *  text is the person's). It is a draft whose row is gone, or one closed because the person answered in Gmail itself. */
+ *  draft may carry Gmail's own "On … wrote:" line); else null (the text is the person's). It is a draft whose row is gone, or one closed because the person answered in Gmail itself. */
 export function leftDraftId(db: Database, accountId: string, threadId: string, gmailBody: string): string | null {
   const closed = getDraftForThread(db, accountId, threadId);
   if (closed && !closed.personEdited && sameDraftText(closed.bodyWritten, gmailBody)) return closed.draftId;

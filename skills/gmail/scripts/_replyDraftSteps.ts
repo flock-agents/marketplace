@@ -31,21 +31,63 @@ export const REPLY_CONTROL_SELECTOR = `[aria-label="Reply"],[aria-label="Reply a
 /** The inline reply's editor. */
 export const REPLY_EDITOR_SELECTOR = `div[aria-label*="Message"][contenteditable=true]`;
 
+/** Gmail reopened a draft already on the thread: its HTML, and whether it is nothing but plain words. */
+export interface HeldDraft { html: string; onlyText: boolean }
+
 /**
- * In-page: the open reply editor's HTML when it already holds someone's text, else "". Gmail's Reply reopens a
- * draft left on the thread instead of an empty reply, and typing there joins the two texts (live 2026-12-29).
- * Gmail's own signature and quoted history are not text anyone wrote for this reply.
+ * In-page: the draft the reply editor already holds, or null for an empty reply. Gmail's Reply reopens a draft
+ * left on the thread, and typing there joins the two texts (live 2026-12-29). Gmail's own signature and the
+ * quoted mail are not the draft's words; an answer typed between the quoted lines is. `onlyText` is false for
+ * anything its plain text would not show (an image, an attachment, formatting, a named link, an answer inside
+ * the quote), and when the compose around the editor cannot be found.
  */
 export const HELD_DRAFT_EXPR = `(function(){
   var editor = document.querySelector(${JSON.stringify(REPLY_EDITOR_SELECTOR)});
-  if (!editor) return '';
-  var own = editor.cloneNode(true);
-  own.querySelectorAll('.gmail_signature, .gmail_signature_prefix, .gmail_quote, .gmail_quote_container').forEach(function (el) { el.remove(); });
-  var written = (own.textContent || '').replace(/[\\s\\u200b\\ufeff]+/g, '') || own.querySelector('img');
-  return written ? editor.innerHTML : '';
+  if (!editor) return null;
+  var ownPart = function (el) {
+    el.querySelectorAll('blockquote, .gmail_attr, .gmail_signature, .gmail_signature_prefix').forEach(function (x) { x.remove(); });
+    return el;
+  };
+  var words = function (el) { return (el.textContent || '').replace(/[\\s\\u200b\\ufeff]+/g, ''); };
+  var compose = editor.parentElement;
+  while (compose && !compose.querySelector('[name="to"]')) compose = compose.parentElement;
+  var attached = !!compose && !!compose.querySelector('input[name="attach"], .dL .vI, [aria-label^="Attachment:"]');
+  var own = ownPart(editor.cloneNode(true));
+  if (!words(own) && !own.querySelector('img') && !attached) return null;
+  var inQuote = false;
+  var quote = editor.querySelector('blockquote');
+  if (quote) {
+    var rest = document.createRange();
+    rest.setStartAfter(quote);
+    rest.setEnd(editor, editor.childNodes.length);
+    var box = document.createElement('div');
+    box.appendChild(rest.cloneContents());
+    inQuote = !!words(ownPart(box));
+  }
+  var named = Array.prototype.some.call(own.querySelectorAll('a[href]'), function (a) { return a.getAttribute('href').indexOf(words(a)) < 0; });
+  var rich = !!own.querySelector('img, b, strong, i, em, u, ul, ol');
+  return { html: editor.innerHTML, onlyText: !!compose && !attached && !inQuote && !named && !rich };
 })()`;
-/** Time for Gmail to fill a reopened draft's text in once its editor is on screen. */
-const EDITOR_FILL_MS = 500;
+
+const HELD_DRAFT_MARKER = "FLOCK_DRAFT_HELD";
+/** Goes right before the typing, in the same action list: it throws on a held draft, so nothing after it runs. */
+export const refuseHeldDraftAction = { action: "evaluate", script: `(function(){ if (${HELD_DRAFT_EXPR}) throw new Error(${JSON.stringify(HELD_DRAFT_MARKER)}); return true; })()` };
+export const readHeldDraftAction = { action: "evaluate", script: `JSON.stringify(${HELD_DRAFT_EXPR})` };
+
+/** Did the write stop at refuseHeldDraftAction? */
+export function stoppedAtHeldDraft(step: { httpCode: number; body: any }): boolean {
+  return step.httpCode >= 400 && String(step.body?.message ?? step.body?.error ?? "").includes(HELD_DRAFT_MARKER);
+}
+
+/** readHeldDraftAction's answer. An unreadable one is a draft with no known text: never the caller's own. */
+export function parseHeldDraft(content: unknown): HeldDraft {
+  try {
+    const v = JSON.parse(typeof content === "string" ? content : "null");
+    return { html: typeof v?.html === "string" ? v.html : "", onlyText: v?.onlyText === true };
+  } catch {
+    return { html: "", onlyText: false };
+  }
+}
 
 const PROBE_KEY = "__flockUnreadProbe";
 /** Set in the page once the thread view is proven to be ours; every later step checks it. */
@@ -127,9 +169,8 @@ export function parseOpenThread(content: unknown): { probe: string | null; open:
 
 /**
  * Step 2: settle the reply mode (Escape first when the menu held no reply-all item), press plain Reply
- * when that is allowed, and wait for the editor, in one call. Answers `{ settle, editor, held }`: `settle` is
- * the settle script's own JSON, `editor` whether the reply editor is on screen, `held` the text already in it
- * (HELD_DRAFT_EXPR).
+ * when that is allowed, and wait for the editor, in one call. Answers `{ settle, editor }`: `settle` is
+ * the settle script's own JSON, `editor` whether the reply editor is on screen.
  */
 export function settleReplyActions(settleReplyModeScript: string, menuMissed: boolean, editorWaitMs = 15_000) {
   const editorUp = `!!document.querySelector(${JSON.stringify(REPLY_EDITOR_SELECTOR)})`;
@@ -139,17 +180,16 @@ export function settleReplyActions(settleReplyModeScript: string, menuMissed: bo
     ...(menuMissed ? [{ action: "press", key: "Escape" }] : []),
     ...markThenClick("reply-plain", onlyInOpenThread(settleReplyModeScript, JSON.stringify({ ok: false, message: "the thread did not open" }))),
     { action: "evaluate", script: pollInPageScript(doneExpr, "true", editorWaitMs) },
-    { action: "wait", delay: EDITOR_FILL_MS },
-    { action: "evaluate", script: `JSON.stringify({ settle: (function(){ try { return JSON.parse(window.${STEP_RESULT_KEY} || "{}"); } catch (e) { return {}; } })(), editor: ${editorUp}, held: ${HELD_DRAFT_EXPR} })` },
+    { action: "evaluate", script: `JSON.stringify({ settle: (function(){ try { return JSON.parse(window.${STEP_RESULT_KEY} || "{}"); } catch (e) { return {}; } })(), editor: ${editorUp} })` },
   ];
 }
 
-export function parseSettleReply(content: unknown): { settle: Record<string, any>; editor: boolean; held: string } {
+export function parseSettleReply(content: unknown): { settle: Record<string, any>; editor: boolean } {
   try {
     const v = JSON.parse(typeof content === "string" ? content : "{}") || {};
-    return { settle: v.settle && typeof v.settle === "object" ? v.settle : {}, editor: v.editor === true, held: typeof v.held === "string" ? v.held : "" };
+    return { settle: v.settle && typeof v.settle === "object" ? v.settle : {}, editor: v.editor === true };
   } catch {
-    return { settle: {}, editor: false, held: "" };
+    return { settle: {}, editor: false };
   }
 }
 

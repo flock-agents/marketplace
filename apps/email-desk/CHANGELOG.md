@@ -1,8 +1,10 @@
 # Changelog
 
-## 3.4.3-beta.1
+## 3.4.3
 
-- A reply is no longer added to the end of an older draft still sitting in Gmail. An old draft Email Desk wrote is replaced; one you wrote or changed is left alone, and your assistant asks you about it. Needs gmail 1.6.15-beta.1.
+- New mail is read a few threads at a time, so something you ask for from your Gmail no longer waits behind a long read. If Gmail stops part way, what was already read is kept.
+- A reply is no longer added to the end of an older draft still sitting in Gmail. An old draft Email Desk wrote is replaced; one you wrote or changed is left alone, and your assistant asks you about it.
+- Needs Flock 0.37.5.
 
 ## 3.4.2
 
