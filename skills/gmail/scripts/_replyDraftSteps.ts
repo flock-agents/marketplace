@@ -51,7 +51,10 @@ export const REPLY_BOX_EXPR = `(function(){
  * live 2026-12-30) unselectable, so that is what tells them apart, in any language.
  */
 const GMAILS_OWN_FN = `function (el, box) {
-  for (; el && el !== box; el = el.parentElement) if (getComputedStyle(el).getPropertyValue('user-select') === 'none') return true;
+  var unselectable = function (e) { return getComputedStyle(e).getPropertyValue('user-select') === 'none'; };
+  // In a box that is unselectable itself it tells nothing apart: everything counts as a person's.
+  if (unselectable(box)) return false;
+  for (; el && el !== box; el = el.parentElement) if (unselectable(el)) return true;
   return false;
 }`;
 
