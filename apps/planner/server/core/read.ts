@@ -299,7 +299,8 @@ The household is mostly their own words, organised by group or person:
   Breakfast, Lunch and Dinner has a time: it places the slot in their day. Breakfast, Lunch and Dinner get a time only when the
   family says when they eat it. The days it happens: weekdays
   ("Mon".."Sun"; [] for every day on a new slot; on a saved slot [] keeps its days as saved, so a saved slot that is now every
-  day lists all seven), or dates (YYYY-MM-DD) for a slot only on those dates (a festival or guest meal), and except
+  day lists all seven, one saved for some dates only too), or dates (YYYY-MM-DD) for a slot only on those dates (a festival or guest
+  meal; on a saved slot list its saved dates too), and except
   (dates it does not happen). A family that plans only lunch and dinner has only those slots; "no breakfast on Sundays" is
   Breakfast on Mon to Sat; the days are when the meal is eaten, never the days of a cook's visit or of a dish they have then: "the
   cook comes Monday to Saturday", "weekday breakfast is idli or dosa", "mutton curry on Sunday dinner" leave Breakfast and
@@ -311,7 +312,8 @@ The household is mostly their own words, organised by group or person:
   a routine word. Meals they recall from the last
   few days are examples, kept in usual. A category they name as the meal's pattern ("lunch is appam and a stew", "some kadhi")
   stays their words here, never a dish (and, as the meal's makeup, its fill). Feedback can add, remove or change a slot, also
-  for one date only.
+  for one date only. for: whose the slot is, node ids: [] on a new slot is everyone's; a saved slot of one person that is now for
+  all of them has for ["household"], and one more person joining it lists them all.
 - routine.where: who (a node id) eats which slot where, on which weekdays ("Mon".."Sun"; [] for every day; "weekdays" is Mon to
   Fri): home, packed (a school box, a lunch box or tiffin from home) or out (school or daycare that feeds them, an office
   canteen, eating out). One item per person and slot and place: "me and my wife take lunch boxes to office" is two items; "grandpa
@@ -450,6 +452,16 @@ Dates: work every date out yourself from the calendar and write it as YYYY-MM-DD
 week" are yours to resolve. When a date, a person or what they mean is really unclear, do not guess: write one short plain question
 in "question" and leave that part out.
 
+Something they want at a meal that is not one of the household's meals ("and a protein packed dinner" with no Dinner saved, "I want
+something light for evening snack") is always written twice, and is never a touch: the meal itself in routine.slots, or it is never
+planned, and what they want there as a need with that meal's name in meals. When they want it for one day ("a light snack today",
+"this evening", "tonight", "tomorrow", "on Friday"), the slot's dates hold only that day's date and the need's from and to are both
+that date; with no day said, or "every day", "from now on", the slot has no dates and the need no from and no to. The slot's for says
+whose it is: that person's id for a snack someone wants for themselves ("I want ..."); [] for everyone ("we", "for us", nobody in
+particular), and always for Breakfast, Lunch and Dinner. A meal they say they do not want ("no evening snack for us") is no slot.
+A saved meal that has dates is for those dates only: when they now want it every day ("we all want an evening snack every day", said
+after a snack for today), its slot goes in routine.slots with weekdays all seven, ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]; with
+weekdays [] it would stay on the old dates.
 Planned meals: when meals are planned (listed below), "touches" lists the planned meals from today on that the new lines ask to
 change, each { date, meal, want }: what the family wants at that meal now, in plain words. Which meals, from their words:
 - A meal named with no day ("for dinner", "at lunch"), to add a dish, swap one or change it: only the next one of that meal still
@@ -518,14 +530,18 @@ day of the planned meals they see (tomorrow when none is planned). Otherwise nul
 Asking for more days is not approval: set plan_ok only when they also accept the plan. When they do both ("looks fine, plan the
 rest of the week too"), plan_ok is true and plan_range holds the days.
 Setup: "answered" lists the ids of the open setup questions whose facts are now known, from the new lines or already saved in the
-household ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
+household. A family meal question in "answered" means: plan this meal. A meal the family does not eat, whatever the reason ("we
+don't eat breakfast", "no breakfast for us, we skip it"), or that all of them eat out ("we all have lunch at work"), is in
+"skipped" instead, not in "answered". Examples of answers: ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
 question). "partly" lists an open setup question the facts answer only in part: { id, ask }, where ask is only the missing piece,
 recalling what they said ("You said the cook comes at 8 and again at 7 in the evening: which meals does she make at each visit?"). Never ask again
 what is saved, and never put a setup question's missing piece in "question". An answer that names dishes or what they generally
 eat answers its question, however loosely ("my husband has toast, oats or cornflakes"): list it in "answered", never in "partly"
 with an "anything to add?". "skipped" the ones they want to leave for now ("skip that", "later"): "breakfast we can decide
 later", "leave breakfast", "first help with lunch and dinner" skip every open question about that meal (familyBreakfast), never
-a partly. A meal they leave is not planned: never add a slot for it from those lines. Someone saying what they themselves eat
+a partly. So does a meal they do not have or do not want planned ("only plan dinner" skips familyBreakfast and familyLunch). So do the other main meals when what they ask to have planned is one meal ("planning dinner
+meals, protein rich", "help me plan our dinners"); a wish added to what they already told ("and protein packed dinner"), or
+one day's meal ("what should I make for dinner today?"), skips nothing. Every main meal not skipped is planned. A meal they leave is not planned: never add a slot for it from those lines. Someone saying what they themselves eat
 at that meal ("I just have dry fruits before my workout") is their own fact, never an answer that brings the meal back. A
 skipped question listed below goes in "answered" only when they ask for that meal to be planned.
 "setup_continue": when the assistant offered to go on with the setup questions ("I have a few more questions ... Shall I continue

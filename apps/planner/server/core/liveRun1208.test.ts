@@ -6,7 +6,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
-import { fakeModel, tellAndUpdate, said } from "./fakeModel.fixture";
+import { fakeModel, tellAndUpdate, said, leftOut } from "./fakeModel.fixture";
 import { changeShown, WHOLE_PLAN_SHARE, wholePlanShown } from "./cycle";
 import { READ_SYSTEM } from "./read";
 import { FIRST_PLAN_CUTOFF_HOUR, firstPlanStart } from "./setup";
@@ -216,7 +216,7 @@ describe("where the first plan starts (owner, 8 Dec: Jaya asked at 3 pm, lunch w
     const model = fakeModel({ plan: [asked], reply: [{ message: "Your week.", question: "" }] });
     const k = await boot({ model, now: () => new Date(at) });
     const s = k.planner.week.households.load();
-    k.planner.week.households.save({ ...s, household: { ...s.household, routine: { meals, where: [], cooks: [], words: [] } }, setup: { ...s.setup, answered: ALL } }, "test");
+    k.planner.week.households.save({ ...s, household: { ...s.household, routine: { meals, where: [], cooks: [], words: [] } }, setup: { ...s.setup, ...leftOut(ALL, meals) } }, "test");
     const r = await k.op("plan", {});
     return { r, model, k, targets: ids(model.calls.find((c) => c.purpose === "plan")!) };
   }

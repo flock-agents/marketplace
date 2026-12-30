@@ -105,3 +105,9 @@ export const numbersAnswer = (row: (dish: string) => object, count: (dish: strin
 export function told(r: any): string {
   return said(r);
 }
+
+/** The setup of a family with only these meals: the main ones not among them were left out, the other questions answered. */
+export function leftOut(questions: readonly string[], meals: readonly { name: string }[]): { answered: string[]; skipped: string[] } {
+  const skipped = ["Breakfast", "Lunch", "Dinner"].filter((m) => !meals.some((x) => x.name === m)).map((m) => `family${m}`);
+  return { answered: questions.filter((q) => !skipped.includes(q)), skipped };
+}

@@ -200,7 +200,10 @@ function mergeSlot(had: RoutineMeal, u: Partial<RoutineMeal> & { off_drop?: Slot
   const drop = new Set(arr<SlotOff>(u.off_drop).map(k));
   const off = [...(had.off ?? []), ...arr<SlotOff>(u.off)].filter((o, n, all) => !drop.has(k(o)) && all.findIndex((x) => k(x) === k(o)) === n);
   const { off_drop: _d, ...rest } = u;
-  return { ...had, ...rest, off };
+  const next = { ...had, ...rest, off };
+  // Given weekdays and no dates, a slot that was for some dates only is on those weekdays from now on.
+  if (u.weekdays?.length && !u.dates?.length) delete next.dates;
+  return next;
 }
 
 /** The slots after a change. A fill is kept only when valid (else dropped, the slot kept as it was); `fill: null` clears the
