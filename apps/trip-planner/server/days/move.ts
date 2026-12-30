@@ -2,7 +2,7 @@
 // The checks are the ones placing uses: the day is the stop's, its opening hours, nothing else at that time, the way from the
 // thing before and to the thing after, and the stay (after check-in on the arrival day, before check-out on the leaving day).
 import { travelLine } from "./lines";
-import { toMin, fromMin, endMin, LATEST } from "./time";
+import { toMin, fromMin, endMin, clockOf, LATEST } from "./time";
 import type { Opening, PlaceActivity } from "./place";
 
 const WEEK = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
@@ -13,6 +13,7 @@ const CHECK_IN_AFTER = 60, CHECK_OUT_BEFORE = 150; // as the days' lines draw th
 export interface AtInput {
   a: Pick<PlaceActivity, "id" | "name" | "lat" | "lng"> & { opening?: Opening | null };
   day: string; start: string; end: string;
+  /** Its end may be past midnight (an end earlier than the start): a move that keeps its length, or a thing that already runs past it. */ mayPassMidnight?: boolean;
   /** The other timed things on that day. */ items: (Pick<PlaceActivity, "id" | "name" | "start" | "end" | "duration_min" | "lat" | "lng">)[];
   days: string[]; firstDay: string; lastDay: string;
   /** The leg in's arrival and the leg out's departure, HH:MM, when known. */ arriveAt?: string | null; departAt?: string | null;
@@ -27,9 +28,9 @@ const way = travelMinutes;
 export function checkAt(o: AtInput): { ok: true } | { ok: false; say: string } {
   const no = (say: string) => ({ ok: false as const, say });
   if (!o.days.includes(o.day)) return no("That day is not in this stop.");
-  const s = toMin(o.start), e = toMin(o.end);
+  const s = toMin(o.start), e = o.mayPassMidnight ? endMin({ start: o.start, end: o.end }) : toMin(o.end);
   if (e <= s) return no("The end is before the start.");
-  if (e > LATEST) return no("That runs past midnight.");
+  if (e > LATEST && !o.mayPassMidnight) return no("That runs past midnight.");
   const wd = weekday(o.day);
   const h = o.a.opening?.[wd];
   if (o.a.opening && h === null) return no(`Closed on ${PLURAL[wd]}.`);
@@ -45,7 +46,7 @@ export function checkAt(o: AtInput): { ok: true } | { ok: false; say: string } {
   const others = o.items.filter((x) => x.id !== o.a.id && x.start).map((x) => ({ ...x, s: toMin(x.start!), e: endMin(x) }))
     .sort((x, y) => x.s - y.s);
   const hit = others.find((x) => s < x.e && e > x.s);
-  if (hit) return no(`Clashes with ${hit.name} ${fromMin(hit.s)}–${hit.end || fromMin(hit.e)}.`);
+  if (hit) return no(`Clashes with ${hit.name} ${fromMin(hit.s)}–${hit.end || clockOf(hit.e)}.`);
   const prev = [...others].reverse().find((x) => x.e <= s);
   if (prev) { const m = way(prev, o.a); if (prev.e + m > s) return no(`Too soon after ${prev.name}: it ends at ${fromMin(prev.e)} and the way takes ${m} min.`); }
   const next = others.find((x) => x.s >= e);

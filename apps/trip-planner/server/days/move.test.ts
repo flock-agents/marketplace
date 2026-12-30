@@ -102,6 +102,48 @@ describe("POST /api/activities/:id/at", () => {
     await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", start: "10:00" });
     expect((await t.days()).lines.find((l: any) => l.id === id).ticket_note).toBeUndefined();
   });
+  it("a move never changes how long a thing is: one that runs past midnight keeps its whole length, and one may now end past it", async () => {
+    const t = await boot();
+    const at = async (id: string, v: object) => (await (await t.send(`/api/activities/${id}/at`, v)).json()) as any;
+    const party = t.add({ name: "Party", day: "2026-10-29", start: "20:00", end: "01:00" });
+    expect(await at(party, { day: "2026-10-30", start: "18:00" })).toEqual({ ok: true });
+    expect(t.row(party)).toMatchObject({ day: "2026-10-30", start: "18:00", end: "23:00" });
+    await at(party, { day: "2026-10-29", start: "21:00" });
+    expect(t.row(party)).toMatchObject({ day: "2026-10-29", start: "21:00", end: "02:00" });
+    await at(party, { day: "2026-10-29", start: "19:00" });
+    expect(t.row(party)).toMatchObject({ start: "19:00", end: "00:00" });
+    const dinner = t.add({ name: "Dinner", day: "2026-10-30", start: "19:00", end: "21:00" });
+    await at(dinner, { day: "2026-10-30", start: "23:00" });
+    expect(t.row(dinner)).toMatchObject({ start: "23:00", end: "01:00" });
+    await at(dinner, { day: "2026-10-30", start: "19:00" });
+    expect(t.row(dinner)).toMatchObject({ start: "19:00", end: "21:00" });
+    const show = t.add({ name: "Show", day: "2026-10-30", start: "21:30", end: null, duration_min: 240 });
+    await at(show, { day: "2026-10-30", start: "22:00" });
+    expect(t.row(show)).toMatchObject({ start: "22:00", end: "02:00" });
+  });
+  it("a typed end: past midnight only for a thing that already runs past it; an end before the start is still refused", async () => {
+    const t = await boot();
+    const at = async (id: string, v: object) => (await (await t.send(`/api/activities/${id}/at`, v)).json()) as any;
+    const party = t.add({ name: "Party", day: "2026-10-29", start: "20:00", end: "01:00" });
+    expect(await at(party, { day: "2026-10-29", start: "20:00", end: "02:00" })).toEqual({ ok: true });
+    expect(t.row(party)).toMatchObject({ start: "20:00", end: "02:00" });
+    const walk = t.add({ name: "Walk", day: "2026-10-30", start: "10:00", end: "11:00" });
+    expect(await at(walk, { day: "2026-10-30", start: "11:00", end: "10:00" })).toMatchObject({ say: "The end is before the start." });
+    expect(t.row(walk)).toMatchObject({ start: "10:00", end: "11:00" });
+    for (const start of ["24:00", "25:00", "10:75"]) expect((await t.send(`/api/activities/${walk}/at`, { day: "2026-10-30", start })).status).toBe(400);
+    expect(t.row(walk)).toMatchObject({ start: "10:00", end: "11:00" });
+  });
+  it("moved over an evening, a late thing clashes with what is kept there and moves the app's own suggestions out of its way", async () => {
+    const t = await boot();
+    const party = t.add({ name: "Party", day: "2026-10-29", start: "20:00", end: "01:00" });
+    const idea = t.add({ name: "Night walk", status: "suggested", day: "2026-10-30", start: "22:00", end: "23:00" });
+    await t.send(`/api/activities/${party}/at`, { day: "2026-10-30", start: "20:30" });
+    expect(t.row(party)).toMatchObject({ day: "2026-10-30", start: "20:30", end: "01:30" });
+    expect(t.row(idea).start === "22:00" && t.row(idea).day === "2026-10-30").toBe(false);
+    t.add({ name: "Opera", day: "2026-10-31", start: "22:00", end: "23:00" });
+    const res = await t.send(`/api/activities/${party}/at`, { day: "2026-10-31", start: "20:30" });
+    expect(((await res.json()) as any).say).toBe("Clashes with Opera 22:00–23:00.");
+  });
   it("refuses an idea that is not placed (it is added to a day with Add to a day)", async () => {
     const t = await boot();
     const id = t.add({ name: "Loose idea", status: "suggested" });

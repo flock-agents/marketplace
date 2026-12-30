@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1-beta.2
+
+- **Moving a plan never changes how long it is.** One that ends past midnight was cut to 15 minutes, and one moved so late that it would end past midnight was cut at 23:50. Both keep their length now, and the time editor shows the end it will have.
+- **A departure during a booked late evening is flagged.** One that ends past midnight was read as over that morning, so a train leaving during it raised no warning.
+
 ## 0.14.1-beta.1
 
 - **Free time never covers something still going on.** A short plan inside a longer one (a check-in at 13:00 during a 12:30 to 16:30 function) no longer makes the rest of the longer one look free, and neither does a plan that ends past midnight.
