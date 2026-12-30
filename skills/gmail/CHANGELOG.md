@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.15-beta.6
+
+- Gmail's own hint in an empty reply box ("Press / for Help me write") is no longer taken for a draft: Gmail makes it unselectable, and nothing a person writes there is.
+
 ## 1.6.15-beta.5
 
 - A reply is typed into the reply's own box, never into Gmail's "Suggested reply" box, which stands above it for a moment after Reply is pressed. That mix-up joined two texts, refused empty replies and lost drafts.
