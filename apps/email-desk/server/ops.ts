@@ -170,6 +170,8 @@ interface ReplyDraftWrite {
   newestMessage?: unknown;
   /** Gmail opened a draft already on the thread instead of an empty reply: its text. Nothing was written. */
   existingDraftBody?: unknown;
+  /** What showed that there is a draft, for the log; never its text. */
+  existingDraftSeen?: unknown;
   /** That draft is nothing but plain words: no image, attachment, formatting or answer inside the quoted mail. */
   existingDraftOnlyText?: unknown;
 }
@@ -184,6 +186,7 @@ async function writeReplyDraft(
   const first = await write();
   const existing = existingIn(first);
   if (existing === null) return first;
+  if (first.ok) log(`[email-desk] Gmail holds a draft on ${threadId} (${str(first.data.existingDraftSeen) || "not said what"})`);
   const leftId = first.ok && first.data.existingDraftOnlyText === true ? leftDraftId(getStore(), accountId, threadId, existing) : null;
   if (!leftId) return gmailDraftRefusal();
   const gone = await gmail(platform, "discardDraft", { draftId: leftId }, accountId);

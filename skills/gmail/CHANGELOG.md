@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.15-beta.4
+
+- An empty reply is no longer taken for a draft: only what a person can see in the reply box counts, not Gmail's hidden fields and text. The answer also names what was seen there (`existingDraftSeen`), never the text.
+
 ## 1.6.15-beta.3
 
 - `createReplyDraft` no longer types into a draft already on the thread, which joined the two texts into one email. It writes nothing and answers that draft's text as `existingDraftBody`.

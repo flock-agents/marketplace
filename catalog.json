@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-30T05:10:13Z",
+  "updatedAt": "2026-12-30T06:27:07Z",
   "items": [
     {
       "slug": "linear",
@@ -163,11 +163,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/gmail",
-      "latestVersion": "1.6.15-beta.3",
-      "latestTag": "gmail-v1.6.15-beta.3",
-      "minFlockVersion": "0.37.5-beta.6",
+      "latestVersion": "1.6.15-beta.4",
+      "latestTag": "gmail-v1.6.15-beta.4",
+      "minFlockVersion": "0.37.5-beta.7",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-30T05:10:13Z"
+      "updatedAt": "2026-12-30T06:27:07Z"
     },
     {
       "slug": "google-calendar",
@@ -433,9 +433,9 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.4.3-beta.2",
-      "latestTag": "email-desk-v3.4.3-beta.2",
-      "minFlockVersion": "0.37.5-beta.6",
+      "latestVersion": "3.4.3-beta.3",
+      "latestTag": "email-desk-v3.4.3-beta.3",
+      "minFlockVersion": "0.37.5-beta.7",
       "personalAssistant": {
         "always": true,
         "useCase": "email",
@@ -444,7 +444,7 @@
         ]
       },
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-30T05:10:13Z",
+      "updatedAt": "2026-12-30T06:27:07Z",
       "onboardingCard": {
         "id": "email",
         "label": "Stay on top of email",

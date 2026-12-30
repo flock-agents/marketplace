@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-30T05:24:13.161Z",
-  "sourceVersion": "1.6.15-beta.3",
-  "sourceTag": "gmail-v1.6.15-beta.3",
+  "generatedAt": "2026-12-30T06:27:07.911Z",
+  "sourceVersion": "1.6.15-beta.4",
+  "sourceTag": "gmail-v1.6.15-beta.4",
   "files": {
-    "CHANGELOG.md": "e0dc840444202241134fcd37b75ce1f37d76676f7d37294a6af31296fb1e3250",
+    "CHANGELOG.md": "342abce5ce7443db1ce6496a5b9f479feb2cdf894b56854e7948a2cce51987de",
     "icon.svg": "40c228f85eadb886954e48734e43fcaccd895af7633e3ff3f4ec88b993f55184",
     "scripts/_unreadState.ts": "034412543d53233aec81022fbf93f8626d0ad1b5be256a790d1f7d1c8e30d9d1",
     "scripts/gmail-exec.ts": "263d996127591a2a1e13b10b4ba1c52a315a0a6e1c2c601c22522a9c724f4ce6",
@@ -22,7 +22,7 @@
     "scripts/listLabels.ts": "0ba9675ea7a3cc9db9983cb36484a28e5b20f3c33e80524c05d706ffcc5e7f97",
     "scripts/_composeSave.ts": "ded5837713158398b332022fc5869b895c542cc52f9806086de702a1b1ad308e",
     "scripts/checkEngagedDomains.ts": "90a34276b24dfe9c4d7358586fd63a20120cfa02198b69b3c00034278753d828",
-    "scripts/createReplyDraft.ts": "ca355b179f5060c0f02356493a6acb42af2f0bc21f0f182b779199a3ab9accec",
+    "scripts/createReplyDraft.ts": "2b64e608423ed0283867b6de1ec5fed15bd0813166f14322b0e61f10a1d48ca7",
     "scripts/_composeWindow.ts": "a8f8365e2bb0d9d8b252b74f920025a35aeda973f73be9753060caf25878d603",
     "scripts/_draftRows.ts": "6f7153aa3c05d241330fadf98ea17cabfe65388eafd1638e3142c969bd5c158b",
     "scripts/gmail-exec.sh": "f81449463f850a1548a97210d4628f59bae45afa7facbddbd5383587eedb11d0",
@@ -47,13 +47,13 @@
     "scripts/applyLabel.ts": "f822112acef2952e7d955df466b05f7059d22562a0fded1feac54fe9a90e3594",
     "scripts/sendDraft.ts": "99d6e9b8fbe67c3aac37da5c1643a09b5c47d374ecc58bf8b23b4723d931d006",
     "scripts/_searchRead.ts": "eba6c752f1a4f06a2d4808ebd0edd573d27ef4cede3bd50cffdd2205c1ea0dd6",
-    "scripts/_replyDraftSteps.ts": "0633c266b5c2acd578895c59170c2799be1e10184d2d0617dd6b8841d5273396",
+    "scripts/_replyDraftSteps.ts": "122bef6b2e1fe4b340d8b0068fea2f7ac4f07304261d01ce4e5216a91ea79506",
     "scripts/createDraft.ts": "097eae24d430f58138b06e53a2227d1bb18eb82956537a3fe436328bb9c5c3e0",
     "scripts/_threadCache.ts": "54870371de9330b7dbc480ab0ead4e57112f16489d911387b0fd8188a6aaaf58",
     "scripts/_printView.ts": "c10284b330fbd9375314c1ac815c8cdef185b8904690ea8fe74e98a5a492d3a1",
     "scripts/markUnread.ts": "f8f0790e49de1d0a86c714c02aced4a93957a0c757729e3d1617b45f4ee1a2eb",
     "scripts/markRead.ts": "dacacaac2f9e119ccca0b759888d7053ff4b202ec8d768233a43b5fd2d332af1",
-    "flock.skill.json": "b5711d28e0adc035a35ccec87549408d6a8f26a71c868c03fdf4f27dd2c14542",
+    "flock.skill.json": "5e2a8dac8560792f02f5a61d298550dcae60ac0aaf17ae8a5f658a044d4d1ba9",
     "instructions.md": "1bf14de70742f013e64cf132bed2156ed4cb79d8c881f8e7a3770073ed0274c1"
   }
 }
