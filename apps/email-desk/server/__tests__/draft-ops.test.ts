@@ -18,6 +18,7 @@ import { ops, withThreadTurn, changeDraft, _setOpsLogForTesting } from "../ops";
 import { _setLogForTesting } from "../drafts/card";
 import { markDraftRepliedInGmail } from "../drafts/records";
 import { handleCardClosed } from "../drafts/send";
+import { followUpAwaitingDraft, markFollowUpDrafting } from "../routines/follow-up-store";
 
 const ACCOUNT = "acct-1";
 const THREAD = "thread-1";
@@ -426,6 +427,19 @@ describe("create_draft when Gmail still holds a draft on the thread", () => {
     expect((await update({ id: out.id, body: "Replaced by agent text." })).code).toBe("PERSON_EDITED");
     expect((await discard({ id: out.id })).code).toBe("PERSON_EDITED");
     expect(f.gmail.get("gm-found")).toBe(held);
+  });
+
+  test("a draft taken up after a failed write whose card cannot be shown is let go, still in Gmail", async () => {
+    f.failNext.createReplyDraft = { reason: "timeout" };
+    f.gmail.set("gm-found", NEW);
+    f.platform.tasks.publish = async () => ({ ok: false, reason: "unreachable" });
+    markFollowUpDrafting({ accountId: ACCOUNT, threadId: THREAD, ownerMsgKey: "k" }, 1, {} as any);
+    const inRoutine = { ...agentCtx(), routineId: "follow-up" };
+    expect((await create({ threadId: THREAD, body: NEW }, inRoutine as any)).code).toBe("GMAIL_DRAFT");
+    expect(followUpAwaitingDraft(ACCOUNT, THREAD)).toBe(true);
+    expect(db.query("SELECT COUNT(*) AS n FROM draft_records").get()).toEqual({ n: 0 });
+    expect(f.withdrawn).toHaveLength(1);
+    expect(f.gmail.get("gm-found")).toBe(NEW);
   });
 
   test("a write that says nothing was typed takes up no draft, even one with the same words", async () => {

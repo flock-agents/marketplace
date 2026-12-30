@@ -27,7 +27,7 @@ import { tryAfterText, voiceStateFor, voiceLearningUntil } from "./voice/crawl";
 import { processTimezone } from "./lib/local-day";
 import { resolveDeskThread } from "./desk-thread";
 import { ownAddresses } from "./own-addresses";
-import { followUpAwaitingDraft, markFollowUpDrafted } from "./routines/follow-up-store";
+import { followUpAwaitingDraft, markFollowUpDrafted, undoFollowUpDrafted } from "./routines/follow-up-store";
 
 export interface OpCtx {
   platform: PlatformContext;
@@ -259,7 +259,14 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
   });
   if (locked) lockDraft(db, draft.id);
   if (followUp) markFollowUpDrafted(accountId, threadId, draft.id);
-  await publishDraftCard(ctx.platform, draft);
+  const shown = await publishDraftCard(ctx.platform, draft);
+  if (locked && !shown) {
+    // Only its card can move a locked draft on: with none, the row goes and the draft stays in Gmail.
+    deleteDraft(db, draft.id);
+    if (followUp) undoFollowUpDrafted(accountId, threadId, draft.id);
+    await withdrawDraftCard(ctx.platform, draft.id);
+    return gmailDraftRefusal();
+  }
   return { id: draft.id };
 }
 
