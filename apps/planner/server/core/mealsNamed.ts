@@ -51,7 +51,9 @@ export function withWishedMeals(meals: RoutineMeal[], wishes: readonly Wish[]): 
       if (had) {
         // It was for some dates only: these dates join them, and an every-day wish makes it every day.
         if (had.dates?.length) {
-          const { dates: on, ...rest } = had;
+          // Whose it is widens the same way: the family's wish makes it everyone's, another person's brings them to it.
+          const { dates: on, for: whose, ...bare } = had;
+          const rest: RoutineMeal = whose?.length && w.person ? { ...bare, for: [...new Set([...whose, w.person])] } : bare;
           const next: RoutineMeal = w.dates?.length ? { ...rest, dates: [...new Set([...on!, ...w.dates])].sort() } : rest;
           out = out.map((m) => (m === had ? next : m));
           if (!w.dates?.length || w.dates.some((x) => !on!.includes(x))) added.push(had.name);

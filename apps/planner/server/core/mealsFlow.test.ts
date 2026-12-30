@@ -64,6 +64,28 @@ describe("the first plan is made, the setup's last questions are still open: mes
   });
 });
 
+describe("a snack one person asked for today, then wished for by others", () => {
+  const today = async () => {
+    const h = await home(["Breakfast", "Lunch", "Dinner"], setupDone);
+    await h.k.op("update_plan", { change: "a light snack today", meals: [{ date: "2026-12-28", meal: "Evening snack" }] });
+    await h.k.op("tell", { who: "Riya", meals: ["Evening snack"], what: "something light", kind: "wish" });
+    return h;
+  };
+  it("live 30 Dec: \"we all want it every day\" makes it everyone's", async () => {
+    const read = [{ touches: [], answered: [], saved: [], needs: { upsert: [{ node: "riya", text: "something light", meals: ["Evening snack"], hard: false, from: "2026-12-28", to: "2026-12-28" }] } },
+      { touches: [], answered: [], saved: [], needs: { upsert: [{ node: "household", text: "something light", meals: ["Evening snack"], hard: false }] } }];
+    const h = await home(["Breakfast", "Lunch", "Dinner"], { answered: [...REST, "familyBreakfast", "familyLunch", "familyDinner"], firstPlan: { from: "2026-12-28", to: "2026-12-30" } }, read);
+    await h.k.op("tell", { lines: [{ text: "I want a light evening snack today", who: "Riya" }] });
+    expect(h.slots().find((m) => m.name === "Evening snack")).toMatchObject({ for: ["riya"], dates: ["2026-12-28"] });
+    const r = await h.k.op("tell", { lines: [{ text: "We all want something light for evening snack every day", who: "Riya" }] });
+    expect(r.added[0]).toMatchObject({ days: "every day", for: "everyone" });
+    expect(h.slots().find((m) => m.name === "Evening snack")?.for ?? []).toEqual([]);
+  });
+  it("a snack added for a day for nobody in particular stays everyone's", async () => {
+    expect((await today()).slots().find((m) => m.name === "Evening snack")?.for ?? []).toEqual([]);
+  });
+});
+
 describe("after the setup", () => {
   it("\"I want something light for evening snack\": every day, for that person, planned now and told to the Butler", async () => {
     const h = await home(["Breakfast", "Lunch", "Dinner"], setupDone);
