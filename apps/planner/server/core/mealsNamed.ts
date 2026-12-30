@@ -25,6 +25,12 @@ const timeOf = (name: string): string => (/morning|brunch|school|recess/i.test(n
 const REFUSES = /^\s*(no|never|not|don'?t|do not|without|skip|avoid|stop)\b/i;
 const NO_MEAL = /^(all|any|every|each)?\s*(meals?|food|day)?$/i;
 
+/** The names of the meals `now` has and `had` did not: new ones, ones for more dates, ones that became every day. */
+export const mealsAdded = (had: readonly RoutineMeal[], now: readonly RoutineMeal[]): string[] => now.filter((m) => {
+  const before = had.find((x) => low(x.name) === low(m.name));
+  return !before || (!!before.dates?.length && (!m.dates?.length || m.dates.some((x) => !before.dates!.includes(x))));
+}).map((m) => m.name);
+
 /** The left-out meals ("breakfast") a wish asks for after all: they are planned again. */
 export const wishedBack = (left: readonly string[], text: string, meals: readonly string[]): string[] =>
   REFUSES.test(text) ? [] : left.filter((l) => meals.some((m) => low(m) === low(l)));

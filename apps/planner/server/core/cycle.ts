@@ -1,7 +1,7 @@
 // The one cycle, behind every write of meaning: a message from the family (update, feedback, setup) is read into the household
 // model, and when meals are planned the plan is checked against it and fixed; a range is planned the same way. Each run returns
 // its trace (the steps it took), so tests can hold the single pipeline.
-import { wishedBack, withWishedMeals } from "./mealsNamed";
+import { mealsAdded, wishedBack, withWishedMeals } from "./mealsNamed";
 import { PLAN_DAYS_MAX } from "../db/constants";
 import { norm } from "./catalog";
 import { findDishes, offeredFound, optionOf, optionsSay, peopleFor, targetOfNeed, type FoundDish, type MealOption } from "./find";
@@ -996,7 +996,7 @@ export function cycle(d: CycleDeps) {
     // One they left out at the start ("only plan dinner") is planned again once they ask for something there.
     const back = p.kind === "target" ? [] : wishedBack(skippedMealsOf(stored.setup), p.what, p.kind === "never" ? [] : p.meals);
     d.households.save({ ...stored, household, setup: broughtBack(stored.setup, back) }, by);
-    const added = household.routine.meals.filter((m) => { if (back.includes(m.name.toLowerCase())) return true; const had = h.routine.meals.find((x) => x.name === m.name); return !had || (!!had.dates?.length && !m.dates?.length); }).map((m) => m.name);
+    const added = [...new Set([...mealsAdded(h.routine.meals, household.routine.meals), ...household.routine.meals.filter((m) => back.includes(m.name.toLowerCase())).map((m) => m.name)])];
     const ids = new Set(allNeeds(household).filter((n) => !allNeeds(h).some((x) => x.id === n.id && JSON.stringify(x) === JSON.stringify(n))).map((n) => n.id));
     const ahead = d.plans.list(today, addDays(today, AHEAD_DAYS - 1));
     const broken = [...new Set(hardBreaksOf(household, ahead, today, ids).map((x) => x.key))].flatMap((k) => ahead.filter((m) => mealKey(m) === k));

@@ -47,6 +47,23 @@ describe("during the setup", () => {
   });
 });
 
+describe("the first plan is made, the setup's last questions are still open: messages come as lines", () => {
+  const upsert = (x: object) => [{ touches: [], answered: [], saved: [], needs: { upsert: [{ node: "riya", text: "something light", meals: ["Evening snack"], hard: false, ...x }] } }];
+  const open = { answered: [...REST, "familyBreakfast", "familyLunch", "familyDinner"], firstPlan: { from: "2026-12-28", to: "2026-12-30" } };
+  it("live 30 Dec: a snack for today is planned at once, today only, and told to the Butler", async () => {
+    const h = await home(["Breakfast", "Lunch", "Dinner"], open, upsert({ from: "2026-12-28", to: "2026-12-28" }));
+    const r = await h.k.op("tell", { lines: [{ text: "I want a light evening snack today", who: "Riya" }] });
+    expect(r.added).toEqual([expect.objectContaining({ meal: "Evening snack", days: "2026-12-28", for: "Riya", first: { date: "2026-12-28", dishes: ["Poha"] } })]);
+    expect(h.days("Evening snack")).toEqual(["2026-12-28"]);
+  });
+  it("with no day it is every day", async () => {
+    const h = await home(["Breakfast", "Lunch", "Dinner"], open, upsert({}));
+    const r = await h.k.op("tell", { lines: [{ text: "I want something light for evening snack", who: "Riya" }] });
+    expect(r.added[0]).toMatchObject({ meal: "Evening snack", days: "every day" });
+    expect(h.days("Evening snack")).toHaveLength(7);
+  });
+});
+
 describe("after the setup", () => {
   it("\"I want something light for evening snack\": every day, for that person, planned now and told to the Butler", async () => {
     const h = await home(["Breakfast", "Lunch", "Dinner"], setupDone);
