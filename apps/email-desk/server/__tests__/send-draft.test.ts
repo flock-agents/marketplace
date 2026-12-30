@@ -454,7 +454,7 @@ describe("send_draft", () => {
     f.gmail.set("gm-1", "Something typed in Gmail");
     f.calls.length = 0;
     expect((await send({ id })).ok).toBe(true);
-    expect(f.calls.map((c) => c.functionName)).toEqual(["getDraft", "updateDraft", "getDraft", "sendDraft"]);
+    expect(f.calls.map((c) => c.functionName)).toEqual(["getDraft", "updateDraft", "sendDraft"]);
     expect(f.calls[1]!.params).toEqual({ draftId: "gm-1", body: "Hi Asha, Tuesday works." });
   });
 
@@ -1030,7 +1030,7 @@ describe("redraft over an unconfirmed send (R33)", () => {
       f.gmail.set("gm-1", `${f.gmail.get("gm-1")} And bring the slides.`);
       f.calls.length = 0;
       expect((await send({ id }, pressCtx("press-token-2"))).ok).toBe(true);
-      expect(f.calls.map((c) => c.functionName)).toEqual(["getThread", "getDraft", "updateDraft", "getDraft", "sendDraft"]);
+      expect(f.calls.map((c) => c.functionName)).toEqual(["getThread", "getDraft", "updateDraft", "sendDraft"]);
     });
 
     test("the read fails, the mailbox is busy, or there are no read turns: UNCONFIRMED, no sendDraft, hold kept", async () => {

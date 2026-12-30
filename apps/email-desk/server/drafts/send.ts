@@ -150,7 +150,8 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
     }
     draft = getDraft(db, id);
     if (!draft) return notFound();
-    shown = undefined; // the edit was written since
+    // Gmail's updateDraft answers ok only for text it read back from a fresh open, which the record now holds.
+    shown = { ok: true, body: draft.bodyWritten };
   }
 
   // Gmail's draft must hold the text the record (and so the card) holds. A failure here sent nothing and leaves no ledger
@@ -256,7 +257,7 @@ async function readGmailDraft(platform: PlatformContext, draft: DraftRecord): Pr
 
 const NO_DRAFT_SHOWN = "Gmail did not show the draft. Try again, or dismiss this card if you deleted it in Gmail.";
 
-/** Make Gmail's draft hold the record's text: a read, and a write plus a read-back only when it differs. "gone": the draft
+/** Make Gmail's draft hold the record's text: a read, and a write (which reads back) only when it differs. "gone": the draft
  *  did not show, and Gmail's drafts list does not have it. `shown`: the read, when this press has already made it. */
 async function syncDraftText(platform: PlatformContext, draft: DraftRecord, shown?: DraftRead): Promise<"ok" | "gone" | { reason: string }> {
   const before = shown ?? await readGmailDraft(platform, draft);
@@ -266,9 +267,11 @@ async function syncDraftText(platform: PlatformContext, draft: DraftRecord, show
     if (before.ok) return { reason: NO_DRAFT_SHOWN };
   }
 
-  const write = await gmail(platform, "updateDraft", { draftId: draft.draftId, body: draft.bodyWritten }, draft.accountId);
+  const write = await gmail<{ bodyAsSaved?: unknown }>(platform, "updateDraft", { draftId: draft.draftId, body: draft.bodyWritten }, draft.accountId);
   if (!write.ok) return { reason: `Gmail could not take the draft's text (${write.reason})` };
-  const after = await readGmailDraft(platform, draft);
+  // What updateDraft read back from a fresh open, else a read of our own.
+  const saved = write.data?.bodyAsSaved;
+  const after: DraftRead = typeof saved === "string" ? { ok: true, body: saved } : await readGmailDraft(platform, draft);
   if (!after.ok) return { reason: `could not check Gmail holds the draft's text (${after.reason})` };
   if (after.body === null) return { reason: NO_DRAFT_SHOWN };
   if (!sameDraftText(draft.bodyWritten, after.body)) return { reason: "Gmail's draft still differs from the card's text" };

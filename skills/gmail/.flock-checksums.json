@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-30T19:49:30.113Z",
+  "generatedAt": "2026-12-30T19:53:12.094Z",
   "sourceVersion": "1.6.15-beta.8",
   "sourceTag": "gmail-v1.6.15-beta.8",
   "files": {
@@ -10,10 +10,10 @@
     "scripts/gmail-exec.ts": "263d996127591a2a1e13b10b4ba1c52a315a0a6e1c2c601c22522a9c724f4ce6",
     "scripts/_gmailNav.ts": "bd29a1cac3b31a54d2e37981d3f4959ea802185c862767b1a429176bd762f317",
     "scripts/listInbox.ts": "2568f85151df36ae1415d4231b3cd511417b5a11437862ed8e07f9eb7754a818",
-    "scripts/discardDraft.ts": "a13da9074127df0bc2e536a8cf22ac003f50e59d4c4a08fc5f37dc8e48279a7f",
+    "scripts/discardDraft.ts": "6b95a12f8c21eb06a745f8013bb30c00381756b28ac34fb17fc9f8bd661689c1",
     "scripts/listDraftThreads.ts": "004943cef3f32379f420d15caa267579c2e534b20ffc1ef8f52c01b0bde87d6d",
     "scripts/_composeFlow.ts": "55bb5d6b77e65c2bd79ed69079ba9e609a26937296aecac1340f5afc2d6e7006",
-    "scripts/updateDraft.ts": "07e8f5ce30d0a090e6c786f541600ecbcf547bd80c6bf35a00e7abe0976d3d89",
+    "scripts/updateDraft.ts": "cec15c36859bd54434e424b955208e29a22c2295e475fa68b9330b51371ffa0e",
     "scripts/_gmailPress.ts": "16de51103be52e3b6181e00cd40a8790ccc009416c93dff654aec667e577d57b",
     "scripts/getEmail.ts": "68bfba03f7daee588f9c01b17ed461f2f051fd4e8f8c1342e7248de507ef8a6a",
     "scripts/_bodyHtml.ts": "3ce8f303375549b93bb918911f2e2c37869c9590454d39c07e456dfe8b50a50f",
@@ -53,7 +53,7 @@
     "scripts/_printView.ts": "c10284b330fbd9375314c1ac815c8cdef185b8904690ea8fe74e98a5a492d3a1",
     "scripts/markUnread.ts": "f8f0790e49de1d0a86c714c02aced4a93957a0c757729e3d1617b45f4ee1a2eb",
     "scripts/markRead.ts": "dacacaac2f9e119ccca0b759888d7053ff4b202ec8d768233a43b5fd2d332af1",
-    "flock.skill.json": "ea9ea887bd982919f1930362a5856a01bf3cd44f286a4b2141f2d5f949c33c02",
+    "flock.skill.json": "0ec030f0280b52c4b60c49cdd427e8c26aa97399ed420f77ec62c91685f39291",
     "instructions.md": "1bf14de70742f013e64cf132bed2156ed4cb79d8c881f8e7a3770073ed0274c1"
   }
 }

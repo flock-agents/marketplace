@@ -97,8 +97,8 @@
       "reason": "Opens the draft (up to 45s on a slow Gmail), presses Send, waits up to 30s for Gmail to confirm, then keeps the page open until Gmail's Undo Send window closes (up to 35s): closing the page inside that window can cancel the send. A kill mid-wait is worse than slow: the caller would be told nothing was confirmed after the mail went out."
     },
     "updateDraft": {
-      "timeoutMs": 90000,
-      "reason": "Drives a real browser DOM to write a message: 8-30s+ per call and growing with the content written. A timeout shorter than the write turns one intent into two drafts, because the caller sees a timeout on a write that actually landed."
+      "timeoutMs": 150000,
+      "reason": "Opens the draft (up to 45s on a slow Gmail), types, waits for the save, then opens it again to prove Gmail kept the text (up to twice). A timeout shorter than the write reports a failure for text that was saved."
     },
     "replyToMessage": {
       "timeoutMs": 90000,
