@@ -31,7 +31,7 @@ import {
   parseSettleReply,
   writeBodyActions,
   parseWriteBody,
-  refuseHeldDraftAction,
+  enterEmptyReplyBoxActions,
   readHeldDraftAction,
   stoppedAtHeldDraft,
   parseHeldDraft,
@@ -373,7 +373,6 @@ function runScript(): void {
       // A body with a Markdown table is pasted as rich text so the table is real
       // (_bodyHtml.ts); every other body is typed, exactly as before.
       const bodyActions = [
-        { action: "click", selector: `div[aria-label*="Message"][contenteditable=true]` },
         ...(hasTable(bodyText)
           ? pasteComposeBodyActions(bodyText)
           : [
@@ -406,14 +405,13 @@ function runScript(): void {
       // compare is read-vs-read through one transformation and is exact.
       // Storing the sent text instead is what made the compare report
       // "owner-edited" for every multi-paragraph body on an untouched draft.
-      // Best-effort: a failed read-back leaves bodyAsSaved empty and the caller
-      // falls back to the text it sent, which is no worse than before.
+      // An empty read-back is a reply that was not written: said, never covered with the text we sent.
       //
       // FACTS (2026-11-24): in the same read, who the reply reaches (the compose's own To/Cc,
       // set by Gmail's Reply all) and the newest message's id, sender and time, so the caller
       // need not read the whole thread again to say who the reply reaches. Read only; a half
       // that cannot be read whole is left out and the caller reads the thread as before.
-      const write = await persistentInteractRaw(persistentId, [refuseHeldDraftAction, ...writeBodyActions(bodyActions, waitForDraftSavedScript(12000))]);
+      const write = await persistentInteractRaw(persistentId, [...enterEmptyReplyBoxActions, ...writeBodyActions(bodyActions, waitForDraftSavedScript(12000))]);
       if (stoppedAtHeldDraft(write)) {
         // Gmail reopened a draft already on this thread. It may be the person's own writing, so nothing is typed
         // or changed: the caller gets its text and decides.
@@ -435,6 +433,11 @@ function runScript(): void {
       const written = parseWriteBody(write.body?.content);
       autosaveSeen = written.autosaveSeen;
       const bodyAsSaved = written.html ? extractDraftBody(written.html) : "";
+      if (!bodyAsSaved) {
+        await restoreUnreadIfNeeded();
+        await persistentClose(persistentId).catch(() => {});
+        errorJson("BROWSER_ERROR", "The reply box did not hold the text after it was typed, so the reply was not saved.");
+      }
       facts = replyFactsFrom(written.facts);
 
       // 4. Commit and confirm (confirmDraftRow): the click-away and #drafts in one call.
