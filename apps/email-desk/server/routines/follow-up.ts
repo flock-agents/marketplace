@@ -48,6 +48,7 @@ import { stopReason } from "./gather";
 import { threadLink } from "./memory-extraction";
 import { mailDeletedAt } from "../mail-data";
 import { closeIfRepliedInGmail } from "../replied-in-gmail";
+import { draftsInMailbox, setDraftAside } from "../unsent-draft";
 import { threadSendInDoubt } from "../drafts/send-check";
 import {
   followUpRef, getFollowUp, listAwaitingDrafts, listFollowUps, listFollowUpsOfferedSince, lastFollowUpRunAt, markFollowUpDrafting,
@@ -254,6 +255,7 @@ export async function runFollowUpForAccount(
   const deletedAt = mailDeletedAt();
   const readRules = deps.rules ?? readFollowUpRules;
   const candidates: Candidate[] = [];
+  const isDraft = draftsInMailbox((fn, params) => gmail(fn, params, LIST_TIMEOUT_MS));
   let limitReached = false;
   let cappedWithRowsLeft = false;
   let stopped = false;
@@ -298,7 +300,7 @@ export async function runFollowUpForAccount(
         if (stop) { deps.log(`[email-desk] follow-up ${accountId}: stopped by the account guard (${stop}); day left due`); stopped = true; break; }
         continue; // not remembered: the next tick reads it again
       }
-      const thread = parsed(res.data) as NudgeThread | null;
+      const { read: thread, draft: unsentDraft } = await setDraftAside(parsed(res.data) as NudgeThread | null, row.id, own, isDraft);
       // The person may have answered it in Gmail itself: the thread's open items close (replied-in-gmail.ts), and the row
       // is read again so the pass works from what is open now.
       if (thread) {
@@ -314,7 +316,8 @@ export async function runFollowUpForAccount(
         if (await settleOne(ctx, prev!, deps)) { tally.settled++; mem.read.add(row.id); }
         continue;
       }
-      if (action !== "judge") { mem.read.add(row.id); continue; }
+      // A draft already waits on the thread: nothing to offer.
+      if (action !== "judge" || unsentDraft) { mem.read.add(row.id); continue; }
 
       const lastMsg = last!;
       const lastAt = parseGmailDateTime(lastMsg.date);

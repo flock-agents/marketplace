@@ -13,6 +13,8 @@ export interface DraftRefusal {
   code: DraftRefusalCode;
   /** VOICE_LEARNING only: when to try again (ISO), the same time the error names. */
   tryAfter?: string;
+  /** GMAIL_DRAFT only: what the draft Gmail holds says, when it was read. */
+  unsentDraft?: string;
 }
 
 /** Who wrote the text: the person's own (a press of their card) is theirs, the agent's is held to the writing rules. */
@@ -53,9 +55,10 @@ export function draftExistsRefusal(existingId: string): DraftRefusal {
 }
 
 /** Gmail holds a draft on the thread that is not provably this app's own, unchanged. */
-export function gmailDraftRefusal(): DraftRefusal {
-  return refuse("GMAIL_DRAFT",
+export function gmailDraftRefusal(text = ""): DraftRefusal {
+  const refusal = refuse("GMAIL_DRAFT",
     "Gmail already has a draft on this thread that may be the person's own, so it was left alone and nothing was written. Do not try again or look into it now: tell them, and ask them to send it or delete it in Gmail. Write a new one only after they answer.");
+  return text ? { ...refusal, unsentDraft: text } : refusal;
 }
 
 /** The mailbox's voice is still being learned (spec §5.2): nothing was written; try again at `until` (the crawl's cap, so

@@ -22,6 +22,7 @@ Match the person by their exact address on this mailbox. A look alike name, a pe
 
 Write nothing when nobody is waiting on a real answer from the person:
 
+- `unsentDraft` is not null: a reply that was never sent already waits in their Gmail;
 - `wroteLast` is the person: they have answered already;
 - a file share notice, a plain FYI, a newsletter or announcement, a receipt, a calendar invite;
 - a "thanks" that closes the thread;
