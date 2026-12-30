@@ -5,3 +5,11 @@ export const fromMin = (m: number) => {
   const c = Math.max(0, Math.min(LATEST, Math.round(m)));
   return `${String(Math.floor(c / 60)).padStart(2, "0")}:${String(c % 60).padStart(2, "0")}`;
 };
+/** When a thing is over, in minutes from its day's start: past 24:00 when its end time is earlier than its start (20:00 to
+ *  01:00). A thing with no end lasts `duration_min`, else 90 minutes. Never shown: the card shows its own end. */
+export const endMin = (x: { start?: string | null; end?: string | null; duration_min?: number | null }): number => {
+  const s = toMin(x.start!);
+  if (!x.end) return s + (x.duration_min ?? 90);
+  const e = toMin(x.end);
+  return e < s ? e + 24 * 60 : e;
+};

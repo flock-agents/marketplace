@@ -10,7 +10,7 @@ import { kmBetween, type Point } from "../search/travel";
 import type { RouteRow } from "../route/types";
 import { activityRows, itemsOn, routeRowsOf, stopData, type ActivityRow, type StopData } from "./data";
 import { bestWindow, ceil5, placements, type BestTime } from "./place";
-import { fromMin, toMin } from "./time";
+import { endMin, fromMin, toMin } from "./time";
 import { travelLine } from "./lines";
 
 export const NEAR_KM = 50;
@@ -275,10 +275,10 @@ export function respaceDays(kit: Db & Pick<Kit, "sqlite" | "flagSamples">, by = 
     const changed: string[] = [];
     const placed = activityRows(kit).filter((a) => a.day && a.start) as (ActivityRow & { booking_at?: string | null })[];
     const samples = sampleIds(kit, placed);
-    const len = (a: ActivityRow) => (a.end ? toMin(a.end) - toMin(a.start!) : a.duration_min ?? 90);
+    const len = (a: ActivityRow) => endMin(a) - toMin(a.start!);
     const way = (x: ActivityRow, y: ActivityRow) => (pointOf(x) && pointOf(y) ? travelLine(pointOf(x)!, pointOf(y)!).minutes : 0);
     const movable = (a: (typeof placed)[number]) => !samples.has(a.id) && a.status === "suggested" && !a.booked && !a.booking_at && !touchedByPerson(kit, a.id);
-    const endM = (a: ActivityRow) => toMin(a.start!) + len(a);
+    const endM = endMin;
     for (const day of [...new Set(placed.map((a) => a.day!))]) {
       const list = placed.filter((a) => a.day === day).sort((x, y) => toMin(x.start!) - toMin(y.start!));
       // The earlier thing that ends last (a long one may still run past a short one that started after it).

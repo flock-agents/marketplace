@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-30T16:59:18Z",
+  "updatedAt": "2026-12-30T18:38:37Z",
   "items": [
     {
       "slug": "linear",
@@ -144,7 +144,7 @@
         ]
       },
       "publishedAt": "2026-08-11T17:00:00Z",
-      "updatedAt": "2026-12-30T16:59:18Z"
+      "updatedAt": "2026-12-30T18:38:37Z"
     },
     {
       "slug": "gmail",
@@ -461,7 +461,7 @@
       "critical": true,
       "usage": "app",
       "name": "Private Calendar",
-      "description": "Reads your Google Calendar into your calendar in Flock and sends a prep note before meetings. Nothing is written back to Google",
+      "description": "Reads your Google Calendar into your calendar in Flock, where Flock prepares you for what is coming. Nothing is written back to Google",
       "about": "Reads your Google Calendar into your calendar in Flock, where Flock prepares you for what is coming.",
       "audience": "personal",
       "author": "flock",
@@ -474,8 +474,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/calendar-desk",
-      "latestVersion": "3.2.0",
-      "latestTag": "calendar-desk-v3.2.0",
+      "latestVersion": "3.2.1-beta.1",
+      "latestTag": "calendar-desk-v3.2.1-beta.1",
       "minFlockVersion": "0.37.1",
       "personalAssistant": {
         "always": true,
@@ -492,7 +492,7 @@
         "order": 30
       },
       "publishedAt": "2026-10-03T00:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-30T17:01:12Z"
     },
     {
       "slug": "slack-assistant",
@@ -731,11 +731,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.14.0",
-      "latestTag": "trip-planner-v0.14.0",
+      "latestVersion": "0.14.1-beta.1",
+      "latestTag": "trip-planner-v0.14.1-beta.1",
       "minFlockVersion": "0.37.1",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-30T17:01:12Z"
     },
     {
       "slug": "money",

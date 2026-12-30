@@ -39,6 +39,11 @@ const boot = async () => {
 
 describe("checkAt: the placing checks for one time", () => {
   const base = { days: ["2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"], firstDay: "2026-10-28", lastDay: "2026-10-31" };
+  it("a plan that runs past midnight holds its whole evening, and is named with its own end", () => {
+    const items = [{ id: "p", name: "Party", day: "2026-10-29", start: "20:00", end: "01:00" }] as any;
+    expect(checkAt({ ...base, a: { id: "x", name: "Walk" } as any, day: "2026-10-29", start: "21:00", end: "22:00", items })).toEqual({ ok: false, say: "Clashes with Party 20:00–01:00." });
+    expect(checkAt({ ...base, a: { id: "x", name: "Walk" } as any, day: "2026-10-29", start: "18:00", end: "19:00", items })).toEqual({ ok: true });
+  });
   const nemo = { id: "n", name: "NEMO", day: "2026-10-29", start: "12:00", end: "14:00" };
   it("fits a free time", () => {
     expect(checkAt({ ...base, a: { id: "x", name: "Vondelpark" }, day: "2026-10-29", start: "15:00", end: "16:00", items: [nemo] })).toEqual({ ok: true });

@@ -2,7 +2,7 @@
 // The checks are the ones placing uses: the day is the stop's, its opening hours, nothing else at that time, the way from the
 // thing before and to the thing after, and the stay (after check-in on the arrival day, before check-out on the leaving day).
 import { travelLine } from "./lines";
-import { toMin, fromMin, LATEST } from "./time";
+import { toMin, fromMin, endMin, LATEST } from "./time";
 import type { Opening, PlaceActivity } from "./place";
 
 const WEEK = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
@@ -42,10 +42,10 @@ export function checkAt(o: AtInput): { ok: true } | { ok: false; say: string } {
     const co = Math.max(0, toMin(o.departAt) - CHECK_OUT_BEFORE);
     if (e > co) return no(`Check-out is at ${fromMin(co)} that day.`);
   }
-  const others = o.items.filter((x) => x.id !== o.a.id && x.start).map((x) => ({ ...x, s: toMin(x.start!), e: x.end ? toMin(x.end) : toMin(x.start!) + (x.duration_min ?? 90) }))
+  const others = o.items.filter((x) => x.id !== o.a.id && x.start).map((x) => ({ ...x, s: toMin(x.start!), e: endMin(x) }))
     .sort((x, y) => x.s - y.s);
   const hit = others.find((x) => s < x.e && e > x.s);
-  if (hit) return no(`Clashes with ${hit.name} ${fromMin(hit.s)}–${fromMin(hit.e)}.`);
+  if (hit) return no(`Clashes with ${hit.name} ${fromMin(hit.s)}–${hit.end || fromMin(hit.e)}.`);
   const prev = [...others].reverse().find((x) => x.e <= s);
   if (prev) { const m = way(prev, o.a); if (prev.e + m > s) return no(`Too soon after ${prev.name}: it ends at ${fromMin(prev.e)} and the way takes ${m} min.`); }
   const next = others.find((x) => x.s >= e);
