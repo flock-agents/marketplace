@@ -46,15 +46,22 @@ export const REPLY_BOX_EXPR = `(function(){
 })()`;
 
 /**
- * In-page function `(root) => Element[]`: Gmail's own hint inside an empty box, "Press / for Help me write", which goes
- * once something is typed (live 2026-12-30: 20 letters in span.jKzJCd). Known by its class (any language) or its words.
+ * In-page function `(el, box) => boolean`: is this element of the reply box Gmail's own, not something a person wrote?
+ * What a person writes there can be selected; Gmail makes its own hint in an empty box ("Press / for Help me write",
+ * live 2026-12-30) unselectable, so that is what tells them apart, in any language.
  */
-const WRITING_HINTS_FN = `function (root) {
-  return Array.prototype.slice.call(root.querySelectorAll('*')).filter(function (el) {
-    var text = (el.textContent || '').replace(/[\\s\\u200b-\\u200f\\u2060\\ufeff]+/g, '');
-    return text === 'Press/forHelpmewrite' || (el.classList.contains('jKzJCd') && text.length <= 60);
-  });
+const GMAILS_OWN_FN = `function (el, box) {
+  for (; el && el !== box; el = el.parentElement) if (getComputedStyle(el).getPropertyValue('user-select') === 'none') return true;
+  return false;
 }`;
+
+/** In-page: the reply box's HTML without what is Gmail's own in it. */
+const WRITTEN_HTML_EXPR = `(function(){
+  var box = ${REPLY_BOX_EXPR}, copy = box.cloneNode(true), gmailsOwn = ${GMAILS_OWN_FN};
+  var copies = copy.querySelectorAll('*');
+  Array.prototype.forEach.call(box.querySelectorAll('*'), function (el, i) { if (gmailsOwn(el, box)) copies[i].remove(); });
+  return copy.innerHTML;
+})()`;
 
 /** Gmail reopened a draft already on the thread: its HTML, whether it is nothing but plain words, and what showed it
  *  (never its text): "words:<count> in <where>", "image", "attachment". */
@@ -75,11 +82,8 @@ export const HELD_DRAFT_EXPR = `(function(){
   var editor = ${REPLY_BOX_EXPR};
   if (!editor) return null;
   var NOT_OWN = '.gmail_attr + blockquote, .gmail_attr, .gmail_signature, .gmail_signature_prefix, [data-smartmail="gmail_signature"]';
-  var hints = (${WRITING_HINTS_FN})(editor);
-  var written = function (el) {
-    var x = el.closest(NOT_OWN);
-    return !(x && editor.contains(x)) && !hints.some(function (h) { return h.contains(el); });
-  };
+  var gmailsOwn = ${GMAILS_OWN_FN};
+  var written = function (el) { var x = el.closest(NOT_OWN); return !(x && editor.contains(x)); };
   var own = function (el) { return written(el) && onScreen(el); };
   // The words' own box: their parent may have none while they show (display:contents, height:0).
   var shown = function (n) {
@@ -98,7 +102,7 @@ export const HELD_DRAFT_EXPR = `(function(){
   for (var n = texts.nextNode(); n; n = texts.nextNode()) {
     var w = squash(n.data);
     // A line of two dashes alone is the mark above a signature.
-    if (!w || w === '--' || !written(n.parentElement) || !shown(n)) continue;
+    if (!w || w === '--' || !written(n.parentElement) || gmailsOwn(n.parentElement, editor) || !shown(n)) continue;
     count += w.length;
     if (!where) where = pathOf(n.parentElement);
   }
@@ -303,7 +307,7 @@ export function writeBodyActions(bodyActions: any[], waitForSavedScript: string)
     { action: "evaluate", script: `(async () => { window.${SAVED_KEY} = await ${waitForSavedScript}; return window.${SAVED_KEY}; })()` },
     {
       action: "evaluate",
-      script: `JSON.stringify({ saved: window.${SAVED_KEY} || null, html: (function(){ try { var box = ${REPLY_BOX_EXPR}.cloneNode(true); (${WRITING_HINTS_FN})(box).forEach(function (h) { h.remove(); }); return box.innerHTML; } catch (e) { return ''; } })(), facts: (function(){ try { return ${REPLY_FACTS_EXPR}; } catch (e) { return null; } })() })`,
+      script: `JSON.stringify({ saved: window.${SAVED_KEY} || null, html: (function(){ try { return ${WRITTEN_HTML_EXPR}; } catch (e) { return ''; } })(), facts: (function(){ try { return ${REPLY_FACTS_EXPR}; } catch (e) { return null; } })() })`,
     },
   ];
 }

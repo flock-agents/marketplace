@@ -2,7 +2,7 @@
 
 ## 1.6.15-beta.6
 
-- Gmail's own hint in an empty reply box ("Press / for Help me write") is no longer taken for a draft.
+- Gmail's own hint in an empty reply box ("Press / for Help me write") is no longer taken for a draft: Gmail makes it unselectable, and nothing a person writes there is.
 
 ## 1.6.15-beta.5
 
