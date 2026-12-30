@@ -11,10 +11,6 @@
     {
       "slug": "zomato-blinkit",
       "reason": "Search, compare prices, and build grocery carts on Zomato Blinkit"
-    },
-    {
-      "slug": "google-sheets",
-      "reason": "Track household expenses and grocery lists in spreadsheets"
     }
   ],
   "tasks": [
