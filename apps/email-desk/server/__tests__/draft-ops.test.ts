@@ -16,6 +16,8 @@ import { appendEvents, normalizeInboxRow, setEventBody, GMAIL_SOURCE } from "../
 import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { ops, withThreadTurn, changeDraft, _setOpsLogForTesting } from "../ops";
 import { _setLogForTesting } from "../drafts/card";
+import { markDraftRepliedInGmail } from "../drafts/records";
+import { handleCardClosed } from "../drafts/send";
 
 const ACCOUNT = "acct-1";
 const THREAD = "thread-1";
@@ -29,6 +31,8 @@ interface Fake {
   withdrawn: string[];
   /** What Gmail holds per draft id (getDraft answers this). */
   gmail: Map<string, string>;
+  /** A draft Gmail holds on the thread, which its Reply reopens (createReplyDraft then writes nothing). */
+  leftInGmail: string | null;
   failNext: Partial<Record<string, { reason: string; code?: string }>>;
   /** The next getDraft answers, in order, before the map: "blank" is a body of null (its compose did not open in time,
    *  or the draft is gone: getDraft.ts cannot tell which), an object a failed read. */
@@ -36,7 +40,7 @@ interface Fake {
 }
 
 function fake(pairedAgent: { id: string; name: string } | null = { id: "inbox-assistant-7", name: "Inbox Assistant" }): Fake {
-  const f: Fake = { platform: null, calls: [], published: [], withdrawn: [], gmail: new Map(), failNext: {}, getDraftQueue: [] };
+  const f: Fake = { platform: null, calls: [], published: [], withdrawn: [], gmail: new Map(), leftInGmail: null, failNext: {}, getDraftQueue: [] };
   let n = 0;
   f.platform = {
     appId: "email-desk", pairedAgent, dataDir: "test", configured: true,
@@ -47,6 +51,7 @@ function fake(pairedAgent: { id: string; name: string } | null = { id: "inbox-as
         if (fail) { delete f.failNext[req.functionName]; return { ok: false, reason: fail.reason, ...(fail.code ? { code: fail.code } : {}) }; }
         const p = req.params ?? {};
         if (req.functionName === "createReplyDraft") {
+          if (f.leftInGmail !== null) return { ok: true, data: { draftId: null, threadId: p.threadId, existingDraftBody: f.leftInGmail, reason: "a draft is there" } };
           const draftId = `gm-${++n}`;
           f.gmail.set(draftId, String(p.body));
           return { ok: true, data: { draftId, draftMessageId: `msg-${n}`, threadId: p.threadId, bodyAsSaved: String(p.body) } };
@@ -64,6 +69,7 @@ function fake(pairedAgent: { id: string; name: string } | null = { id: "inbox-as
         }
         if (req.functionName === "discardDraft") {
           f.gmail.delete(String(p.draftId));
+          f.leftInGmail = null;
           return { ok: true, data: { draftId: p.draftId, discarded: true } };
         }
         return { ok: false, reason: `unexpected ${req.functionName}` };
@@ -304,6 +310,99 @@ describe("create_draft", () => {
     // Paired with a custom agent; the caller is the person's Butler. The card belongs to the copy's agent.
     await create({ threadId: THREAD, body: "Hi Asha, Tuesday works." }, agentCtx("butler-1"));
     expect(f.published[0].context.agentId).toBe("inbox-assistant-7");
+  });
+});
+
+// Live 2026-12-29: a follow-up was typed onto the end of an older draft Gmail still held, and one card carried both.
+describe("create_draft when Gmail still holds a draft on the thread", () => {
+  const OLD = "Hi Asha, Tuesday works.";
+  const NEW = "Hi Asha, following up on Tuesday.";
+  const ran = () => f.calls.map((c) => c.functionName);
+  const leftRows = () => (db.query("SELECT COUNT(*) AS n FROM left_drafts").get() as { n: number }).n;
+  const expectReplaced = (out: any) => {
+    expect(ran()).toEqual(["createReplyDraft", "discardDraft", "createReplyDraft"]);
+    expect(f.calls[1].params).toEqual({ draftId: "gm-1" });
+    expect(row(out.id).body_written).toBe(NEW);
+    expect(f.published.at(-1).context.card.blocks.at(-1).body).toBe(NEW);
+    expect(leftRows()).toBe(0);
+  };
+
+  test("our draft left by a failed discard is discarded, and the new reply stands alone", async () => {
+    const first = await create({ threadId: THREAD, body: OLD });
+    f.failNext.discardDraft = { reason: "browser busy" };
+    expect(await discard({ id: first.id })).toEqual({ ok: true });
+    f.leftInGmail = OLD; f.calls.length = 0;
+    expectReplaced(await create({ threadId: THREAD, body: NEW }));
+  });
+
+  test("Gmail's own attribution line after our reopened draft does not make it the person's", async () => {
+    const first = await create({ threadId: THREAD, body: OLD });
+    f.failNext.discardDraft = { reason: "browser busy" };
+    await discard({ id: first.id });
+    f.leftInGmail = `${OLD}\n\nOn Mon, Nov 23, 2026 at 9:00 AM Asha Rao wrote:`; f.calls.length = 0;
+    expectReplaced(await create({ threadId: THREAD, body: NEW }));
+  });
+
+  test("our draft left in Gmail when its card expired is replaced the same way", async () => {
+    const first = await create({ threadId: THREAD, body: OLD });
+    await handleCardClosed({ sourceRef: `draft:${first.id}`, outcome: "expired" } as any, { platform: f.platform });
+    f.leftInGmail = OLD; f.calls.length = 0;
+    expectReplaced(await create({ threadId: THREAD, body: NEW }));
+  });
+
+  test("our draft left when the person answered in Gmail itself is replaced the same way", async () => {
+    const first = await create({ threadId: THREAD, body: OLD });
+    markDraftRepliedInGmail(db, first.id, 1);
+    f.leftInGmail = OLD; f.calls.length = 0;
+    expectReplaced(await create({ threadId: THREAD, body: NEW }));
+  });
+
+  const expectLeftAlone = (out: any) => {
+    expect(out.code).toBe("GMAIL_DRAFT");
+    expect(out.error).not.toMatch(/[\u2013\u2014]/);
+    expect(ran()).toEqual(["createReplyDraft"]);
+    expect(f.published).toHaveLength(0);
+  };
+
+  test("a draft the person wrote in Gmail is refused and untouched", async () => {
+    f.leftInGmail = "My own words";
+    expectLeftAlone(await create({ threadId: THREAD, body: NEW }));
+    expect(db.query("SELECT COUNT(*) AS n FROM draft_records").get()).toEqual({ n: 0 });
+  });
+
+  test("our left draft the person changed in Gmail is refused and untouched", async () => {
+    const first = await create({ threadId: THREAD, body: OLD });
+    f.failNext.discardDraft = { reason: "browser busy" };
+    await discard({ id: first.id });
+    f.leftInGmail = `${OLD} See you at 4.`; f.calls.length = 0; f.published.length = 0;
+    expectLeftAlone(await create({ threadId: THREAD, body: NEW }));
+  });
+
+  test("a draft the person edited on its card is theirs, even after the card expired", async () => {
+    const first = await create({ threadId: THREAD, body: OLD });
+    await update({ id: first.id, body: "My own words", by: "person" }, pressCtx());
+    await handleCardClosed({ sourceRef: `draft:${first.id}`, outcome: "expired" } as any, { platform: f.platform });
+    f.leftInGmail = "My own words"; f.calls.length = 0; f.published.length = 0;
+    expectLeftAlone(await create({ threadId: THREAD, body: NEW }));
+  });
+
+  test("the old draft cannot be discarded: GMAIL_FAILED, nothing written, and the next try still knows it", async () => {
+    const first = await create({ threadId: THREAD, body: OLD });
+    f.failNext.discardDraft = { reason: "browser busy" };
+    await discard({ id: first.id });
+    f.leftInGmail = OLD; f.calls.length = 0; f.published.length = 0;
+    f.failNext.discardDraft = { reason: "browser busy" };
+    expect((await create({ threadId: THREAD, body: NEW })).code).toBe("GMAIL_FAILED");
+    expect(ran()).toEqual(["createReplyDraft", "discardDraft"]);
+    expect(f.published).toHaveLength(0);
+    f.calls.length = 0;
+    expectReplaced(await create({ threadId: THREAD, body: NEW }));
+  });
+
+  test("a discard Gmail confirmed keeps no text", async () => {
+    const first = await create({ threadId: THREAD, body: OLD });
+    await discard({ id: first.id });
+    expect(leftRows()).toBe(0);
   });
 });
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.15-beta.1
+
+- `createReplyDraft` no longer types into a draft already on the thread, which joined the two texts into one email. It writes nothing and answers that draft's text as `existingDraftBody`.
+
 ## 1.6.14
 
 Needs Flock 0.37.2: Flock checks a send made in a routine or an event run.

@@ -29,7 +29,8 @@
 import type { CardClosedEvent, PlatformContext } from "@flock/app-sdk";
 import { getStore } from "../store";
 import { changeDraft, gmail, withThreadTurn, type OpCtx } from "../ops";
-import { deleteDraft, getDraft, type DraftRecord } from "./records";
+import { sameDraftText } from "./draft-text";
+import { deleteDraft, forgetLeftDraft, getDraft, type DraftRecord } from "./records";
 import { DRAFT_SOURCE_PREFIX, withdrawDraftCard } from "./card";
 import { releaseThreadHold, settleForPress, threadSendInDoubt } from "./send-check";
 
@@ -190,30 +191,6 @@ export function recordSent(draft: DraftRecord, key: string, at = Date.now()): { 
 
 // ---- The approved text (approved-draft.ts) --------------------------------------------------------------------------
 
-/**
- * Same text as far as a draft goes: line endings, trailing spaces, surrounding blank lines and blank-line runs aside
- * (Gmail reads a typed blank line back as two newlines), plus the reply attribution line ("On …, … wrote:") Gmail can
- * leave after the body.
- */
-export function sameDraftText(approved: string, held: string): boolean {
-  const a = normalizeDraftText(approved);
-  const h = normalizeDraftText(held);
-  if (a === h) return true;
-  return h.startsWith(`${a}\n`) && ATTRIBUTION_LINE.test(h.slice(a.length + 1));
-}
-
-const ATTRIBUTION_LINE = /^On [^\n]*wrote:$/;
-
-function normalizeDraftText(text: string): string {
-  return text
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((line) => line.replace(/\s+$/, ""))
-    .join("\n")
-    .replace(/\n{2,}/g, "\n\n")
-    .trim();
-}
-
 type DraftRead = { ok: true; body: string | null } | { ok: false; reason: string };
 
 /** Gmail's text for the draft; body null when Gmail showed none (gone, or its compose did not open in time: never proof
@@ -313,6 +290,7 @@ async function retryPendingDiscard(platform: PlatformContext, id: string): Promi
     if (newer) { drop(); return; }
     const gone = await gmail(platform, "discardDraft", { draftId: p!.draftId }, p!.accountId);
     if (!gone.ok && gone.code !== "DRAFT_NOT_FOUND") throw new Error(`Gmail could not discard draft ${id}: ${gone.reason}`);
+    if (gone.ok) forgetLeftDraft(db, p!.accountId, p!.threadId);
     drop();
   });
 }

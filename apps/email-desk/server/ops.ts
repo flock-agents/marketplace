@@ -14,10 +14,10 @@
 import type { OpHandler, PlatformContext } from "@flock/app-sdk";
 import { getStore } from "./store";
 import {
-  bodyRefusal, draftExistsRefusal, gmailRefusal, notFoundRefusal, personEditedRefusal, updateRefusal,
+  bodyRefusal, draftExistsRefusal, gmailDraftRefusal, gmailRefusal, notFoundRefusal, personEditedRefusal, updateRefusal,
   sendUnconfirmedRefusal, voiceLearningRefusal, type DraftAuthor, type DraftRefusal,
 } from "./drafts/rules";
-import { deleteDraft, draftStatus, getDraft, lockDraft, openDraftForThread, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
+import { deleteDraft, draftStatus, forgetLeftDraft, getDraft, leftDraftId, lockDraft, openDraftForThread, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
 import { answeredMessage, publishDraftCard, withdrawDraftCard } from "./drafts/card";
 import { sendDraft } from "./drafts/send";
 import { addressingForDraft, composedReplyOf, confirmedByWrite } from "./drafts/addressing";
@@ -163,6 +163,31 @@ async function gmailDraftBody(platform: PlatformContext, draft: DraftRecord): Pr
   return { ok: true, body: read.body };
 }
 
+interface ReplyDraftWrite {
+  draftId?: unknown; draftMessageId?: unknown; bodyAsSaved?: unknown; reason?: unknown; replyMode?: unknown; reply?: unknown;
+  newestMessage?: unknown;
+  /** Gmail opened a draft already on the thread instead of an empty reply: its text. Nothing was written. */
+  existingDraftBody?: unknown;
+}
+
+/** Gmail's reply draft. When Gmail still holds a draft this app left on the thread, that one is discarded and the reply
+ *  written afresh, so its recipients are the thread's now. Any other draft there is the person's: refused, untouched. */
+async function writeReplyDraft(
+  platform: PlatformContext, accountId: string, threadId: string, params: Record<string, unknown>,
+): Promise<Gmail<ReplyDraftWrite> | DraftRefusal> {
+  const write = () => gmail<ReplyDraftWrite>(platform, "createReplyDraft", params, accountId);
+  const existingIn = (w: Gmail<ReplyDraftWrite>) => (w.ok && typeof w.data?.existingDraftBody === "string" ? w.data.existingDraftBody : null);
+  const first = await write();
+  const existing = existingIn(first);
+  if (existing === null) return first;
+  const leftId = leftDraftId(getStore(), accountId, threadId, existing);
+  if (!leftId) return gmailDraftRefusal();
+  const gone = await gmail(platform, "discardDraft", { draftId: leftId }, accountId);
+  if (!gone.ok) return gmailRefusal("remove an old draft on this thread", gone.reason);
+  const second = await write();
+  return existingIn(second) === null ? second : gmailDraftRefusal();
+}
+
 async function writeNewDraft(accountId: string, threadId: string, body: string, why: string | null, ctx: OpCtx): Promise<{ id: string } | DraftRefusal> {
   const db = getStore();
   // A send on this thread whose outcome is unknown holds it (ruling R33), before anything reads a draft as gone and with
@@ -189,8 +214,8 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
   // Gmail's own Reply all sets who the reply reaches; the skill still asks for a `to` and a subject.
   const params: Record<string, unknown> = { threadId, to: answered?.address || answered?.from || "", body };
   if (answered?.subject) params.subject = answered.subject;
-  const written = await gmail<{ draftId?: unknown; draftMessageId?: unknown; bodyAsSaved?: unknown; reason?: unknown; replyMode?: unknown; reply?: unknown; newestMessage?: unknown }>(
-    ctx.platform, "createReplyDraft", params, accountId);
+  const written = await writeReplyDraft(ctx.platform, accountId, threadId, params);
+  if ("error" in written) return written;
   let ids: { draftId: string; draftMessageId: string } | null = null;
   if (written.ok && str(written.data?.draftId)) ids = { draftId: str(written.data.draftId), draftMessageId: str(written.data.draftMessageId) };
   // A write that timed out, or saved without showing its id, may still have landed: ask Gmail before a retry writes a second.
@@ -304,6 +329,7 @@ export async function removeDraft(
       log(`[email-desk] Gmail could not discard draft ${draft.id} (${gone.reason}); its record and card are gone anyway`);
     }
     deleteDraft(db, draft.id);
+    if (gone.ok) forgetLeftDraft(db, draft.accountId, draft.threadId);
     // The person's own discard says it did not go: the thread's hold is released (R34).
     if (opts.byPerson) releaseThreadHold(draft.accountId, draft.threadId);
     return null;

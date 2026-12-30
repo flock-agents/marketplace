@@ -31,6 +31,22 @@ export const REPLY_CONTROL_SELECTOR = `[aria-label="Reply"],[aria-label="Reply a
 /** The inline reply's editor. */
 export const REPLY_EDITOR_SELECTOR = `div[aria-label*="Message"][contenteditable=true]`;
 
+/**
+ * In-page: the open reply editor's HTML when it already holds someone's text, else "". Gmail's Reply reopens a
+ * draft left on the thread instead of an empty reply, and typing there joins the two texts (live 2026-12-29).
+ * Gmail's own signature and quoted history are not text anyone wrote for this reply.
+ */
+export const HELD_DRAFT_EXPR = `(function(){
+  var editor = document.querySelector(${JSON.stringify(REPLY_EDITOR_SELECTOR)});
+  if (!editor) return '';
+  var own = editor.cloneNode(true);
+  own.querySelectorAll('.gmail_signature, .gmail_signature_prefix, .gmail_quote, .gmail_quote_container').forEach(function (el) { el.remove(); });
+  var written = (own.textContent || '').replace(/[\\s\\u200b\\ufeff]+/g, '') || own.querySelector('img');
+  return written ? editor.innerHTML : '';
+})()`;
+/** Time for Gmail to fill a reopened draft's text in once its editor is on screen. */
+const EDITOR_FILL_MS = 500;
+
 const PROBE_KEY = "__flockUnreadProbe";
 /** Set in the page once the thread view is proven to be ours; every later step checks it. */
 export const THREAD_OPEN_FLAG = "__flockThreadOpen";
@@ -111,8 +127,9 @@ export function parseOpenThread(content: unknown): { probe: string | null; open:
 
 /**
  * Step 2: settle the reply mode (Escape first when the menu held no reply-all item), press plain Reply
- * when that is allowed, and wait for the editor, in one call. Answers `{ settle, editor }`: `settle` is
- * the settle script's own JSON, `editor` whether the reply editor is on screen.
+ * when that is allowed, and wait for the editor, in one call. Answers `{ settle, editor, held }`: `settle` is
+ * the settle script's own JSON, `editor` whether the reply editor is on screen, `held` the text already in it
+ * (HELD_DRAFT_EXPR).
  */
 export function settleReplyActions(settleReplyModeScript: string, menuMissed: boolean, editorWaitMs = 15_000) {
   const editorUp = `!!document.querySelector(${JSON.stringify(REPLY_EDITOR_SELECTOR)})`;
@@ -122,16 +139,17 @@ export function settleReplyActions(settleReplyModeScript: string, menuMissed: bo
     ...(menuMissed ? [{ action: "press", key: "Escape" }] : []),
     ...markThenClick("reply-plain", onlyInOpenThread(settleReplyModeScript, JSON.stringify({ ok: false, message: "the thread did not open" }))),
     { action: "evaluate", script: pollInPageScript(doneExpr, "true", editorWaitMs) },
-    { action: "evaluate", script: `JSON.stringify({ settle: (function(){ try { return JSON.parse(window.${STEP_RESULT_KEY} || "{}"); } catch (e) { return {}; } })(), editor: ${editorUp} })` },
+    { action: "wait", delay: EDITOR_FILL_MS },
+    { action: "evaluate", script: `JSON.stringify({ settle: (function(){ try { return JSON.parse(window.${STEP_RESULT_KEY} || "{}"); } catch (e) { return {}; } })(), editor: ${editorUp}, held: ${HELD_DRAFT_EXPR} })` },
   ];
 }
 
-export function parseSettleReply(content: unknown): { settle: Record<string, any>; editor: boolean } {
+export function parseSettleReply(content: unknown): { settle: Record<string, any>; editor: boolean; held: string } {
   try {
     const v = JSON.parse(typeof content === "string" ? content : "{}") || {};
-    return { settle: v.settle && typeof v.settle === "object" ? v.settle : {}, editor: v.editor === true };
+    return { settle: v.settle && typeof v.settle === "object" ? v.settle : {}, editor: v.editor === true, held: typeof v.held === "string" ? v.held : "" };
   } catch {
-    return { settle: {}, editor: false };
+    return { settle: {}, editor: false, held: "" };
   }
 }
 

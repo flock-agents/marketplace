@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.4.3-beta.1
+
+- A reply is no longer added to the end of an older draft still sitting in Gmail. An old draft Email Desk wrote is replaced; one you wrote or changed is left alone, and your assistant asks you about it. Needs gmail 1.6.15-beta.1.
+
 ## 3.4.2
 
 - Your assistant can name a mailbox by its address as well as its id when it reads a thread or writes a draft, so preparing a reply works the first time.

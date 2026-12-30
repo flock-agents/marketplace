@@ -6,7 +6,7 @@ import { findDash, findPlaceholder } from "../lib/draft-body-check";
 
 export type DraftRefusalCode =
   | "DRAFT_EXISTS" | "PLACEHOLDER" | "QUALITY" | "VOICE_LEARNING" | "NOT_DESK_THREAD" | "UNKNOWN_ACCOUNT"
-  | "PERSON_EDITED" | "SENT" | "NOT_FOUND" | "GMAIL_FAILED" | "SEND_UNCONFIRMED";
+  | "PERSON_EDITED" | "SENT" | "NOT_FOUND" | "GMAIL_FAILED" | "SEND_UNCONFIRMED" | "GMAIL_DRAFT";
 
 export interface DraftRefusal {
   error: string;
@@ -50,6 +50,12 @@ export function bodyRefusal(body: unknown, by: DraftAuthor): DraftRefusal | null
 export function draftExistsRefusal(existingId: string): DraftRefusal {
   return refuse("DRAFT_EXISTS",
     `A draft for this thread exists: ${existingId}. Nothing new was written. To change it, call update_draft with that id.`);
+}
+
+/** Gmail holds a draft on the thread that this app did not write, or that the person changed. */
+export function gmailDraftRefusal(): DraftRefusal {
+  return refuse("GMAIL_DRAFT",
+    "Gmail already has a draft on this thread that the person wrote or changed, so it was left alone and nothing was written. Ask them to send it or delete it in Gmail, then try again.");
 }
 
 /** The mailbox's voice is still being learned (spec §5.2): nothing was written; try again at `until` (the crawl's cap, so

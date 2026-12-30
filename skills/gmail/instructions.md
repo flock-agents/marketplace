@@ -160,6 +160,9 @@ Returns `{ draftId, threadId, bodyAsSaved, replyMode }`.
   with `draft_exists_use_update` and writes nothing.
 - A draft the owner deleted in Gmail, or that you discarded, no longer counts:
   the next `createReplyDraft` writes a new one.
+- `{ draftId: null, existingDraftBody }` means Gmail already holds a draft on this
+  thread and NOTHING was written. It may be the person's own: show them its text and
+  ask what to do with it. Never change or discard it unasked.
 - A reply always goes to everyone on the thread (Reply all). If Gmail's Reply
   all cannot be opened, the call fails with `draft_not_reply_all` and nothing
   is written. Tell the user; never retry it as a new message with `createDraft`.
