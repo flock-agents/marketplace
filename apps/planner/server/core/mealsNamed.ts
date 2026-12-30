@@ -1,7 +1,9 @@
 // Which meals a family has, from what they say (owner, 29 Dec; live 28 Dec: "And protein packed dinner" was kept as a wish for
 // Dinner, no Dinner was on the family's meals, and none was ever planned). Two rules:
 // - everyone has Breakfast, Lunch and Dinner once the first plan is made, except one they asked to leave out or eat elsewhere;
-// - a wish for a meal the family does not have yet ("something light for evening snack") adds that meal.
+// - a wish for a meal the family does not have yet ("something light for evening snack") adds that meal. In the setup the read
+//   writes that meal itself (read.ts); here is the same for the fields the Butler sends (planner_tell, planner_update_plan), which
+//   no model reads. Adding a meal plans nothing: the Butler asks for that with planner_update_plan (owner, 21 and 30 Dec).
 import type { Household, RoutineMeal } from "./types";
 
 const MAIN = ["Breakfast", "Lunch", "Dinner"];
@@ -21,8 +23,7 @@ export function slotFor(meals: readonly RoutineMeal[], name: string): RoutineMea
 
 /** When a meal other than the main three is eaten, when nobody said. */
 const timeOf = (name: string): string => (/morning|brunch|school|recess/i.test(name) ? "11:00" : /bed|night/i.test(name) ? "21:00" : "17:00");
-/** Not a wish for a meal: "no evening snack", and "meals" or "every meal", which name none. */
-const REFUSES = /^\s*(no|never|not|don'?t|do not|without|skip|avoid|stop)\b/i;
+/** "meals" or "every meal" name no one meal. */
 const NO_MEAL = /^(all|any|every|each)?\s*(meals?|food|day)?$/i;
 
 /** The names of the meals `now` has and `had` did not: new ones, ones for more dates, ones that became every day. */
@@ -32,10 +33,10 @@ export const mealsAdded = (had: readonly RoutineMeal[], now: readonly RoutineMea
 }).map((m) => m.name);
 
 /** The left-out meals ("breakfast") a wish asks for after all: they are planned again. */
-export const wishedBack = (left: readonly string[], text: string, meals: readonly string[]): string[] =>
-  REFUSES.test(text) ? [] : left.filter((l) => meals.some((m) => low(m) === low(l)));
+export const wishedBack = (left: readonly string[], meals: readonly string[]): string[] =>
+  left.filter((l) => meals.some((m) => low(m) === low(l)));
 
-export type Wish = { text: string; meals: string[]; /** A person's own wish: their node id; null: the family's. */ person: string | null; /** Only these dates; none: every day. */ dates?: string[] };
+export type Wish = { meals: string[]; /** A person's own wish: their node id; null: the family's. */ person: string | null; /** Only these dates; none: every day. */ dates?: string[] };
 
 /** The meals with one more for every meal a wish names that is not there. A person's own snack is for them alone, and another
  *  person's wish for it brings them to it; a main meal is always the family's. `added`: the names of the new ones. */
@@ -43,7 +44,6 @@ export function withWishedMeals(meals: RoutineMeal[], wishes: readonly Wish[]): 
   let out = meals;
   const added: string[] = [];
   for (const w of wishes) {
-    if (REFUSES.test(w.text)) continue;
     for (const raw of w.meals) {
       const name = raw.trim();
       if (NO_MEAL.test(name)) continue;

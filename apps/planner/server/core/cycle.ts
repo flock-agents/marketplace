@@ -1,7 +1,7 @@
 // The one cycle, behind every write of meaning: a message from the family (update, feedback, setup) is read into the household
 // model, and when meals are planned the plan is checked against it and fixed; a range is planned the same way. Each run returns
 // its trace (the steps it took), so tests can hold the single pipeline.
-import { mealsAdded, wishedBack, withWishedMeals } from "./mealsNamed";
+import { mealsAdded, slotFor, wishedBack, withWishedMeals } from "./mealsNamed";
 import { PLAN_DAYS_MAX } from "../db/constants";
 import { norm } from "./catalog";
 import { findDishes, offeredFound, optionOf, optionsSay, peopleFor, targetOfNeed, type FoundDish, type MealOption } from "./find";
@@ -904,39 +904,42 @@ export function cycle(d: CycleDeps) {
     d.households.save({ ...cur, setup: { ...cur.setup, nutritionAsk: { ...open, sent: true } } }, "app");
     return carries ? r : { ...r, facts: { ...r.facts, ask: [...r.facts.ask, { id: NUTRITION_ASK_ID, text: open.text }] } };
   }
-  /** A meal asked for on some dates that the family does not have ("a light snack today"): added for those dates only and planned,
-   *  so the change below has a meal to change (mealsNamed.ts). */
-  async function addAsked(u: PlanUpdate, today: string): Promise<void> {
+  /** A meal asked for on some dates that the family does not have ("a light snack today"): added for those dates only
+   *  (mealsNamed.ts), and planned by the change below. Answers the names added. */
+  function addAsked(u: PlanUpdate, today: string): string[] {
     const cur = d.households.load();
-    if (!cur.setup.firstPlan) return;
+    if (!cur.setup.firstPlan) return [];
     const asked = u.meals.filter((t) => t.date >= today && t.date < addDays(today, AHEAD_DAYS));
     const names = [...new Set(asked.map((t) => t.meal.trim().toLowerCase()))];
-    const { meals, added } = withWishedMeals(cur.household.routine.meals, names.map((n) => ({ text: u.change, meals: [n], person: null,
+    const { meals, added } = withWishedMeals(cur.household.routine.meals, names.map((n) => ({ meals: [n], person: null,
       dates: [...new Set(asked.filter((t) => t.meal.trim().toLowerCase() === n).map((t) => t.date))].sort() })));
-    if (!added.length) return;
-    const setup = broughtBack(cur.setup, wishedBack(skippedMealsOf(cur.setup), u.change, added));
+    if (!added.length) return [];
+    const setup = broughtBack(cur.setup, wishedBack(skippedMealsOf(cur.setup), added));
     d.households.save({ ...cur, setup, household: { ...cur.household, routine: { ...cur.household.routine, meals } } }, "app");
     d.log(`update_plan: ${added.join(", ")} added for the dates asked`);
-    for (const name of added)
-      for (const date of [...new Set(asked.filter((t) => t.meal.trim().toLowerCase() === name.toLowerCase()).map((t) => t.date))].sort())
-        await rangeRun(date, 1, { fillOnly: true, quiet: true, only: name });
+    return added;
   }
   async function updateFor(u: PlanUpdate): Promise<UpdatePlanResult> {
     lastRun = { portions: [] };
     const today = d.today();
-    await addAsked(u, today);
+    const added = addAsked(u, today);
     const ahead = d.plans.list(today, addDays(today, AHEAD_DAYS - 1));
     const stored = d.households.load();
-    const keys = new Set(ahead.map(mealKey));
+    const keys = new Set(ahead.map(mealKey)), slots = stored.household.routine.meals;
     // A meal named in chat overrides its Week-page edit (fix round 6, ruling 8): only a past one is left out, and one not planned.
     // Named in any case ("lunch"): live, 24 Dec, it was answered as not planned and nothing changed.
-    const asked = u.meals.map((t) => ({ ...t, meal: ahead.find((m) => m.date === t.date && m.meal.trim().toLowerCase() === t.meal.trim().toLowerCase())?.meal ?? t.meal }));
-    const named = asked.filter((t) => keys.has(mealKey(t)));
+    const asked = u.meals.map((t) => ({ ...t, meal: ahead.find((m) => m.date === t.date && m.meal.trim().toLowerCase() === t.meal.trim().toLowerCase())?.meal ?? slotFor(slots, t.meal)?.name ?? t.meal }));
+    // A meal with nothing planned yet is planned here too when its day is planned (one tell just added), or was added just now;
+    // any other is planned with its day.
+    const fresh = new Set(asked.filter((t) => t.date >= today && !keys.has(mealKey(t)) && (added.includes(t.meal) || ahead.some((m) => m.date === t.date))
+      && slotDays(slots, t.date, 1).some((x) => x.meal === t.meal)).map(mealKey));
+    const named = asked.filter((t) => keys.has(mealKey(t)) || fresh.has(mealKey(t)));
     const facts = noFacts();
     // A meal they named that is left out is said, with why (review 2 M2): never left to read as changed.
     for (const t of asked.filter((t) => !named.includes(t))) facts.notes.push(namedLeftOut(t, t.date < today ? "past" : "not planned"));
     if (!named.length) { d.log("update_plan: no meal named is planned ahead, nothing planned"); return { ok: true, facts }; }
-    const before = ahead.map(asPlanned);
+    // A meal planned here for the first time had no dishes before: it is told as changed.
+    const before = [...ahead.map(asPlanned), ...named.filter((t) => fresh.has(mealKey(t))).map((t): PlannedMeal => ({ date: t.date, meal: t.meal, status: "cook", dishes: [], plates: [] }))];
     const trace: string[] = [];
     let done: Awaited<ReturnType<typeof planRun>>;
     try {
@@ -993,9 +996,11 @@ export function cycle(d: CycleDeps) {
       const text = p.kind === "never" && !/^(no|never)\b/i.test(p.what) ? `no ${p.what}` : p.what;
       changes = { needs: { upsert: [{ node: node.id, text, meals: p.meals, hard: p.kind !== "wish", said }] } };
     }
-    const household = applyChanges(h, changes, today);
-    // One they left out at the start ("only plan dinner") is planned again once they ask for something there.
-    const back = p.kind === "target" ? [] : wishedBack(skippedMealsOf(stored.setup), p.what, p.kind === "never" ? [] : p.meals);
+    // Something wanted at a meal they do not have adds that meal; one they left out at the start ("only plan dinner") is theirs again.
+    const wanted = p.kind === "wish" || p.kind === "always" ? p.meals : [];
+    const saved = applyChanges(h, changes, today);
+    const household = { ...saved, routine: { ...saved.routine, meals: withWishedMeals(saved.routine.meals, [{ meals: wanted, person: node.kind === "person" ? node.id : null }]).meals } };
+    const back = wishedBack(skippedMealsOf(stored.setup), wanted);
     d.households.save({ ...stored, household, setup: broughtBack(stored.setup, back) }, by);
     const added = [...new Set([...mealsAdded(h.routine.meals, household.routine.meals), ...household.routine.meals.filter((m) => back.includes(m.name.toLowerCase())).map((m) => m.name)])];
     const ids = new Set(allNeeds(household).filter((n) => !allNeeds(h).some((x) => x.id === n.id && JSON.stringify(x) === JSON.stringify(n))).map((n) => n.id));
@@ -1982,7 +1987,7 @@ export function cycle(d: CycleDeps) {
    *  Waits only for the setup's first plan: with none yet it plans nothing (the setup's own first plan comes first). Once the
    *  first plan exists, the days after it are planned whether or not the family has answered it (owner, 15 Dec: a first plan
    *  nobody answered left the rest of its week empty); their OK then shows those days (tell, step 2). */
-  async function topUp(from: string, days: number, opts: { fromMinute?: number | null; /** Only this meal (one just added). */ only?: string } = {}): Promise<TopUpResult> {
+  async function topUp(from: string, days: number, opts: { fromMinute?: number | null } = {}): Promise<TopUpResult> {
     const stored = d.households.load();
     const today = d.today();
     if (!stored.setup.firstPlan) {
@@ -1994,7 +1999,7 @@ export function cycle(d: CycleDeps) {
     const settled = settledMeals(d.plans.list(from, to));
     const skipped = new Set(skippedMealsOf(stored.setup));
     const slots = stored.household.routine.meals;
-    const meals = slotDays(slots, from, days).filter((t) => t.date >= today && !settled.has(mealKey(t).toLowerCase()) && !skipped.has(t.meal.trim().toLowerCase()) && !(opts.only && t.meal.toLowerCase() !== opts.only.toLowerCase())
+    const meals = slotDays(slots, from, days).filter((t) => t.date >= today && !settled.has(mealKey(t).toLowerCase()) && !skipped.has(t.meal.trim().toLowerCase())
       && !(opts.fromMinute != null && t.date === today && mealMinutes(slots, t.meal) < opts.fromMinute));
     const empty = [...new Set(meals.map((t) => t.date))].sort();
     if (!empty.length) return { ok: true, filled: [], skipped: "nothing_missing" };
@@ -2006,7 +2011,7 @@ export function cycle(d: CycleDeps) {
     }
     const filled: string[] = [];
     for (const r of runs) {
-      const done = await rangeRun(r.from, r.days, { fillOnly: true, quiet: true, ...(opts.only ? { only: opts.only } : {}), fromMinute: r.from === today ? opts.fromMinute ?? null : null });
+      const done = await rangeRun(r.from, r.days, { fillOnly: true, quiet: true, fromMinute: r.from === today ? opts.fromMinute ?? null : null });
       if (!done.ok) {
         if (done.code === "nothing_to_fill") continue;
         d.log(`top-up: ${r.from} for ${r.days} day(s) not planned (${done.code})`);

@@ -20,6 +20,8 @@ import { portionPeople } from "./numbers";
 import { dishKey } from "./shapes";
 import { namedTree, ownerName } from "./render";
 import { askingIds, FIRST_PLAN_DAYS, FIRST_PLAN_LEAD_HOURS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
+import { mealMinutes, slotDays } from "./slots";
+import { mealDaysText } from "./edits";
 import { sendTo } from "./sendTo";
 import { namesShopApp, personOf, planningAdults, spouseReached } from "./grocery";
 import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
@@ -106,7 +108,7 @@ export const BACK_SAY = "Those meals are planned again. `back` have their earlie
 export const UPDATE_SAY = " From now on, a meal they only don't want planned goes to planner_skip_meals, not here: at once, and for days not planned yet too.";
 export const EATING_SAY = "Saved, for the days not planned yet too. `meals` are the planned meals it touches; their dishes are as they were. `cannot_have` are dishes there that go against that person's rules, left off their plate: tell the family that, with the day. `no_dishes` are meals they are home for with nothing cooked. Nothing was planned again: whether anything needs planner_update_plan is yours to decide.";
 /** planner_tell's answer for a preference saved (owner, 21 Dec): `breaks` are planned meals the rule just saved breaks. */
-export const ADDED_SAY = "`added` are meals the family did not have, now on their plan. Say it in one short message: the meal, its `days`, its time, who it is for, and its first dish and day; with not_planned_yet, that its dishes come with the next morning's plan. Ask nothing.";
+export const ADDED_SAY = "`added` are meals the family did not have, now saved as theirs. Nothing is planned for them yet: before you reply, call planner_update_plan with their words as the change and every `to_plan` entry as its meals. Then tell the family in one short message: the meal, its `days`, its time, who it is for, and its first dish and day from that answer. Never say it is planned before that call has answered. With `to_plan` empty, call nothing: its dishes come with the plan of its days. Ask nothing.";
 export const BREAKS_SAY = "`breaks` are planned meals that go against the rule just saved. Nothing in the plan changed. Tell the family, and change them with planner_update_plan only if they want that.";
 
 /** Before the first plan: what the planner kept, for the Butler only and never read back (setup skill), with no "Saved" (owner 18
@@ -428,8 +430,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     if (body.kind !== undefined) {
       const r = await d.cycle.savePreference(preferenceOf(body), by);
       if (!r.ok) return refuse(r.reason);
-      if (r.added.length) return { body: { ok: true, saved: r.saved, added: await addedMeals(r.added), added_say: ADDED_SAY } };
-      return { body: { ok: true, saved: r.saved, ...(r.breaks.length ? { breaks: r.breaks, breaks_say: BREAKS_SAY } : {}) } };
+      return { body: { ok: true, saved: r.saved, ...(r.added.length ? { added: newMeals(r.added), added_say: ADDED_SAY } : {}), ...(r.breaks.length ? { breaks: r.breaks, breaks_say: BREAKS_SAY } : {}) } };
     }
     const named = tellLines(b);
     if (!named.length) refuse("lines is required: [{ id?, text, who? }], what the family said, word for word");
@@ -437,27 +438,25 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     // After the first plan nothing is asked as setup (owner, 17 Dec): a question of the read's is asked as in a finished home.
     const setupDone = !!before.doneAt || !!before.firstPlan;
     const r = await d.cycle.message(named, { by });
-    // Once the first plan is made, a meal these lines added is planned now too, as one saved with who and what is.
-    const added = before.firstPlan && r.ok ? mealsAdded(had.routine.meals, d.households.load().household.routine.meals) : [];
-    const planned = added.length ? await addedMeals(added) : [];
     const out = await answer(r, setupDone, named);
-    return planned.length ? { ...out, body: { ...(out.body as object), added: planned, added_say: ADDED_SAY } } : out;
+    // Once the first plan is made, a meal these lines added is told to the Butler, to plan next.
+    const added = before.firstPlan && r.ok ? mealsAdded(had.routine.meals, d.households.load().household.routine.meals) : [];
+    return added.length ? { ...out, body: { ...(out.body as object), added: newMeals(added), added_say: ADDED_SAY } } : out;
   });
-  /** Meals just added to the family's (a wish for one they did not have): planned now for the days ahead, and what they became. */
-  const addedMeals = async (names: string[]) => {
-    const now = householdClock(d.now()), today = todayStr(now);
-    // Only these meals: their other days wait for the OK to the first plan, or the next morning. One asked for today by name ("a
-    // light snack today") is planned however near it is.
-    for (const name of names) {
-      const slot = d.households.load().household.routine.meals.find((m) => m.name === name);
-      await d.cycle.topUp(today, 7, { only: name, fromMinute: now.getHours() * 60 + now.getMinutes() + (slot?.dates?.includes(today) ? 0 : FIRST_PLAN_LEAD_HOURS * 60) });
-    }
-    const { household } = d.households.load(), plan = d.plans.list(today, addDays(today, 6));
+  /** Meals just saved as the family's (a wish for one they did not have): what they are, and `to_plan`, their days among those the
+   *  plan already covers. Nothing is planned here: that is the Butler's next call (planner_update_plan; owner, 30 Dec). */
+  const newMeals = (names: string[]) => {
+    const now = householdClock(d.now()), today = todayStr(now), soon = now.getHours() * 60 + now.getMinutes() + FIRST_PLAN_LEAD_HOURS * 60;
+    const { household } = d.households.load(), slots = household.routine.meals;
+    const plan = d.plans.list(today, addDays(today, 13)), covered = new Set(plan.map((m) => m.date));
     return names.map((name) => {
-      const slot = household.routine.meals.find((m) => m.name === name), next = plan.find((m) => m.meal === name && m.dishes.length);
-      const who = (slot?.for ?? []).map((id) => household.tree.find((n) => n.id === id)?.name ?? id);
-      return { meal: name, days: slot?.dates?.length ? slot.dates.join(", ") : "every day", ...(slot?.time ? { time: slot.time } : {}), for: who.length ? who.join(", ") : "everyone",
-        ...(next ? { first: { date: next.date, dishes: next.dishes } } : { not_planned_yet: true }) };
+      const slot = slots.find((m) => m.name === name)!;
+      const who = (slot.for ?? []).map((id) => household.tree.find((n) => n.id === id)?.name ?? id);
+      // One asked for by its date is planned however near it is.
+      const toPlan = slotDays(slots, today, 14).filter((t) => t.meal === name && !t.off && !plan.some((m) => m.date === t.date && m.meal === name)
+        && (slot.dates?.includes(t.date) || (covered.has(t.date) && !(t.date === today && mealMinutes(slots, name) < soon))));
+      return { meal: name, days: slot.dates?.length ? slot.dates.join(", ") : mealDaysText(slot.weekdays), ...(slot.time ? { time: slot.time } : {}), for: who.length ? who.join(", ") : "everyone",
+        to_plan: toPlan.map(({ date, meal }) => ({ date, meal })) };
     });
   };
   /** A preference's fields, checked: who, what and a kind; a target's nutrient, a positive amount and its bound. */

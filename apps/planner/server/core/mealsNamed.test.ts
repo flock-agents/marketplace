@@ -12,42 +12,50 @@ function home(meals = [slot("Lunch"), slot("Breakfast")]): Household {
   const top = e.tree.length ? e.tree : [{ id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [] }];
   return { ...e, tree: [...top, node("self", "Me"), node("naveen", "Naveen")] as any, routine: { ...e.routine, meals: meals as any } };
 }
-const wish = (h: Household, text: string, meals: string[], who = "household", more = {}) =>
-  applyChanges(h, { needs: { upsert: [{ node: who, text, meals, hard: false, said: { quote: text, by: "Asha", on: TODAY }, ...more }] } } as any, TODAY);
+/** What the app does with the fields the Butler sends: who, meals, and dates when a day was named. */
+const wish = (h: Household, meals: string[], person: string | null = null, dates?: string[]): Household =>
+  ({ ...h, routine: { ...h.routine, meals: withWishedMeals(h.routine.meals, [{ meals, person, ...(dates ? { dates } : {}) }]).meals } });
+const read = (h: Household, slot: object) => applyChanges(h, { routine: { slots: { upsert: [slot] } } } as any, TODAY);
 const names = (h: Household) => h.routine.meals.map((m) => m.name);
 
 describe("a wish for a meal they do not have adds it", () => {
-  it("live 28 Dec: 'And protein packed dinner' adds Dinner, every day, and keeps the wish", () => {
-    const h = wish(home(), "Protein packed dinner", ["Dinner"]);
-    expect(names(h)).toEqual(["Lunch", "Breakfast", "Dinner"]);
-    expect(h.routine.meals[2]).toMatchObject({ weekdays: [] });
-    expect(h.tree.find((n) => n.kind === "household")!.needs.map((n) => n.text)).toEqual(["Protein packed dinner"]);
-  });
-  it("'I want something light for evening snack': every day, at 17:00, for them alone; another person's joins; the family's opens it", () => {
-    const mine = wish(home(), "something light", ["evening snack"], "self");
-    expect(mine.routine.meals[2]).toMatchObject({ name: "Evening snack", time: "17:00", for: ["self"] });
-    const both = wish(mine, "fruit", ["Snack"], "naveen");
+  it("every day, at 17:00, for them alone; another person's joins; the family's opens it", () => {
+    const mine = wish(home(), ["evening snack"], "self");
+    expect(mine.routine.meals[2]).toMatchObject({ name: "Evening snack", time: "17:00", for: ["self"], weekdays: [] });
+    const both = wish(mine, ["Snack"], "naveen");
     expect(names(both)).toEqual(["Lunch", "Breakfast", "Evening snack"]);
     expect(both.routine.meals[2]!.for).toEqual(["self", "naveen"]);
-    expect(wish(mine, "something light", ["Evening snack"]).routine.meals[2]!.for).toBeUndefined();
+    expect(wish(mine, ["Evening snack"]).routine.meals[2]!.for).toBeUndefined();
   });
-  it("a main meal is the family's, whoever asked", () => expect(wish(home(), "more protein", ["Dinner"], "self").routine.meals[2]!.for).toBeUndefined());
+  it("a main meal is the family's, whoever asked", () => expect(wish(home(), ["Dinner"], "self").routine.meals[2]!.for).toBeUndefined());
   it("today only: that date; asked for every day later, every day", () => {
-    const day = wish(home(), "something light", ["Evening snack"], "household", { from: TODAY, to: TODAY });
+    const day = wish(home(), ["Evening snack"], null, [TODAY]);
     expect(day.routine.meals[2]!.dates).toEqual([TODAY]);
-    expect(wish(day, "something light", ["Evening snack"]).routine.meals[2]!.dates).toBeUndefined();
+    expect(wish(day, ["Evening snack"]).routine.meals[2]!.dates).toBeUndefined();
   });
-  it("a refusal, no meal at all, or a meal they have adds nothing", () => {
-    for (const [t, m] of [["no evening snack", ["Evening snack"]], ["no sweets", ["Snack"]], ["less oil", []], ["less oil", ["every meal"]], ["more veg", ["lunch"]], ["dry food", ["Lunch box"]]] as const)
-      expect(names(wish(home(), t, [...m]))).toEqual(["Lunch", "Breakfast"]);
+  it("no meal at all, or a meal they have, adds nothing", () => {
+    for (const m of [[], ["every meal"], ["lunch"], ["Lunch box"]]) expect(names(wish(home(), m))).toEqual(["Lunch", "Breakfast"]);
   });
   it("a special dinner is not Dinner, and a morning snack is not the evening one", () => {
-    expect(names(wish(home([slot("Festival dinner")]), "light", ["Dinner"]))).toEqual(["Festival dinner", "Dinner"]);
-    expect(withWishedMeals([slot("Evening snack")] as any, [{ text: "fruit", meals: ["Morning snack"], person: null }]).added).toEqual(["Morning snack"]);
+    expect(names(wish(home([slot("Festival dinner")]), ["Dinner"]))).toEqual(["Festival dinner", "Dinner"]);
+    expect(withWishedMeals([slot("Evening snack")] as any, [{ meals: ["Morning snack"], person: null }]).added).toEqual(["Morning snack"]);
   });
-  it("a meal taken away in the same change stays away", () => {
-    const h = applyChanges(home([slot("Lunch"), slot("Dinner")]), { needs: { upsert: [{ node: "household", text: "light", meals: ["Dinner"], hard: false }] }, routine: { slots: { remove: ["dinner"] } } } as any, TODAY);
-    expect(names(h)).toEqual(["Lunch"]);
+});
+
+describe("a meal the read writes is saved as it wrote it", () => {
+  const today = () => home([slot("Lunch"), slot("Evening snack", { id: "evening-snack", for: ["self"], dates: [TODAY] })]);
+  const ALL = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  it("a snack one person had today, wanted by all every day, is every day and everyone's", () => {
+    const s = read(today(), { name: "Evening snack", for: ["household"], weekdays: ALL, dates: [] }).routine.meals[1]!;
+    expect(s.dates).toBeUndefined();
+    expect(s.for ?? []).toEqual([]);
+    expect(s.weekdays).toEqual(ALL);
+  });
+  it("a change that says no days keeps its dates", () =>
+    expect(read(today(), { name: "Evening snack", usual: "fruit", weekdays: [], dates: [] }).routine.meals[1]!.dates).toEqual([TODAY]));
+  it("a wish with no meal written adds none: the read is the one to write it", () => {
+    const h = applyChanges(home(), { needs: { upsert: [{ node: "self", text: "light", meals: ["Evening snack"], hard: false }] } } as any, TODAY);
+    expect(names(h)).toEqual(["Lunch", "Breakfast"]);
   });
 });
 

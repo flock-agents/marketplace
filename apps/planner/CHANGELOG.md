@@ -3,7 +3,7 @@
 ## 5.9.2-beta.1
 
 - The first plan has breakfast, lunch and dinner, except a meal the family left out, does not eat or eats out. A family that asks for one meal only ("planning dinner meals") gets that one. Before, a meal the setup did not read as theirs was never planned.
-- A wish for something at a meal the family does not have adds that meal: "I want something light for evening snack" is an evening snack every day for that person, "for us" is for everyone, "a light snack today" is today only, "no evening snack" adds nothing. It is planned at once, and the answer of `tell` lists it in `added`. A meal left out at the start comes back the same way.
+- A wish for something at a meal the family does not have adds that meal: "I want something light for evening snack" is an evening snack every day for that person, "for us" is for everyone, "a light snack today" is today only, "no evening snack" adds nothing. `tell` only saves it and lists it in `added` with the days to plan; `update_plan` then plans it, and nothing else. A meal saved for one day that they now want every day is every day. A meal left out at the start comes back the same way.
 
 ## 5.9.1
 

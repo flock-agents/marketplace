@@ -1,7 +1,5 @@
 // The read's changes applied to the household model: saved as the model gave them (no demotion, no drops). Code only gives a
 // new node or need an id, stamps the day on the family's words, and keeps the JSON in its shape.
-import { addDays } from "../dates";
-import { withWishedMeals, type Wish } from "./mealsNamed";
 import { forIds } from "./presence";
 import { renamedIn, unnamedWords } from "./names";
 import { dishKey, validFill, validShape } from "./shapes";
@@ -202,7 +200,10 @@ function mergeSlot(had: RoutineMeal, u: Partial<RoutineMeal> & { off_drop?: Slot
   const drop = new Set(arr<SlotOff>(u.off_drop).map(k));
   const off = [...(had.off ?? []), ...arr<SlotOff>(u.off)].filter((o, n, all) => !drop.has(k(o)) && all.findIndex((x) => k(x) === k(o)) === n);
   const { off_drop: _d, ...rest } = u;
-  return { ...had, ...rest, off };
+  const next = { ...had, ...rest, off };
+  // Given weekdays and no dates, a slot that was for some dates only is on those weekdays from now on.
+  if (u.weekdays?.length && !u.dates?.length) delete next.dates;
+  return next;
 }
 
 /** The slots after a change. A fill is kept only when valid (else dropped, the slot kept as it was); `fill: null` clears the
@@ -416,17 +417,6 @@ function withNodeNeeds(c: Changes): Changes["needs"] {
   return inNodes.length ? { ...c.needs, upsert: [...arr<Partial<Need> & { node?: string }>(c.needs?.upsert), ...inNodes] } : c.needs;
 }
 
-/** The meals each new wish is for, and whose it is. One said for a date or a stretch is for those dates. */
-function wishesOf(tree: readonly TreeNode[], needs: Changes["needs"]): Wish[] {
-  return arr<Partial<Need> & { node?: string }>(needs?.upsert).filter((n) => strs(n.meals).length).map((n) => {
-    const ref = str(n.node).trim().toLowerCase();
-    const who = tree.find((t) => t.kind === "person" && (t.id.toLowerCase() === ref || t.name.trim().toLowerCase() === ref));
-    const dates: string[] = [];
-    for (let d = str(n.from); d && n.to && d <= n.to && dates.length < 14; d = addDays(d, 1)) dates.push(d);
-    return { text: str(n.text), meals: strs(n.meals), person: who?.id ?? null, ...(dates.length ? { dates } : {}) };
-  });
-}
-
 /** A person already in the tree: by name first (case-insensitive; two relation words count as one name when they are the same
  *  word), then by relation (an id that is that relation, else a name that is that relation's word). Null when none. */
 export function findPerson(tree: readonly TreeNode[], p: { name: string; relation: string }): TreeNode | null {
@@ -489,10 +479,7 @@ const renameNutrition = (n: NonNullable<Changes["nutrition"]>, at: (v: unknown) 
 export function applyChanges(h: Household, c0: Changes, today: string): Household {
   const c = resolvePeople(h.tree, c0);
   const tree = applyNutrition(applyNeeds(applyTree(h.tree, c.tree, today), withNodeNeeds(c), today), c.nutrition, today);
-  const said = applyRoutine(h.routine, c.routine, today);
-  // A wish for a meal they do not have yet adds it (mealsNamed.ts); one taken away in this same change stays away.
-  const gone = new Set(strs(c.routine?.slots?.remove).map((x) => x.toLowerCase()));
-  const routine = { ...said, meals: withWishedMeals(said.meals, wishesOf(tree, withNodeNeeds(c)).map((w) => ({ ...w, meals: w.meals.filter((m) => !gone.has(m.trim().toLowerCase())) }))).meals };
+  const routine = applyRoutine(h.routine, c.routine, today);
   return {
     // Whatever else the household carries (how it was loaded, for the store's save: householdStore.ts) goes with it.
     ...h,
