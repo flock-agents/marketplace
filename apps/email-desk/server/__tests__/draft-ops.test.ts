@@ -406,6 +406,33 @@ describe("create_draft when Gmail still holds a draft on the thread", () => {
     expect(row(out.id)).toMatchObject({ draft_id: "gm-found", body_written: NEW });
   });
 
+  test("a write that landed is ours with the person's signature after it, or its table's divider row gone", async () => {
+    const TABLE = "Hi Asha,\n\n| Day | Time |\n| --- | --- |\n| Tue | 4 pm |";
+    for (const [body, held] of [[NEW, `${NEW}\n\n--\nRavi Rao`], [TABLE, "Hi Asha,\n\n\n| Day | Time |\n\n| Tue | 4 pm |"]]) {
+      db.run("DELETE FROM draft_records");
+      f.failNext.createReplyDraft = { reason: "timeout" };
+      f.gmail.set("gm-found", held!);
+      const out = await create({ threadId: THREAD, body });
+      expect(row(out.id)).toMatchObject({ draft_id: "gm-found", body_written: held });
+    }
+  });
+
+  test("the person's draft that only starts with the same word is not ours", async () => {
+    f.failNext.createReplyDraft = { reason: "timeout" };
+    f.gmail.set("gm-found", "Yes, my own words");
+    expect((await create({ threadId: THREAD, body: "Yes" })).code).toBe("GMAIL_DRAFT");
+  });
+
+  test("a later attempt that cannot see the declined draft discards nothing and is asked again", async () => {
+    const first = await create({ threadId: THREAD, body: OLD });
+    const decline = () => handleCardClosed({ sourceRef: `draft:${first.id}`, outcome: "declined" } as any, { platform: f.platform });
+    f.failNext.discardDraft = { reason: "browser busy" };
+    await expect(decline()).rejects.toThrow("browser busy");
+    f.getDraftQueue.push("blank", "blank"); f.calls.length = 0;
+    await expect(decline()).rejects.toThrow("did not show");
+    expect(ran()).toEqual(["getDraft", "getDraft"]);
+  });
+
   test("a failed write over our own old draft says try again, not that it is the person's", async () => {
     const first = await create({ threadId: THREAD, body: OLD });
     await handleCardClosed({ sourceRef: `draft:${first.id}`, outcome: "expired" } as any, { platform: f.platform });

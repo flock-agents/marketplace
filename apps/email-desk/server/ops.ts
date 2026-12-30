@@ -19,7 +19,7 @@ import {
 } from "./drafts/rules";
 import { deleteDraft, draftStatus, forgetLeftDraft, getDraft, leftDraftId, lockDraft, openDraftForThread, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
 import { answeredMessage, publishDraftCard, withdrawDraftCard } from "./drafts/card";
-import { sameDraftText } from "./drafts/draft-text";
+import { opensWithDraftText } from "./drafts/draft-text";
 import { sendDraft } from "./drafts/send";
 import { addressingForDraft, composedReplyOf, confirmedByWrite } from "./drafts/addressing";
 import { releaseThreadHold, settleUnconfirmedSend, threadSendInDoubt } from "./drafts/send-check";
@@ -231,7 +231,7 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
     if (!ids) return gmailRefusal("save the draft", why);
     const held = await gmailDraftBody(ctx.platform, { draftId: ids.draftId, accountId });
     if (!held.ok || held.body === null) return gmailRefusal("save the draft", why);
-    if (!sameDraftText(saved || body, held.body)) {
+    if (!opensWithDraftText(body, held.body)) {
       return leftDraftId(db, accountId, threadId, held.body) ? gmailRefusal("save the draft", why) : gmailDraftRefusal();
     }
     saved = held.body;

@@ -37,36 +37,24 @@ export interface HeldDraft { html: string; onlyText: boolean }
 /**
  * In-page: the draft the reply editor already holds, or null for an empty reply. Gmail's Reply reopens a draft
  * left on the thread, and typing there joins the two texts (live 2026-12-29). Gmail's own signature and the
- * quoted mail are not the draft's words; an answer typed between the quoted lines is. `onlyText` is false for
- * anything its plain text would not show (an image, an attachment, formatting, a named link, an answer inside
- * the quote), and when the compose around the editor cannot be found.
+ * quoted mail (the block right after its "On ... wrote:" line) are not the draft's words; any other block, and an
+ * answer between the quoted lines, are. `onlyText` is false for anything its plain text would not show (an image,
+ * an attachment, formatting, a named link), for any quoted or indented block (an answer typed inside one cannot be
+ * told from it), and when the compose around the editor cannot be found.
  */
 export const HELD_DRAFT_EXPR = `(function(){
   var editor = document.querySelector(${JSON.stringify(REPLY_EDITOR_SELECTOR)});
   if (!editor) return null;
-  var ownPart = function (el) {
-    el.querySelectorAll('blockquote, .gmail_attr, .gmail_signature, .gmail_signature_prefix').forEach(function (x) { x.remove(); });
-    return el;
-  };
   var words = function (el) { return (el.textContent || '').replace(/[\\s\\u200b\\ufeff]+/g, ''); };
   var compose = editor.parentElement;
   while (compose && !compose.querySelector('[name="to"]')) compose = compose.parentElement;
   var attached = !!compose && !!compose.querySelector('input[name="attach"], .dL .vI, [aria-label^="Attachment:"]');
-  var own = ownPart(editor.cloneNode(true));
+  var own = editor.cloneNode(true);
+  own.querySelectorAll('.gmail_attr + blockquote, .gmail_attr, .gmail_signature, .gmail_signature_prefix').forEach(function (x) { x.remove(); });
   if (!words(own) && !own.querySelector('img') && !attached) return null;
-  var inQuote = false;
-  var quote = editor.querySelector('blockquote');
-  if (quote) {
-    var rest = document.createRange();
-    rest.setStartAfter(quote);
-    rest.setEnd(editor, editor.childNodes.length);
-    var box = document.createElement('div');
-    box.appendChild(rest.cloneContents());
-    inQuote = !!words(ownPart(box));
-  }
   var named = Array.prototype.some.call(own.querySelectorAll('a[href]'), function (a) { return a.getAttribute('href').indexOf(words(a)) < 0; });
-  var rich = !!own.querySelector('img, b, strong, i, em, u, ul, ol');
-  return { html: editor.innerHTML, onlyText: !!compose && !attached && !inQuote && !named && !rich };
+  var rich = !!own.querySelector('img, b, strong, i, em, u, ul, ol') || !!editor.querySelector('blockquote');
+  return { html: editor.innerHTML, onlyText: !!compose && !attached && !named && !rich };
 })()`;
 
 const HELD_DRAFT_MARKER = "FLOCK_DRAFT_HELD";

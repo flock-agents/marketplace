@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-30T05:10:13.645Z",
+  "generatedAt": "2026-12-30T05:14:06.238Z",
   "sourceVersion": "1.6.15-beta.3",
   "sourceTag": "gmail-v1.6.15-beta.3",
   "files": {
@@ -47,7 +47,7 @@
     "scripts/applyLabel.ts": "f822112acef2952e7d955df466b05f7059d22562a0fded1feac54fe9a90e3594",
     "scripts/sendDraft.ts": "99d6e9b8fbe67c3aac37da5c1643a09b5c47d374ecc58bf8b23b4723d931d006",
     "scripts/_searchRead.ts": "eba6c752f1a4f06a2d4808ebd0edd573d27ef4cede3bd50cffdd2205c1ea0dd6",
-    "scripts/_replyDraftSteps.ts": "a0f2bb284e011ec9cc3a39cddd7ddb3607fd1292cfdc2d83be8b2832bdfda9a1",
+    "scripts/_replyDraftSteps.ts": "0633c266b5c2acd578895c59170c2799be1e10184d2d0617dd6b8841d5273396",
     "scripts/createDraft.ts": "097eae24d430f58138b06e53a2227d1bb18eb82956537a3fe436328bb9c5c3e0",
     "scripts/_threadCache.ts": "54870371de9330b7dbc480ab0ead4e57112f16489d911387b0fd8188a6aaaf58",
     "scripts/_printView.ts": "c10284b330fbd9375314c1ac815c8cdef185b8904690ea8fe74e98a5a492d3a1",

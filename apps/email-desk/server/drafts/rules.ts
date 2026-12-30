@@ -52,10 +52,10 @@ export function draftExistsRefusal(existingId: string): DraftRefusal {
     `A draft for this thread exists: ${existingId}. Nothing new was written. To change it, call update_draft with that id.`);
 }
 
-/** Gmail holds a draft on the thread that this app did not write, or that the person changed. */
+/** Gmail holds a draft on the thread that is not provably this app's own, unchanged. */
 export function gmailDraftRefusal(): DraftRefusal {
   return refuse("GMAIL_DRAFT",
-    "Gmail already has a draft on this thread that the person wrote or changed, so it was left alone and nothing was written. Ask them to send it or delete it in Gmail, then try again.");
+    "Gmail already has a draft on this thread that may be the person's own, so it was left alone and nothing was written. Ask them to send it or delete it in Gmail, then try again.");
 }
 
 /** The mailbox's voice is still being learned (spec §5.2): nothing was written; try again at `until` (the crawl's cap, so

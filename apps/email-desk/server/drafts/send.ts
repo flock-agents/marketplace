@@ -293,7 +293,8 @@ async function retryPendingDiscard(platform: PlatformContext, id: string, later:
     if (later && p!.body !== undefined) {
       const now = await gmailDraftBody(platform, p!);
       if (!now.ok) throw new Error(`Gmail could not show draft ${id}: ${now.reason}`);
-      if (now.body !== null && !sameDraftText(p!.body, now.body)) { drop(); return; }
+      if (now.body === null) throw new Error(`Gmail did not show draft ${id}`);
+      if (!sameDraftText(p!.body, now.body)) { drop(); return; }
     }
     const gone = await gmail(platform, "discardDraft", { draftId: p!.draftId }, p!.accountId);
     if (!gone.ok && gone.code !== "DRAFT_NOT_FOUND") throw new Error(`Gmail could not discard draft ${id}: ${gone.reason}`);

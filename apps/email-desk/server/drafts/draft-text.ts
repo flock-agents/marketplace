@@ -12,6 +12,20 @@ export function sameDraftText(approved: string, held: string): boolean {
   return h.startsWith(`${a}\n`) && ATTRIBUTION_LINE.test(h.slice(a.length).trim());
 }
 
+/**
+ * Does Gmail's draft open with exactly what was asked to be written? Its read-back adds the person's signature after the
+ * body and shows a table without its divider row, so whole lines are compared, up to the body's end.
+ */
+export function opensWithDraftText(asked: string, held: string): boolean {
+  const lines = (text: string) => text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !TABLE_DIVIDER.test(l));
+  const want = lines(asked);
+  const have = lines(held);
+  return want.length > 0 && want.every((line, i) => line === have[i]);
+}
+
+/** A Markdown table's divider row: | --- | :---: | */
+const TABLE_DIVIDER = /^\|[\s:|-]*-[\s:|-]*\|$/;
+
 const ATTRIBUTION_LINE = /^On [^\n]*wrote:$/;
 
 function normalizeDraftText(text: string): string {
