@@ -126,6 +126,24 @@ export function setDraftBody(db: Database, id: string, bodyWritten: string, opts
   );
 }
 
+/** Gmail lost this draft: its record no longer names one there (a reply draft's id is its thread's, so a new draft on the
+ *  thread would answer to it), and no press of its card can send. The record holds the text to write again, a person's edit
+ *  included, however the rewrite ends. */
+export function markDraftGone(db: Database, id: string, body: string, byPerson: boolean): void {
+  db.run("UPDATE draft_records SET draft_id = '', body_written = ?, person_edited = CASE WHEN ? THEN 1 ELSE person_edited END WHERE id = ?",
+    [body, byPerson ? 1 : 0, id]);
+}
+
+/** A record as it stands, to put back over the one that took its thread. */
+export function keepRecord(db: Database, id: string): () => void {
+  const row = db.query("SELECT * FROM draft_records WHERE id = ?").get(id) as Record<string, string | number | null> | null;
+  return () => {
+    if (!row) return;
+    const columns = Object.keys(row);
+    db.run(`INSERT OR REPLACE INTO draft_records (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, Object.values(row));
+  };
+}
+
 /** The person changed the draft outside its card (in Gmail): lock it against the agent. */
 export function lockDraft(db: Database, id: string, now = Date.now()): void {
   db.run("UPDATE draft_records SET person_edited = 1, updated_at = ? WHERE id = ?", [now, id]);
@@ -160,10 +178,13 @@ export function forgetLeftDraft(db: Database, accountId: string, threadId: strin
  *  draft may carry Gmail's own "On … wrote:" line); else null (the text is the person's). It is a draft whose row is gone, or one closed because the person answered in Gmail itself. */
 export function leftDraftId(db: Database, accountId: string, threadId: string, gmailBody: string): string | null {
   const closed = getDraftForThread(db, accountId, threadId);
+  // A rewrite that landed though it was reported as failed: exactly the text the record was to be
+  // written with. Anything more in it may be the person's, and is left alone.
+  if (closed && !closed.draftId && sameDraftText(closed.bodyWritten, gmailBody)) return threadId;
   if (closed && !closed.personEdited && sameDraftText(closed.bodyWritten, gmailBody)) return closed.draftId;
   const left = db.query("SELECT draft_id, body FROM left_drafts WHERE account_id = ? AND thread_id = ?")
     .get(accountId, threadId) as { draft_id: string; body: string } | null;
-  return left && sameDraftText(left.body, gmailBody) ? left.draft_id : null;
+  return left && sameDraftText(left.body, gmailBody) ? left.draft_id || threadId : null;
 }
 
 /**
