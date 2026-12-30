@@ -61,6 +61,8 @@ describe("the first plan is made, the setup's last questions are still open: mes
     const r = await h.k.op("tell", { lines: [{ text: "I want something light for evening snack", who: "Riya" }] });
     expect(r.added[0]).toMatchObject({ meal: "Evening snack", days: "every day" });
     expect(h.days("Evening snack")).toHaveLength(7);
+    // Live 30 Dec: only the new meal; the other meals' days still wait for the OK to the first plan.
+    expect(h.names()).toEqual(["Evening snack"]);
   });
 });
 

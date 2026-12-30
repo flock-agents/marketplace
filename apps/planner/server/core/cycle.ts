@@ -917,8 +917,9 @@ export function cycle(d: CycleDeps) {
     const setup = broughtBack(cur.setup, wishedBack(skippedMealsOf(cur.setup), u.change, added));
     d.households.save({ ...cur, setup, household: { ...cur.household, routine: { ...cur.household.routine, meals } } }, "app");
     d.log(`update_plan: ${added.join(", ")} added for the dates asked`);
-    for (const date of [...new Set(asked.filter((t) => added.some((a) => a.toLowerCase() === t.meal.trim().toLowerCase())).map((t) => t.date))].sort())
-      await rangeRun(date, 1, { fillOnly: true, quiet: true });
+    for (const name of added)
+      for (const date of [...new Set(asked.filter((t) => t.meal.trim().toLowerCase() === name.toLowerCase()).map((t) => t.date))].sort())
+        await rangeRun(date, 1, { fillOnly: true, quiet: true, only: name });
   }
   async function updateFor(u: PlanUpdate): Promise<UpdatePlanResult> {
     lastRun = { portions: [] };
@@ -1981,7 +1982,7 @@ export function cycle(d: CycleDeps) {
    *  Waits only for the setup's first plan: with none yet it plans nothing (the setup's own first plan comes first). Once the
    *  first plan exists, the days after it are planned whether or not the family has answered it (owner, 15 Dec: a first plan
    *  nobody answered left the rest of its week empty); their OK then shows those days (tell, step 2). */
-  async function topUp(from: string, days: number, opts: { fromMinute?: number | null } = {}): Promise<TopUpResult> {
+  async function topUp(from: string, days: number, opts: { fromMinute?: number | null; /** Only this meal (one just added). */ only?: string } = {}): Promise<TopUpResult> {
     const stored = d.households.load();
     const today = d.today();
     if (!stored.setup.firstPlan) {
@@ -1993,7 +1994,7 @@ export function cycle(d: CycleDeps) {
     const settled = settledMeals(d.plans.list(from, to));
     const skipped = new Set(skippedMealsOf(stored.setup));
     const slots = stored.household.routine.meals;
-    const meals = slotDays(slots, from, days).filter((t) => t.date >= today && !settled.has(mealKey(t).toLowerCase()) && !skipped.has(t.meal.trim().toLowerCase())
+    const meals = slotDays(slots, from, days).filter((t) => t.date >= today && !settled.has(mealKey(t).toLowerCase()) && !skipped.has(t.meal.trim().toLowerCase()) && !(opts.only && t.meal.toLowerCase() !== opts.only.toLowerCase())
       && !(opts.fromMinute != null && t.date === today && mealMinutes(slots, t.meal) < opts.fromMinute));
     const empty = [...new Set(meals.map((t) => t.date))].sort();
     if (!empty.length) return { ok: true, filled: [], skipped: "nothing_missing" };
@@ -2005,7 +2006,7 @@ export function cycle(d: CycleDeps) {
     }
     const filled: string[] = [];
     for (const r of runs) {
-      const done = await rangeRun(r.from, r.days, { fillOnly: true, quiet: true, fromMinute: r.from === today ? opts.fromMinute ?? null : null });
+      const done = await rangeRun(r.from, r.days, { fillOnly: true, quiet: true, ...(opts.only ? { only: opts.only } : {}), fromMinute: r.from === today ? opts.fromMinute ?? null : null });
       if (!done.ok) {
         if (done.code === "nothing_to_fill") continue;
         d.log(`top-up: ${r.from} for ${r.days} day(s) not planned (${done.code})`);

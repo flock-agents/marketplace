@@ -446,9 +446,12 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   /** Meals just added to the family's (a wish for one they did not have): planned now for the days ahead, and what they became. */
   const addedMeals = async (names: string[]) => {
     const now = householdClock(d.now()), today = todayStr(now);
-    // Asked for today by name ("a light snack today"): today's is planned however near it is.
-    const named = d.households.load().household.routine.meals.some((m) => names.includes(m.name) && m.dates?.includes(today));
-    await d.cycle.topUp(today, 7, { fromMinute: now.getHours() * 60 + now.getMinutes() + (named ? 0 : FIRST_PLAN_LEAD_HOURS * 60) });
+    // Only these meals: their other days wait for the OK to the first plan, or the next morning. One asked for today by name ("a
+    // light snack today") is planned however near it is.
+    for (const name of names) {
+      const slot = d.households.load().household.routine.meals.find((m) => m.name === name);
+      await d.cycle.topUp(today, 7, { only: name, fromMinute: now.getHours() * 60 + now.getMinutes() + (slot?.dates?.includes(today) ? 0 : FIRST_PLAN_LEAD_HOURS * 60) });
+    }
     const { household } = d.households.load(), plan = d.plans.list(today, addDays(today, 6));
     return names.map((name) => {
       const slot = household.routine.meals.find((m) => m.name === name), next = plan.find((m) => m.meal === name && m.dishes.length);
