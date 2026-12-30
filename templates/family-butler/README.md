@@ -16,7 +16,6 @@ The family's shared assistant, in the family group chat and in each person's dir
 | Skill | Purpose |
 |-------|---------|
 | todos | Group reminders: "remind us" in the family group becomes a group TODO; Flock pings the group at its time and anyone can tick it |
-| google-sheets | Household expense tracking |
 | bigbasket | Grocery shopping on BigBasket |
 | zomato-blinkit | Grocery shopping on Blinkit |
 

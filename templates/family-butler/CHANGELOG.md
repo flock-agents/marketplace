@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.5
+
+- **google-sheets is gone** from the template's skills, its suggestions and the README, and Google Calendar from the services its onboarding card lists. Google is a person's own: it connects to their Personal Assistant, and Butler holds it only when someone asks to connect theirs to Butler. Flock 0.37.2 and later already leave it off Butler, so nothing a Butler can do changes.
+
 ## 1.13.4
 
 - **The briefs say every change, one plain line each.** Family Calendar 4.4.6 tells the brief when an event moved to other days, got a new time, lost a person, has one day of a weekly class called off or ends sooner, not only when it is cancelled. The morning and evening briefs word each: "Coorg stay moved to 28-30 Dec", "Delhi flight now leaves 9:45", "No guitar class this Saturday", "Guitar class ends on Sat 26 Dec", "Guitar class goes on after all".
