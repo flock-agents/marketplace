@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.15-beta.8
+
+- A draft may take up to 45 seconds to open, not 25: a slow Gmail was given up on just before the draft showed, so a reply could not be read, changed or sent.
+
 ## 1.6.15-beta.7
 
 - Send waits up to 30 seconds for Gmail to confirm before the page is closed, not 10: closing it sooner can cancel a send that is still going out.

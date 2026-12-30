@@ -110,6 +110,8 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
   // R34, R35). The person's press reads the thread first: their reply there proves it went (nothing is sent); the read
   // working and showing none clears the hold and the press sends; a failed, busy or unclear read sends nothing.
   let held = before;
+  // Gmail's text for the draft when this press has just read it: opening a draft takes 10 to 30 seconds, so once is enough.
+  let shown: DraftRead | undefined;
   if (threadSendInDoubt(draft.accountId, draft.threadId)) {
     const seen = await settleForPress(ctx.platform, draft.accountId, draft.threadId, key, draft.draftId);
     if (seen.kind === "own") {
@@ -122,10 +124,11 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
     if (seen.kind === "other") return { error: "Already sent.", code: "SEND_FAILED", status: 502 };
     if (seen.kind === "unknown") return unconfirmed();
     held = readLedger(key);
+    if (seen.body !== undefined) shown = { ok: true, body: seen.body };
   }
   // Its own earlier definite failure: send again only while Gmail still holds the draft.
   if (held) {
-    const shown = await readGmailDraft(ctx.platform, draft);
+    shown ??= await readGmailDraft(ctx.platform, draft);
     if (!shown.ok) return sendFailed(`could not check the draft in Gmail (${shown.reason})`);
     if (shown.body === null) return sendFailed(MAY_HAVE_GONE_OUT);
   }
@@ -147,11 +150,12 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
     }
     draft = getDraft(db, id);
     if (!draft) return notFound();
+    shown = undefined; // the edit was written since
   }
 
   // Gmail's draft must hold the text the record (and so the card) holds. A failure here sent nothing and leaves no ledger
   // row, so the next press is a plain first send.
-  const synced = await syncDraftText(ctx.platform, draft);
+  const synced = await syncDraftText(ctx.platform, draft, shown);
   if (synced === "gone") return replaceGone(draft, editedBody, ctx);
   if (synced !== "ok") return sendFailed(synced.reason);
 
@@ -253,9 +257,9 @@ async function readGmailDraft(platform: PlatformContext, draft: DraftRecord): Pr
 const NO_DRAFT_SHOWN = "Gmail did not show the draft. Try again, or dismiss this card if you deleted it in Gmail.";
 
 /** Make Gmail's draft hold the record's text: a read, and a write plus a read-back only when it differs. "gone": the draft
- *  did not show, and Gmail's drafts list does not have it. */
-async function syncDraftText(platform: PlatformContext, draft: DraftRecord): Promise<"ok" | "gone" | { reason: string }> {
-  const before = await readGmailDraft(platform, draft);
+ *  did not show, and Gmail's drafts list does not have it. `shown`: the read, when this press has already made it. */
+async function syncDraftText(platform: PlatformContext, draft: DraftRecord, shown?: DraftRead): Promise<"ok" | "gone" | { reason: string }> {
+  const before = shown ?? await readGmailDraft(platform, draft);
   if (before.ok && before.body !== null && sameDraftText(draft.bodyWritten, before.body)) return "ok";
   if (!before.ok || before.body === null) {
     if ((await gmailHoldsDraft(platform, draft)) === false) return "gone";
