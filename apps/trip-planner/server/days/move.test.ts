@@ -130,6 +130,8 @@ describe("POST /api/activities/:id/at", () => {
     const walk = t.add({ name: "Walk", day: "2026-10-30", start: "10:00", end: "11:00" });
     expect(await at(walk, { day: "2026-10-30", start: "11:00", end: "10:00" })).toMatchObject({ say: "The end is before the start." });
     expect(t.row(walk)).toMatchObject({ start: "10:00", end: "11:00" });
+    for (const start of ["24:00", "25:00", "10:75"]) expect((await t.send(`/api/activities/${walk}/at`, { day: "2026-10-30", start })).status).toBe(400);
+    expect(t.row(walk)).toMatchObject({ start: "10:00", end: "11:00" });
   });
   it("moved over an evening, a late thing clashes with what is kept there and moves the app's own suggestions out of its way", async () => {
     const t = await boot();

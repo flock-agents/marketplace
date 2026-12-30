@@ -27,7 +27,7 @@ import { pushAfterChange, type PushDeps } from "../calendar-push";
 export interface DaysDeps { /** Fills missing photos before a read (bounded wait); none in tests. */ photos?: () => Promise<void>; now?: () => Date; intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; geocode?: Geocode; push?: PushDeps }
 
 const PARTS = new Set(["morning", "afternoon", "evening"]);
-const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{2}:\d{2}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const readJson = async (c: { req: { json: () => Promise<unknown> } }): Promise<Record<string, any>> => { try { return ((await c.req.json()) as Record<string, any>) ?? {}; } catch { return {}; } };
 
 /** Where a new or moved activity can go: choices over the stop holding `day` (other days of that stop only as offers). */
