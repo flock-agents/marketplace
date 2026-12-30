@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-30T06:27:07Z",
+  "updatedAt": "2026-12-30T08:09:08Z",
   "items": [
     {
       "slug": "linear",
@@ -808,11 +808,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.9.1",
-      "latestTag": "planner-v5.9.1",
+      "latestVersion": "5.9.2-beta.1",
+      "latestTag": "planner-v5.9.2-beta.1",
       "minFlockVersion": "0.37.2",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-29T07:38:55Z"
+      "updatedAt": "2026-12-30T08:09:08Z"
     },
     {
       "slug": "tracker",
