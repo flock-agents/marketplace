@@ -450,6 +450,10 @@ Dates: work every date out yourself from the calendar and write it as YYYY-MM-DD
 week" are yours to resolve. When a date, a person or what they mean is really unclear, do not guess: write one short plain question
 in "question" and leave that part out.
 
+A meal they ask for that is not one of the household's meals (an evening snack, a late night snack) is always a need, never a touch
+and never left unsaved: meals holds its name, text what they want there. When they want it for one day ("a light snack today",
+"this evening", "tonight", "tomorrow", "on Friday"), from and to are both that day's date; with no day said, or "every day",
+"from now on", no from and no to.
 Planned meals: when meals are planned (listed below), "touches" lists the planned meals from today on that the new lines ask to
 change, each { date, meal, want }: what the family wants at that meal now, in plain words. Which meals, from their words:
 - A meal named with no day ("for dinner", "at lunch"), to add a dish, swap one or change it: only the next one of that meal still
