@@ -101,6 +101,8 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
     }
     events.sort((x, y) => x.at - y.at);
     let prevEnd: number | null = first ? null : DAY_START;
+    // How far anything so far has run: a short thing inside a longer one, or one that ends past midnight, never pulls it back.
+    let ranUntil = 0;
     // The last thing with a place: the day starts at the stay (the arrival day at the arrival); a thing with no place breaks
     // the chain, so a line is drawn only between two things that both have one.
     let prevPt: Point | null = first ? null : stayPt;
@@ -117,7 +119,8 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
         out.push({ type: "move", id: id("move"), text: tight ? `${t.text} · tight` : t.text });
       }
       out.push(ev.line);
-      prevEnd = ev.end ?? ev.at;
+      ranUntil = Math.max(ranUntil, ev.at, ev.end ?? ev.at);
+      prevEnd = ranUntil;
       prevPt = ev.point ?? null;
       lastAct = ev.line.type === "activity";
     }

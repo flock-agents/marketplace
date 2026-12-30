@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.1-beta.1
+
+- **The description is right again.** The store and the setup file still said the app sends a prep note before meetings; Flock does that since 3.2.0. Nothing in the app itself changes.
+
 ## 3.2.0
 
 Flock prepares the events now, so the app's own routines are gone. Needs Flock 0.37.1-beta.9.

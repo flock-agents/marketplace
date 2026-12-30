@@ -96,6 +96,39 @@ describe("free time is named by when it starts", () => {
   });
 });
 
+describe("free time never covers something still going on", () => {
+  const rows = [{ id: "ams", type: "stop", seq: 0, place: "Amsterdam", nights: 2 }] as any;
+  /** The free time of the middle day (no arrival, no departure). */
+  const free = (activities: Array<{ start: string; end: string }>) => {
+    const lines = dayLines({ stopId: "ams", rows, tripStart: "2026-11-03", tripEnd: "2026-11-05", stay: { name: "Hotel Zuid" },
+      activities: activities.map((a, i) => ({ id: `a${i}`, name: `Plan ${i}`, day: "2026-11-04", status: "set", ...a })) as any });
+    const days = lines.flatMap((l, i) => (l.type === "day" ? [i] : []));
+    return lines.slice(days[1], days[2]).flatMap((l) => (l.type === "slot" ? [`${l.time}-${l.until}`] : []));
+  };
+
+  it("a short plan inside a longer one: free only once the longer one ends", () => {
+    expect(free([{ start: "12:30", end: "16:30" }, { start: "13:00", end: "13:15" }])).toEqual(["09:00-12:30", "16:30-22:00"]);
+    expect(free([{ start: "10:00", end: "17:00" }, { start: "10:30", end: "11:00" }, { start: "15:00", end: "15:30" }])).toEqual(["17:00-22:00"]);
+  });
+
+  it("a break in a day-long tour shows when someone says so: the tour in two parts, or the break as its own item", () => {
+    expect(free([{ start: "09:00", end: "13:00" }, { start: "15:00", end: "18:00" }])).toEqual(["13:00-15:00", "18:00-22:00"]);
+    const lines = dayLines({ stopId: "ams", rows, tripStart: "2026-11-03", tripEnd: "2026-11-05", stay: { name: "Hotel Zuid" }, activities: [
+      { id: "tour", name: "Bus tour", day: "2026-11-04", start: "09:00", end: "18:00" },
+      { id: "break", name: "Free time in the old town", day: "2026-11-04", start: "13:00", end: "15:00" },
+    ] as any });
+    expect(lines).toContainEqual(expect.objectContaining({ type: "activity", title: "Free time in the old town", time: "13:00", end: "15:00" }));
+  });
+
+  it("a plan that runs past midnight leaves no free time after it", () => {
+    expect(free([{ start: "21:30", end: "01:00" }])).toEqual(["09:00-21:30"]);
+  });
+
+  it("plans one after another, and an early one, keep their free time as before", () => {
+    expect(free([{ start: "06:00", end: "07:00" }, { start: "12:00", end: "13:00" }])).toEqual(["07:00-12:00", "13:00-22:00"]);
+  });
+});
+
 describe("travel lines between things that have a place", () => {
   const rows = [
     row({ id: "s", type: "start", seq: 1, depart_at: "2026-11-03" }),
