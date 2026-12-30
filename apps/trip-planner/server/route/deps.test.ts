@@ -40,6 +40,13 @@ const nights = (cs: Consequence[]) =>
   cs.filter((c) => c.kind === "nights").map((c) => c.kind === "nights" && { stopId: c.stopId, delta: c.delta });
 
 describe("consequences", () => {
+  it("a booked evening that ends past midnight clashes with leaving during it, after midnight too; not once it is over", () => {
+    const show: Booked = { id: "b-show", kind: "activity", rowId: "ams", from: "2024-11-05T22:00", to: "2024-11-06T00:30", place: "Amsterdam", label: "Late show" };
+    const leaving = (at: string) => clashes(consequences(europe(), [show], { legId: "l3", option: opt(at, "2024-11-06T09:00", "train", "Amsterdam", "London") }, END)).map((c) => c.booked.id);
+    expect(leaving("2024-11-05T23:00")).toEqual(["b-show"]);
+    expect(leaving("2024-11-06T00:15")).toEqual(["b-show"]);
+    expect(leaving("2024-11-06T01:00")).toEqual([]);
+  });
   it("a Budapest→Prague option on 1 Nov only moves Budapest and Prague nights; no clash with Amsterdam bookings", () => {
     const cs = consequences(europe(), booked, { legId: "l1", option: opt("2024-11-01T09:00", "2024-11-01T13:00", "train", "Budapest", "Prague") }, END);
     expect(nights(cs)).toEqual([{ stopId: "bud", delta: 1 }, { stopId: "prg", delta: -1 }]);

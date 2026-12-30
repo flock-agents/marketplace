@@ -171,7 +171,7 @@ export function consequences(
     if (side === "after" && on === day(option.arrive_at) && minutes(b.from) < minutes(option.arrive_at)) {
       return clash(b, "overlaps_arrival", bookedAt(b));
     }
-    if (side === "before" && on === day(option.depart_at) && minutes(b.to) > minutes(option.depart_at)) {
+    if (side === "before" && minutes(b.to) > minutes(option.depart_at)) {
       return clash(b, "day_gone", bookedAt(b));
     }
     return undefined;
