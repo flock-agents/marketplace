@@ -41,8 +41,8 @@ const SEND_TARGET = "send";
 const STEP_KEY = "__flockSendStep";
 const EDITOR_KEY = "__flockSendEditor";
 
-/** How long the confirmation step waits for Gmail after the press. */
-export const SEND_CONFIRM_TIMEOUT_MS = 10000;
+/** How long the confirmation step waits for Gmail after the press. The page closes after it, which can cancel a send Gmail is still making. */
+export const SEND_CONFIRM_TIMEOUT_MS = 30000;
 /** With the editor gone, how much longer to wait for Gmail's "Message sent" before accepting the editor-gone signal. */
 export const SEND_GONE_GRACE_MS = 3000;
 /**
@@ -224,10 +224,10 @@ export function sendDraftRequest(
     pressActions: [
       // Not optional: a Send that vanished since it was marked fails the request (never a silent no-op).
       clickTarget(SEND_TARGET),
-      // The evaluate bound covers confirm (10s) + grace (3s) + undo cap (35s) with room; it is one
+      // The evaluate bound covers confirm (30s, its grace included) + undo cap (35s) with room; it is one
       // step of one request, so no hold idle clock runs while it waits (the per-operation lock
       // holds the page for the whole request). The manifest gives sendDraft 120s overall.
-      { action: "evaluate", script: sendConfirmScript(draftId, confirmTimeoutMs, goneGraceMs, undoCapMs, undoSettleMs), delay: 60000 },
+      { action: "evaluate", script: sendConfirmScript(draftId, confirmTimeoutMs, goneGraceMs, undoCapMs, undoSettleMs), delay: 80000 },
     ],
   };
 }
@@ -249,7 +249,7 @@ function runScript(): void {
     let content: unknown;
     try {
       // holdLock: open+mark and press+confirm are two requests on one page; the hold spans the
-      // manifest's 120s for sendDraft (open poll 25s + confirm and undo window up to ~50s).
+      // manifest's 120s for sendDraft (open poll 25s + press, confirm and undo window up to ~70s).
       const sessionResult = await persistentCreate(req.url, req.actions, { holdLock: true, holdMaxMs: 120000 });
       psId = sessionResult?.persistentSessionId || "";
       if (!psId) {
