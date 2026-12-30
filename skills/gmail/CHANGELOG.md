@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.15-beta.9
+
+- A sent reply is reported as sent. Gmail keeps its hidden "Message sent, Undo" notice in the page, which was taken for an Undo still open, so a mail that had gone was called unconfirmed. Send is also up to 30 seconds quicker.
+
 ## 1.6.15-beta.8
 
 - A draft may take up to 45 seconds to open, not 25: a slow Gmail was given up on just before the draft showed, so a reply could not be read, changed or sent.
