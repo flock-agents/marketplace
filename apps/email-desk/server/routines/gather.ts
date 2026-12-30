@@ -828,7 +828,13 @@ async function gatherUnderTurn(
   }
 
   const ownDraft = db.query("SELECT 1 FROM draft_records WHERE account_id = ? AND thread_id = ?");
-  const hasDraft = draftsInMailbox((fn, params) => gmail(fn, params, THREAD_BATCH_TIMEOUT_MS));
+  // A stopped mailbox is asked nothing more.
+  const isDraft = draftsInMailbox(async (fn, params) => {
+    if (out.stopped) return { ok: false };
+    const r = await gmail(fn, params, THREAD_BATCH_TIMEOUT_MS);
+    if (!r.ok) console.warn(`[gather] ${accountId}: Gmail did not say which mail is an unsent draft (${errorText(r)}); read as sent`);
+    return r;
+  });
   for (const block of work) {
     let thread = threads.get(block.key);
     if (thread === undefined) {
@@ -847,7 +853,7 @@ async function gatherUnderTurn(
       thread = parsed(one.data);
     }
 
-    thread = (await setDraftAside(thread, block.key, own, hasDraft)).read;
+    thread = (await setDraftAside(thread, block.key, own, isDraft)).read;
     // The person may have answered it in Gmail itself: the thread's open items close (replied-in-gmail.ts). Never throws.
     await closeIfRepliedInGmail(ctx.platform, accountId, block.key, thread, { own });
 

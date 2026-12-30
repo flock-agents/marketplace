@@ -255,7 +255,7 @@ export async function runFollowUpForAccount(
   const deletedAt = mailDeletedAt();
   const readRules = deps.rules ?? readFollowUpRules;
   const candidates: Candidate[] = [];
-  const hasDraft = draftsInMailbox((fn, params) => gmail(fn, params, LIST_TIMEOUT_MS));
+  const isDraft = draftsInMailbox((fn, params) => gmail(fn, params, LIST_TIMEOUT_MS));
   let limitReached = false;
   let cappedWithRowsLeft = false;
   let stopped = false;
@@ -300,7 +300,7 @@ export async function runFollowUpForAccount(
         if (stop) { deps.log(`[email-desk] follow-up ${accountId}: stopped by the account guard (${stop}); day left due`); stopped = true; break; }
         continue; // not remembered: the next tick reads it again
       }
-      const { read: thread, draft: unsentDraft } = await setDraftAside(parsed(res.data) as NudgeThread | null, row.id, own, hasDraft);
+      const { read: thread, draft: unsentDraft } = await setDraftAside(parsed(res.data) as NudgeThread | null, row.id, own, isDraft);
       // The person may have answered it in Gmail itself: the thread's open items close (replied-in-gmail.ts), and the row
       // is read again so the pass works from what is open now.
       if (thread) {

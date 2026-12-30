@@ -67,7 +67,7 @@ function platform(): any {
           }
           return { ok: true, data: gmailThread };
         }
-        if (req.functionName === "findDraftForThread" && gmailDraft !== undefined) return { ok: true, data: { threadId: req.params.threadId, draftId: gmailDraft, draftMessageId: "" } };
+        if (req.functionName === "findDraftForThread" && gmailDraft !== undefined) return { ok: true, data: { threadId: req.params.threadId, draftId: gmailDraft, draftMessageId: gmailDraft ? "m-9" : "" } };
         if (req.functionName === "createReplyDraft") return { ok: true, data: { draftId: "gm-1", draftMessageId: "m-1", bodyAsSaved: String(req.params.body), replyMode: "reply", ...(writeFacts ?? {}) } };
         // Gmail still holds the draft it wrote.
         if (req.functionName === "getDraft") return { ok: true, data: { draftId: req.params.draftId, body: "held" } };
@@ -184,7 +184,7 @@ describe("reply_context", () => {
     expect(json.unsentDraft).toEqual({ body: "Would 4.30 suit you?" });
     expect(json.wroteLast.who).toBe("someone else");
     expect(json.thread.messages).toHaveLength(1);
-    expect(calls.map((c) => c.functionName)).toEqual(["getThread", "findDraftForThread"]);
+    expect(calls.map((c) => c.functionName)).toEqual(["getThread", "getThread", "findDraftForThread"]);
   });
 
   test("the person's sent reply still reads as theirs, on a fresh read: a remembered one may show a draft they deleted", async () => {
@@ -195,7 +195,7 @@ describe("reply_context", () => {
     const { json } = await call("reply_context", { threadId: T1 });
     expect(json.unsentDraft).toBeNull();
     expect(json.wroteLast.who).toBe("the person");
-    expect(calls.map((c) => c.functionName)).toEqual(["getThread", "findDraftForThread", "getThread"]);
+    expect(calls.map((c) => c.functionName)).toEqual(["getThread", "getThread", "findDraftForThread"]);
   });
 
   test("wroteLast: someone who calls themselves \"me\" is someone else", async () => {

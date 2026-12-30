@@ -29,19 +29,24 @@ describe("setDraftAside", () => {
 });
 
 describe("the lookups", () => {
-  test("one thread: found, none, and a failed look", async () => {
-    expect(await draftOnThread(async () => ({ ok: true, data: { draftId: "g1" } }))("t1")).toBe(true);
+  test("one thread: the newest message is a draft, no draft, a draft older than a sent reply, and a failed look", async () => {
+    expect(await draftOnThread(async () => ({ ok: true, data: { draftId: "g1", draftMessageId: "m9" } }))("t1")).toBe(true);
+    expect(await draftOnThread(async () => ({ ok: true, data: { draftId: "g1", draftMessageId: "" } }))("t1")).toBeNull();
     expect(await draftOnThread(async () => ({ ok: true, data: JSON.stringify({ draftId: null }) }))("t1")).toBe(false);
     expect(await draftOnThread(async () => ({ ok: false }))("t1")).toBeNull();
     expect(await draftOnThread(async () => { throw new Error("x"); })("t1")).toBeNull();
   });
 
   test("a run lists the mailbox's drafts once, and an unfinished list never says there is none", async () => {
-    let asked = 0;
-    const done = draftsInMailbox(async () => { asked++; return { ok: true, data: { threadIds: ["t1"], complete: true } }; });
+    const asked: string[] = [];
+    const mailbox = (complete: boolean) => draftsInMailbox(async (fn) => {
+      asked.push(fn);
+      return { ok: true, data: fn === "listDraftThreads" ? { threadIds: ["t1"], complete } : { draftId: "t1", draftMessageId: "m9" } };
+    });
+    const done = mailbox(true);
     expect([await done("t1"), await done("t2"), await done("t3")]).toEqual([true, false, false]);
-    expect(asked).toBe(1);
-    const cut = draftsInMailbox(async () => ({ ok: true, data: { threadIds: ["t1"], complete: false } }));
+    expect(asked).toEqual(["listDraftThreads", "findDraftForThread"]);
+    const cut = mailbox(false);
     expect([await cut("t1"), await cut("t2")]).toEqual([true, null]);
   });
 });

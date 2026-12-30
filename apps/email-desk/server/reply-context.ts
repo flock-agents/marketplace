@@ -11,7 +11,7 @@ import { getStore } from "./store";
 import { THREAD_BODY_SEPARATOR } from "./lib/thread-format";
 import { MEMORY_FACTS, senderOf, threadFromRead, topicTerms, wroteLastOf, type ContextThread, type WroteLast } from "./lib/reply-context";
 import type { DraftRefusal } from "./drafts/rules";
-import { openDraftForThread } from "./drafts/records";
+import { leftDraftId, openDraftForThread } from "./drafts/records";
 import type { OpCtx } from "./ops";
 import { ownAddresses } from "./own-addresses";
 import type { UnsentDraft } from "./unsent-draft";
@@ -135,7 +135,8 @@ export async function replyContext(
     // A block is a voice to write with; without one, "learning" only while a crawl is in flight (never "ready").
     voiceState: voice ? "ready" : voiceStateFor(accountId) === "learning" ? "learning" : "none",
     existingDraft: open ? { id: open.id, body: open.bodyWritten } : null,
-    unsentDraft: open ? null : got.unsentDraft,
+    // A draft of this app's own, let go of earlier, is not the person's: create_draft replaces it.
+    unsentDraft: open || (got.unsentDraft && leftDraftId(getStore(), accountId, threadId, got.unsentDraft.body)) ? null : got.unsentDraft,
   };
 }
 

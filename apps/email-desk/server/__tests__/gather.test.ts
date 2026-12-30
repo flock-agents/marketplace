@@ -31,7 +31,7 @@ function dateFull(minutesAgo: number): string {
 
 interface Msg { from: string; body: string; minutesAgo: number; to?: string[]; cc?: string[] }
 /** A thread as the inbox lists it (its newest message) and as a thread read returns it (`earlier` messages first). */
-interface Mail { threadId: string; from: string; subject: string; body: string; minutesAgo: number; to?: string[]; cc?: string[]; earlier?: Msg[]; participants?: string[]; /** An unsent draft on it: only a thread read shows it, last, like a sent message. */ draft?: Msg }
+interface Mail { threadId: string; from: string; subject: string; body: string; minutesAgo: number; to?: string[]; cc?: string[]; earlier?: Msg[]; participants?: string[]; /** An unsent draft on it: only a thread read shows it, last, like a sent message. */ draft?: Msg; /** A reply the person sent after that draft. */ sentAfterDraft?: Msg }
 
 interface Fake {
   ctx: RoutineCtx;
@@ -66,7 +66,7 @@ function fake(opts: {
     date: "", dateFull: dateFull(m.minutesAgo), isUnread: true, ...(m.participants ? { participants: m.participants } : {}),
   });
   const msgOf = (m: Msg) => ({ from: m.from, to: m.to ?? [opts.mailbox], cc: m.cc ?? [], date: dateFull(m.minutesAgo), body: m.body, recipientsVerified: true });
-  const threadOf = (m: Mail) => ({ threadId: m.threadId, subject: m.subject, messages: [...(m.earlier ?? []).map(msgOf), msgOf(m), ...(m.draft ? [msgOf(m.draft)] : [])] });
+  const threadOf = (m: Mail) => ({ threadId: m.threadId, subject: m.subject, messages: [...(m.earlier ?? []).map(msgOf), msgOf(m), ...(m.draft ? [msgOf(m.draft)] : []), ...(m.sentAfterDraft ? [msgOf(m.sentAfterDraft)] : [])] });
   const all = () => [...opts.inbox, ...(opts.sent ?? []), ...(Array.isArray(opts.lookback) ? opts.lookback : [])];
   const exec = async (skillId: string, fn: string, params: Record<string, unknown> = {}, o: Record<string, unknown> = {}) => {
     f.calls.push({ fn, params, opts: o });
@@ -83,6 +83,7 @@ function fake(opts: {
       return m ? { ok: true as const, data: threadOf(m) } : { ok: false as const, reason: "not found" };
     }
     if (fn === "listDraftThreads") return { ok: true as const, data: { threadIds: all().filter((m) => m.draft).map((m) => m.threadId), complete: true } };
+    if (fn === "findDraftForThread") return { ok: true as const, data: { draftId: params.threadId, draftMessageId: all().find((m) => m.threadId === params.threadId)?.sentAfterDraft ? "" : "m-draft" } };
     if (fn === "checkEngagedDomains") {
       if (opts.engaged === "fails") return { ok: false as const, reason: "search did not finish" };
       const asked = (params.domains as string[]) ?? [];
@@ -377,6 +378,12 @@ describe("gatherNewMail", () => {
     expect(out.kept.find((k) => k.threadId === "t-other")!.draftEligible).toBe(false);
     expect(getDraft(db, made.id)!.sentAt).toBeNull();
     expect(f.calls.filter((c) => c.fn === "listDraftThreads")).toHaveLength(1);
+  });
+
+  test("a reply sent after an older draft is learned from", async () => {
+    const own = (body: string, minutesAgo: number) => ({ from: "Me <me@acme.com>", body, minutesAgo, to: ["asha@acme.com"] });
+    const out = await gatherNewMail(fake({ mailbox: "me@acme.com", inbox: [{ ...ASHA, draft: own("Maybe later", 9), sentAfterDraft: own("Yes, 1 pm works", 5) }] }).ctx, ACCOUNT);
+    expect(out.kept[0]!.body).toContain("Yes, 1 pm works");
   });
 
   test("sent mail is journaled under the turn, never draft-eligible, and handed over once", async () => {

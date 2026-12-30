@@ -15,7 +15,7 @@ import { threadText } from "./routines/gather";
 import { gmailRefusal, notInMailboxRefusal, unknownAccountRefusal, type DraftRefusal } from "./drafts/rules";
 import type { ReadTurnResult } from "./platform-ext";
 import { closeIfRepliedInGmail } from "./replied-in-gmail";
-import { draftOnThread, setDraftAside, type UnsentDraft } from "./unsent-draft";
+import { draftOnThread, mayEndInDraft, setDraftAside, type UnsentDraft } from "./unsent-draft";
 import { ownAddresses } from "./own-addresses";
 
 /** One thread read's timeout (gather's THREAD_TIMEOUT_MS): a read, not the write budget of a draft. */
@@ -64,20 +64,13 @@ export async function readThreadInTurn(platform: PlatformContext, accountId: str
     let raw: any = typeof r.data === "string" ? safeParse(r.data) : r.data;
     if (!hasMessages(raw)) return { status: "missing" };
     const own = await ownAddresses(platform);
-    const lookup = draftOnThread(ask);
-    let noDraft = false;
-    const first = await setDraftAside(raw, threadId, own, async (id) => {
-      const held = await lookup(id);
-      noDraft = held === false;
-      return held;
-    });
-    // The person's own newest message, and no draft in Gmail now: the connector may have remembered one they deleted since.
-    if (noDraft) {
+    // The connector remembers a read for a while: a draft begun or deleted since would be judged on the wrong message.
+    if (mayEndInDraft(raw, own)) {
       const again = await ask("getThread", { threadId, bypassCache: true });
       const fresh: any = again.ok ? (typeof again.data === "string" ? safeParse(again.data) : again.data) : null;
       if (hasMessages(fresh)) raw = fresh;
     }
-    const { read, unsentDraft } = noDraft ? { read: raw, unsentDraft: null } : { read: first.read as any, unsentDraft: first.draft };
+    const { read, draft: unsentDraft } = await setDraftAside(raw, threadId, own, draftOnThread(ask));
     // The person may have answered it in Gmail itself: the thread's open items close (replied-in-gmail.ts). Never throws.
     await closeIfRepliedInGmail(platform, accountId, threadId, read);
     return { status: "found", read, unsentDraft };
