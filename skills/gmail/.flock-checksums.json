@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-30T19:53:12.094Z",
-  "sourceVersion": "1.6.15-beta.8",
-  "sourceTag": "gmail-v1.6.15-beta.8",
+  "generatedAt": "2026-12-30T20:26:57.210Z",
+  "sourceVersion": "1.6.15-beta.9",
+  "sourceTag": "gmail-v1.6.15-beta.9",
   "files": {
-    "CHANGELOG.md": "18af9be778413d456697ea22f042f56700d9d0adbd09307b69df4e976f6c35f7",
+    "CHANGELOG.md": "0e1dbbc80d2177d762f4f675ceffbc1960b70ec9d7e0c71b2cb1128922b5e3f0",
     "icon.svg": "40c228f85eadb886954e48734e43fcaccd895af7633e3ff3f4ec88b993f55184",
     "scripts/_unreadState.ts": "034412543d53233aec81022fbf93f8626d0ad1b5be256a790d1f7d1c8e30d9d1",
     "scripts/gmail-exec.ts": "263d996127591a2a1e13b10b4ba1c52a315a0a6e1c2c601c22522a9c724f4ce6",
@@ -45,7 +45,7 @@
     "scripts/downloadAttachment.ts": "1338e1852ea35fffcb91f736c5a2ca42e2751656690b3d9c3be26cfae25b9feb",
     "scripts/_replyAll.ts": "b9e1c0ec3e190f7384b390a24b16f0254a127459f8c1328566865909aa2afa30",
     "scripts/applyLabel.ts": "f822112acef2952e7d955df466b05f7059d22562a0fded1feac54fe9a90e3594",
-    "scripts/sendDraft.ts": "a79bc57e10743d8aa97a637337bf357955950eff9f98dd31cf2ea69abdfecb04",
+    "scripts/sendDraft.ts": "7c274cfead0d840caec40261095e47a4bf8269496dd3570769f1d292cbe7e644",
     "scripts/_searchRead.ts": "eba6c752f1a4f06a2d4808ebd0edd573d27ef4cede3bd50cffdd2205c1ea0dd6",
     "scripts/_replyDraftSteps.ts": "f94e101f436d3fd1d6db9bd69b17240b691989107eecc0f667590e6b92c59b0b",
     "scripts/createDraft.ts": "097eae24d430f58138b06e53a2227d1bb18eb82956537a3fe436328bb9c5c3e0",
@@ -53,7 +53,7 @@
     "scripts/_printView.ts": "c10284b330fbd9375314c1ac815c8cdef185b8904690ea8fe74e98a5a492d3a1",
     "scripts/markUnread.ts": "f8f0790e49de1d0a86c714c02aced4a93957a0c757729e3d1617b45f4ee1a2eb",
     "scripts/markRead.ts": "dacacaac2f9e119ccca0b759888d7053ff4b202ec8d768233a43b5fd2d332af1",
-    "flock.skill.json": "0ec030f0280b52c4b60c49cdd427e8c26aa97399ed420f77ec62c91685f39291",
+    "flock.skill.json": "a4753943aa30dda40a4041c94c10d24c36fe025ce82d0d3e5d23a4cb0f871dda",
     "instructions.md": "1bf14de70742f013e64cf132bed2156ed4cb79d8c881f8e7a3770073ed0274c1"
   }
 }
