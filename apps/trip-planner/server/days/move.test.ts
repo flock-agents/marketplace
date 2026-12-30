@@ -39,6 +39,27 @@ const boot = async () => {
 
 describe("checkAt: the placing checks for one time", () => {
   const base = { days: ["2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"], firstDay: "2026-10-28", lastDay: "2026-10-31" };
+  it("a place that closes after midnight is open till then, also in the small hours after; closed is still closed", () => {
+    // 2026-10-29 is a Thursday.
+    const bar = { id: "x", name: "Bar", opening: { thu: ["18:00", "02:00"], fri: null, sat: ["18:00", "00:00"] } } as any;
+    const at = (day: string, start: string, end: string) => checkAt({ ...base, a: bar, day, start, end, items: [] });
+    expect(at("2026-10-29", "20:00", "22:00")).toEqual({ ok: true });
+    expect(at("2026-10-29", "17:00", "19:00")).toEqual({ ok: false, say: "Open 18:00–02:00 on Thursdays." });
+    expect(at("2026-10-30", "00:30", "01:30")).toEqual({ ok: true });   // still Thursday night's opening
+    expect(at("2026-10-30", "01:30", "02:30")).toEqual({ ok: false, say: "Closed on Fridays." });
+    expect(at("2026-10-30", "20:00", "21:00")).toEqual({ ok: false, say: "Closed on Fridays." });
+    expect(at("2026-10-31", "21:00", "23:30")).toEqual({ ok: true });   // closes at midnight
+    const always = { ...bar, opening: { thu: ["00:00", "00:00"] } };
+    expect(checkAt({ ...base, a: always, day: "2026-10-29", start: "03:00", end: "04:00", items: [] })).toEqual({ ok: true });
+  });
+  it("the way before is measured from the thing that ended last, not the one that started last", () => {
+    const items = [
+      { id: "f", name: "Function", start: "12:30", end: "16:30", lat: 47.6, lng: 19.3 },
+      { id: "c", name: "Check-in", start: "13:00", end: "13:15", lat: 47.5, lng: 19.05 },
+    ] as any;
+    const say = (checkAt({ ...base, a: { id: "x", name: "Tea", lat: 47.5, lng: 19.05 } as any, day: "2026-10-29", start: "16:30", end: "17:30", items }) as any).say;
+    expect(say).toStartWith("Too soon after Function: it ends at 16:30");
+  });
   it("a plan that runs past midnight holds its whole evening, and is named with its own end", () => {
     const items = [{ id: "p", name: "Party", day: "2026-10-29", start: "20:00", end: "01:00" }] as any;
     expect(checkAt({ ...base, a: { id: "x", name: "Walk" } as any, day: "2026-10-29", start: "21:00", end: "22:00", items })).toEqual({ ok: false, say: "Clashes with Party 20:00–01:00." });
@@ -120,6 +141,17 @@ describe("POST /api/activities/:id/at", () => {
     const show = t.add({ name: "Show", day: "2026-10-30", start: "21:30", end: null, duration_min: 240 });
     await at(show, { day: "2026-10-30", start: "22:00" });
     expect(t.row(show)).toMatchObject({ start: "22:00", end: "02:00" });
+  });
+  it("a late place keeps its evening through a move, up to its closing time; a thing that takes a whole day can move too", async () => {
+    const t = await boot();
+    const at = async (id: string, v: object) => (await (await t.send(`/api/activities/${id}/at`, v)).json()) as any;
+    const club = t.add({ name: "Club", day: "2026-10-29", start: "20:00", end: "23:00", opening: JSON.stringify({ thu: ["18:00", "02:00"], fri: ["18:00", "02:00"] }) });
+    expect(await at(club, { day: "2026-10-30", start: "22:30" })).toEqual({ ok: true });
+    expect(t.row(club)).toMatchObject({ day: "2026-10-30", start: "22:30", end: "01:30" });
+    expect(await at(club, { day: "2026-10-30", start: "23:30" })).toMatchObject({ say: "Open 18:00–02:00 on Fridays." });
+    const trek = t.add({ name: "Trek", day: "2026-10-29", start: "06:00", end: null, duration_min: 1440 });
+    expect(await at(trek, { day: "2026-10-29", start: "08:00" })).toEqual({ ok: true });
+    expect(t.row(trek)).toMatchObject({ start: "08:00", end: null, duration_min: 1440 });
   });
   it("a typed end: past midnight only for a thing that already runs past it; an end before the start is still refused", async () => {
     const t = await boot();

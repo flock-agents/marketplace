@@ -16,6 +16,10 @@ describe("placements", () => {
     expect(p[0].start >= "15:00" && p[0].end <= "17:00").toBe(true);
     expect(p.length).toBeLessThanOrEqual(3);
   });
+  it("offers a place that closes after midnight during its evening", () => {
+    const got = placements(act({ id: "b", name: "Bar", duration_min: 120, opening: { wed: ["18:00", "02:00"] } }), DAY, "evening", [], null).filter((x) => x.day === DAY);
+    expect(got[0]).toMatchObject({ start: "18:00", end: "20:00" });
+  });
   it("never offers a time during a plan that runs past midnight", () => {
     const party = act({ id: "p", name: "Party", start: "20:00", end: "01:00", status: "kept" });
     const got = placements(act({ id: "n", name: "Walk", duration_min: 90 }), DAY, "evening", [party], null).filter((x) => x.day === DAY);
