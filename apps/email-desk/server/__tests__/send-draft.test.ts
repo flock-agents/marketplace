@@ -79,9 +79,9 @@ function fake(): Fake {
           const held = f.gmail.get(THREAD);
           if (held !== undefined) return { ok: true, data: { draftId: null, threadId: p.threadId, existingDraftBody: held, existingDraftOnlyText: true } };
           if (f.landsUnseen) {
-            // Written, with Gmail's signature after it, though the call says it failed.
-            f.gmail.set(THREAD, `${p.body}\n\n--\nMe`);
-            f.thread!.push({ from: "Me <me@acme.com>", date: "1 Jan 2099, 10:00", body: `${p.body}\n\n--\nMe` });
+            // Written, though the call says it failed.
+            f.gmail.set(THREAD, String(p.body));
+            f.thread!.push({ from: "Me <me@acme.com>", date: "1 Jan 2099, 10:00", body: String(p.body) });
             f.landsUnseen = false; f.listsDrafts = false;
             return { ok: false, reason: "timeout" };
           }
@@ -283,6 +283,28 @@ describe("send_draft", () => {
         expect(sends()).toHaveLength(0);
         db.run("DELETE FROM draft_records"); f.landsUnseen = null;
       }
+    });
+
+    test("lines the person added in Gmail to a rewrite that landed are never thrown away", async () => {
+      const id = await lost();
+      f.landsUnseen = true;
+      await send({ id });
+      const theirs = "Hi Asha, Tuesday works.\n\nAlso bring the lease.";
+      f.listsDrafts = true; f.gmail.set(THREAD, theirs); f.thread!.at(-1)!.body = theirs; f.calls.length = 0;
+      expect((await send({ id })).code).toBe("SEND_FAILED");
+      expect(f.gmail.get(THREAD)).toBe(theirs);
+      expect(ran()).not.toContain("discardDraft");
+      expect(row(id).body_written).toBe("Hi Asha, Tuesday works.");
+    });
+
+    test("dismissing the old card never discards a draft the person has begun since", async () => {
+      const id = await lost();
+      f.failNext.createReplyDraft = { reason: "browser busy" };
+      await send({ id });
+      f.gmail.set(THREAD, "My own reply"); f.calls.length = 0;
+      await handleCardClosed({ sourceRef: `draft:${id}`, outcome: "declined", closedAt: Date.now() }, { platform: f.platform });
+      expect(f.calls).toHaveLength(0);
+      expect(f.gmail.get(THREAD)).toBe("My own reply");
     });
 
     test("when the new card cannot be shown, the old one stays with the person's words", async () => {

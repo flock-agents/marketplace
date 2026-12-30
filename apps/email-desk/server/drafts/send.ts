@@ -276,7 +276,7 @@ export async function handleCardClosed(event: CardClosedEvent, ctx: { platform: 
       const draft = getDraft(db, id);
       if (!draft || draft.sentAt !== null) return;
       db.transaction(() => {
-        putPendingDiscard(id, { accountId: draft.accountId, threadId: draft.threadId, draftId: draft.draftId || draft.threadId, body: draft.bodyWritten });
+        putPendingDiscard(id, { accountId: draft.accountId, threadId: draft.threadId, draftId: draft.draftId, body: draft.bodyWritten });
         deleteDraft(db, id);
         // The person's no says it did not go: the thread's hold is released (R34).
         releaseThreadHold(draft.accountId, draft.threadId);

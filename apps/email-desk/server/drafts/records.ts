@@ -9,7 +9,7 @@
 // `bodyWritten` is what Gmail held after our last write (the writer's own read-back, bodyAsSaved), the base of the
 // three-way compare that tells a person's edit in Gmail from our own text (draftStatus).
 import type { Database } from "bun:sqlite";
-import { opensWithDraftText, sameDraftText } from "./draft-text";
+import { sameDraftText } from "./draft-text";
 import type { ComposedReply, ReplyAddressing } from "./addressing";
 
 export interface DraftRecord {
@@ -178,8 +178,9 @@ export function forgetLeftDraft(db: Database, accountId: string, threadId: strin
  *  draft may carry Gmail's own "On … wrote:" line); else null (the text is the person's). It is a draft whose row is gone, or one closed because the person answered in Gmail itself. */
 export function leftDraftId(db: Database, accountId: string, threadId: string, gmailBody: string): string | null {
   const closed = getDraftForThread(db, accountId, threadId);
-  // A rewrite that landed though it was reported as failed: the text is what the record was to be written with.
-  if (closed && !closed.draftId && opensWithDraftText(closed.bodyWritten, gmailBody)) return threadId;
+  // A rewrite that landed though it was reported as failed: exactly the text the record was to be
+  // written with. Anything more in it may be the person's, and is left alone.
+  if (closed && !closed.draftId && sameDraftText(closed.bodyWritten, gmailBody)) return threadId;
   if (closed && !closed.personEdited && sameDraftText(closed.bodyWritten, gmailBody)) return closed.draftId;
   const left = db.query("SELECT draft_id, body FROM left_drafts WHERE account_id = ? AND thread_id = ?")
     .get(accountId, threadId) as { draft_id: string; body: string } | null;
