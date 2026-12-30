@@ -17,11 +17,11 @@ import {
   bodyRefusal, draftExistsRefusal, gmailDraftRefusal, gmailRefusal, notFoundRefusal, personEditedRefusal, updateRefusal,
   sendUnconfirmedRefusal, voiceLearningRefusal, type DraftAuthor, type DraftRefusal,
 } from "./drafts/rules";
-import { deleteDraft, draftStatus, forgetLeftDraft, getDraft, leftDraftId, lockDraft, openDraftForThread, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
+import { deleteDraft, draftStatus, forgetLeftDraft, getDraft, leftDraftId, lockDraft, openDraftForThread, putOnCard, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
 import { answeredMessage, publishDraftCard, withdrawDraftCard } from "./drafts/card";
 import { opensWithDraftText, sameDraftText } from "./drafts/draft-text";
 import { sendDraft } from "./drafts/send";
-import { addressingForDraft, composedReplyOf, confirmedByWrite } from "./drafts/addressing";
+import { addressingForDraft, composedReplyOf, confirmedByWrite, samePeople } from "./drafts/addressing";
 import { releaseThreadHold, settleUnconfirmedSend, threadSendInDoubt } from "./drafts/send-check";
 import { tryAfterText, voiceStateFor, voiceLearningUntil } from "./voice/crawl";
 import { processTimezone } from "./lib/local-day";
@@ -224,8 +224,10 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
 }
 
 /** Gmail's reply draft, its record and its card, for a caller inside the thread's turn. A record already on the thread is
- *  replaced only once the new draft is there. `onlyWithCard`: a draft whose card cannot be shown is let go. */
-export async function composeDraft(accountId: string, threadId: string, body: string, why: string | null, ctx: OpCtx, opts: { onlyWithCard?: boolean } = {}): Promise<DraftMade | DraftRefusal> {
+ *  replaced only once the new draft is there. `onlyWithCard`: a draft whose card cannot be shown is let go. `cardOf`: the
+ *  draft written again; when the new one holds the same text for the same people it goes behind that card, and no card is
+ *  published. */
+export async function composeDraft(accountId: string, threadId: string, body: string, why: string | null, ctx: OpCtx, opts: { onlyWithCard?: boolean; cardOf?: { draft: DraftRecord; theirs: boolean } } = {}): Promise<DraftMade | DraftRefusal> {
   const db = getStore();
   const own = await ownAddresses(ctx.platform);
   const answered = answeredMessage(db, accountId, threadId, own);
@@ -272,6 +274,10 @@ export async function composeDraft(accountId: string, threadId: string, body: st
     automated,
   });
   if (locked) lockDraft(db, draft.id);
+  if (opts.cardOf && !locked && sameDraftText(body, draft.bodyWritten) && samePeople(opts.cardOf.draft.composedReply, draft.composedReply)) {
+    const same = putOnCard(db, draft.id, opts.cardOf.draft, opts.cardOf.theirs);
+    return { id: same.id, savedInGmail: true, body: same.bodyWritten };
+  }
   if (followUp) markFollowUpDrafted(accountId, threadId, draft.id);
   const shown = await publishDraftCard(ctx.platform, draft);
   if ((locked || opts.onlyWithCard) && !shown) {

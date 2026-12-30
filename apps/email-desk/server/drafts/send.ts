@@ -134,7 +134,7 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
   }
 
   // Found gone by an earlier press, whose new draft did not come through.
-  if (!draft.draftId) return replaceGone(draft, editedBody, ctx);
+  if (!draft.draftId) return replaceGone(draft, editedBody, ctx, pressToken);
 
   // The person's edit on the card is saved as theirs first (their press token makes it theirs, ruling R5), then sent.
   if (editedBody !== undefined && editedBody !== draft.bodyWritten) {
@@ -145,7 +145,7 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
         const now = getDraft(db, id);
         return { ok: true, sentAt: new Date(now?.sentAt ?? Date.now()).toISOString() };
       }
-      if (edited.code === "GMAIL_FAILED" && (await gmailHoldsDraft(ctx.platform, draft)) === false) return replaceGone(draft, editedBody, ctx);
+      if (edited.code === "GMAIL_FAILED" && (await gmailHoldsDraft(ctx.platform, draft)) === false) return replaceGone(draft, editedBody, ctx, pressToken);
       return sendFailed(edited.error, edited.code === "GMAIL_FAILED" ? 502 : 400);
     }
     draft = getDraft(db, id);
@@ -157,9 +157,15 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
   // Gmail's draft must hold the text the record (and so the card) holds. A failure here sent nothing and leaves no ledger
   // row, so the next press is a plain first send.
   const synced = await syncDraftText(ctx.platform, draft, shown);
-  if (synced === "gone") return replaceGone(draft, editedBody, ctx);
+  if (synced === "gone") return replaceGone(draft, editedBody, ctx, pressToken);
   if (synced !== "ok") return sendFailed(synced.reason);
+  return claimAndSend(draft, ctx, pressToken);
+}
 
+/** Gmail's draft holds the card's text: claim the send, and ask Gmail to send it. */
+async function claimAndSend(draft: DraftRecord, ctx: OpCtx, pressToken: string): Promise<{ ok: true; sentAt: string } | SendRefusal> {
+  const db = getStore();
+  const key = sendLedgerKey(draft.id);
   // Claim the send (in_flight) just before Gmail is asked to send; a failed row is taken back here. Nothing is awaited
   // between this write and sendDraft.
   const now = Date.now();
@@ -183,9 +189,10 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
   return fail(key, sent.reason || "Gmail did not send it");
 }
 
-/** The draft is gone from Gmail (gone.ts): this press sends nothing. Unless the thread was answered, the reply is written
- *  again on a new card and the old card comes down, so the person sees its text and its people before they send it. */
-async function replaceGone(draft: DraftRecord, editedBody: string | undefined, ctx: OpCtx): Promise<SendRefusal> {
+/** The draft is gone from Gmail (gone.ts). Unless the thread was answered, the reply is written again. The same text to the
+ *  same people as the card shows is what the person pressed Send on, so this press sends it. Anything else goes on a new card
+ *  and the old one comes down, so the person sees its text and its people before they send it. */
+async function replaceGone(draft: DraftRecord, editedBody: string | undefined, ctx: OpCtx, pressToken: string): Promise<{ ok: true; sentAt: string } | SendRefusal> {
   const db = getStore();
   const answered = await answeredAlready(ctx.platform, draft);
   if (answered) return { error: "Already sent.", code: "SEND_FAILED", status: 502 };
@@ -195,12 +202,13 @@ async function replaceGone(draft: DraftRecord, editedBody: string | undefined, c
   const theirs = draft.personEdited || body !== draft.bodyWritten;
   markDraftGone(db, draft.id, body, theirs);
   const putBack = keepRecord(db, draft.id);
-  const made = await composeDraft(draft.accountId, draft.threadId, body, draft.why, ctx, { onlyWithCard: true });
+  const made = await composeDraft(draft.accountId, draft.threadId, body, draft.why, ctx, { onlyWithCard: true, cardOf: { draft, theirs } });
   if ("error" in made) {
     // The old card stays, and can be pressed again.
     if (!getDraft(db, draft.id)) putBack();
     return sendFailed(made.error);
   }
+  if (made.id === draft.id) return claimAndSend(getDraft(db, draft.id)!, ctx, pressToken);
   if (theirs) lockDraft(db, made.id);
   await withdrawDraftCard(ctx.platform, draft.id);
   return notFound();

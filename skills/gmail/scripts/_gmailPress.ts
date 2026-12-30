@@ -42,6 +42,18 @@ export function isOnScreen(el: Element | null): boolean {
 }
 
 /**
+ * Is `el` where a person could see it: on screen, and inside the window? Gmail
+ * puts a notice it is done with above the window's top edge, still laid out.
+ * Self-contained but for `onScreen`: in-page wrappers pass isOnScreen's source.
+ */
+export function isInWindow(el: Element | null, onScreen: (el: Element | null) => boolean = isOnScreen): boolean {
+  if (!el || !onScreen(el)) return false;
+  const r = el.getBoundingClientRect();
+  const win = el.ownerDocument.defaultView;
+  return r.bottom > 0 && r.right > 0 && (!win || (r.top < win.innerHeight && r.left < win.innerWidth));
+}
+
+/**
  * Mark `el` as the target `name` for the next click action, after clearing
  * that mark from every element in `doc`. Returns whether `el` was marked.
  * An element `onScreen` rejects is never marked (pass null to skip the check):

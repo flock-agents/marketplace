@@ -134,6 +134,14 @@ export function markDraftGone(db: Database, id: string, body: string, byPerson: 
     [body, byPerson ? 1 : 0, id]);
 }
 
+/** The thread's new Gmail draft becomes the one behind `card`'s card: its row takes that card's id, so the card's Send, its
+ *  ledger key and its close all go on meaning this reply. `theirs`: the words are the person's. */
+export function putOnCard(db: Database, newId: string, card: DraftRecord, theirs: boolean): DraftRecord {
+  db.run("UPDATE draft_records SET id = ?, why = ?, automated = ?, person_edited = ? WHERE id = ?",
+    [card.id, card.why, card.automated ? 1 : 0, theirs ? 1 : 0, newId]);
+  return getDraft(db, card.id)!;
+}
+
 /** A record as it stands, to put back over the one that took its thread. */
 export function keepRecord(db: Database, id: string): () => void {
   const row = db.query("SELECT * FROM draft_records WHERE id = ?").get(id) as Record<string, string | number | null> | null;

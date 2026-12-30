@@ -166,6 +166,12 @@ export function composedReplyOf(written: unknown): ComposedReply | null {
   return to.length > 0 ? { to, cc: list(reply?.cc) } : null;
 }
 
+/** The very same people on both replies, To and Cc alike. False when either is not known. */
+export function samePeople(a: ComposedReply | null, b: ComposedReply | null): boolean {
+  const key = (list: string[]): string => [...new Set(list.map((who) => who.toLowerCase()))].sort().join(",");
+  return !!a && !!b && key(a.to) === key(b.to) && key(a.cc) === key(b.cc);
+}
+
 /** Tests: forget every read, and set the clock (null: the real one). */
 export function _resetAddressingForTesting(now: (() => number) | null = null): void {
   reads.clear();
