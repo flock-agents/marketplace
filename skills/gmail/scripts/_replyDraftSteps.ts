@@ -31,6 +31,9 @@ export const REPLY_CONTROL_SELECTOR = `[aria-label="Reply"],[aria-label="Reply a
 /** The inline reply's editor. */
 export const REPLY_EDITOR_SELECTOR = `div[aria-label*="Message"][contenteditable=true]`;
 
+/** In-page: the reply editor a person sees, or undefined while none is on screen. */
+const SHOWN_EDITOR_EXPR = `Array.prototype.slice.call(document.querySelectorAll(${JSON.stringify(REPLY_EDITOR_SELECTOR)})).filter(${isOnScreen.toString()})[0]`;
+
 /** Gmail reopened a draft already on the thread: its HTML, whether it is nothing but plain words, and what showed it
  *  (never its text): "words:<count> in <where>", "image", "attachment". */
 export interface HeldDraft { html: string; onlyText: boolean; seen: string }
@@ -46,24 +49,39 @@ export interface HeldDraft { html: string; onlyText: boolean; seen: string }
  * be found.
  */
 export const HELD_DRAFT_EXPR = `(function(){
-  var editor = document.querySelector(${JSON.stringify(REPLY_EDITOR_SELECTOR)});
-  if (!editor) return null;
   var onScreen = ${isOnScreen.toString()};
-  var NOT_OWN = '.gmail_attr + blockquote, .gmail_attr, .gmail_signature, .gmail_signature_prefix';
-  var own = function (el) { var x = el.closest(NOT_OWN); return !(x && editor.contains(x)) && onScreen(el); };
-  var squash = function (s) { return String(s || '').replace(/[\\s\\u200b\\ufeff]+/g, ''); };
+  var editor = ${SHOWN_EDITOR_EXPR};
+  if (!editor) return null;
+  var NOT_OWN = '.gmail_attr + blockquote, .gmail_attr, .gmail_signature, .gmail_signature_prefix, [data-smartmail="gmail_signature"]';
+  var written = function (el) { var x = el.closest(NOT_OWN); return !(x && editor.contains(x)); };
+  var own = function (el) { return written(el) && onScreen(el); };
+  // The words' own box: their parent may have none while they show (display:contents, height:0).
+  var shown = function (n) {
+    var r = document.createRange(); r.selectNodeContents(n);
+    var box = r.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && getComputedStyle(n.parentElement).visibility !== 'hidden';
+  };
+  var pathOf = function (el) {
+    var path = [];
+    for (; el && el !== editor; el = el.parentElement) path.unshift(el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).slice(0, 40) : ''));
+    return path.slice(-4).join('>') || 'editor';
+  };
+  var squash = function (s) { return String(s || '').replace(/[\\s\\u200b-\\u200f\\u2060\\ufeff]+/g, ''); };
   var count = 0, where = '';
   var texts = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
   for (var n = texts.nextNode(); n; n = texts.nextNode()) {
     var w = squash(n.data);
-    if (!w || !own(n.parentElement)) continue;
+    // A line of two dashes alone is the mark above a signature.
+    if (!w || w === '--' || !written(n.parentElement) || !shown(n)) continue;
     count += w.length;
-    if (!where) where = n.parentElement === editor ? 'editor' : n.parentElement.tagName.toLowerCase() + '.' + String(n.parentElement.className).slice(0, 60);
+    if (!where) where = pathOf(n.parentElement);
   }
   var all = function (sel, root) { return Array.prototype.slice.call(root.querySelectorAll(sel)); };
   var image = all('img', editor).some(own);
   var compose = editor.parentElement;
   while (compose && !compose.querySelector('[name="to"]')) compose = compose.parentElement;
+  // Past the thread's own heading it is no compose: a received file is not the reply's.
+  if (compose && compose.querySelector('h2.hP')) compose = null;
   var attached = !!compose && all('.dL .vI, [aria-label^="Attachment:"]', compose).some(function (el) { return onScreen(el) && squash(el.textContent); });
   if (!count && !image && !attached) return null;
   var named = all('a[href]', editor).some(function (a) { return own(a) && a.getAttribute('href').indexOf(squash(a.textContent)) < 0; });
@@ -176,7 +194,7 @@ export function parseOpenThread(content: unknown): { probe: string | null; open:
  * the settle script's own JSON, `editor` whether the reply editor is on screen.
  */
 export function settleReplyActions(settleReplyModeScript: string, menuMissed: boolean, editorWaitMs = 15_000) {
-  const editorUp = `!!document.querySelector(${JSON.stringify(REPLY_EDITOR_SELECTOR)})`;
+  const editorUp = `!!${SHOWN_EDITOR_EXPR}`;
   // Stop waiting at once when the settle step refused: there is no editor coming.
   const doneExpr = `(function(){ var s = {}; try { s = JSON.parse(window.${STEP_RESULT_KEY} || "{}"); } catch (e) {} return s.ok !== true || ${editorUp}; })()`;
   return [
