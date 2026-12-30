@@ -1,5 +1,5 @@
 import { travelLine } from "./lines";
-import { toMin, fromMin } from "./time";
+import { toMin, fromMin, endMin } from "./time";
 import type { Point } from "../search/travel";
 
 export type Part = "morning" | "afternoon" | "evening";
@@ -70,17 +70,16 @@ export function flags(a: PlaceActivity, day: string): string[] {
   if (h === "unknown") f.push("hours unknown");
   if (a.ticket === "timed") f.push("needs a timed ticket");
   if (a.ticket === "sells_out") f.push("sells out");
-  if (a.start && (a.end ? toMin(a.end) : toMin(a.start) + (a.duration_min ?? 90)) > DINNER) f.push("runs past dinner");
+  if (a.start && endMin(a) > DINNER) f.push("runs past dinner");
   return f;
 }
 
 const pt = (p: { lat?: number | null; lng?: number | null } | null | undefined): Point | null => (p && p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null);
 const timed = (x: PlaceActivity) => !!x.start;
 const startOf = (x: PlaceActivity) => toMin(x.start!);
-const endOf = (x: PlaceActivity) => (x.end ? toMin(x.end) : startOf(x) + (x.duration_min ?? 90));
 const minutes = (a: PlaceActivity | null, b: PlaceActivity | null) => (a && b && pt(a) && pt(b) ? travelLine(pt(a)!, pt(b)!).minutes : 0);
 export const ceil5 = (m: number) => Math.ceil(m / 5) * 5;
-const overlaps = (items: PlaceActivity[], s: number, e: number) => items.some((x) => s < endOf(x) && e > startOf(x));
+const overlaps = (items: PlaceActivity[], s: number, e: number) => items.some((x) => s < endMin(x) && e > startOf(x));
 
 /** Free fits on one day, cheapest first (by extra travel), one per start time. */
 function freeFits(a: PlaceActivity, day: string, part: Part | null, items: PlaceActivity[], stay: Point | null = null): Placement[] {
@@ -98,12 +97,12 @@ function freeFits(a: PlaceActivity, day: string, part: Part | null, items: Place
   const anchors: Array<PlaceActivity | null> = [null, ...sorted];
   for (const prev of anchors) {
     // Not before the one before ends and the way here is done, on a 5-minute mark.
-    const from = prev ? ceil5(endOf(prev) + minutes(prev, a)) : 0;
+    const from = prev ? ceil5(endMin(prev) + minutes(prev, a)) : 0;
     // A sunset start aims at its time (the window's middle), never earlier than it can be.
     let s = Math.max(sunset ? Math.round((w0 + w1 - 1) / 2) : w0, open, from);
     // Never before the way from anything that ended earlier is done (not only the anchor: the first candidate has none).
     for (let k = 0; k < 3; k++) {
-      const lead = sorted.filter((x) => endOf(x) <= s).reduce((m, x) => Math.max(m, ceil5(endOf(x) + minutes(x, a))), 0);
+      const lead = sorted.filter((x) => endMin(x) <= s).reduce((m, x) => Math.max(m, ceil5(endMin(x) + minutes(x, a))), 0);
       if (lead <= s) break;
       s = lead;
     }

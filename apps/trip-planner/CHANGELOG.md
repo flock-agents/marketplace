@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1-beta.1
+
+- **Free time never covers something still going on.** A short plan inside a longer one (a check-in at 13:00 during a 12:30 to 16:30 function) no longer makes the rest of the longer one look free, and neither does a plan that ends past midnight.
+- **A plan that ends past midnight keeps its evening.** Nothing else is placed, moved or suggested on top of it.
+
 ## 0.14.0
 
 - **No "Watch flights and trains" routine.** Flock looks flights and waitlisted trains up itself, for every booking it knows of, so the routine goes away on the update. One that was switched off here is done by Flock. "Trip news" stays.
