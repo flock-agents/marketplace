@@ -19,7 +19,7 @@ import { openStore, _setStoreForTesting } from "../store";
 import { appendEvents, normalizeInboxRow, setEventBody, GMAIL_SOURCE } from "../journal";
 import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { ops, _setOpsLogForTesting } from "../ops";
-import { handleCardClosed } from "../drafts/send";
+import { handleCardClosed, _setLogForTesting as setSendLog } from "../drafts/send";
 import { _setLogForTesting } from "../drafts/card";
 
 const ACCOUNT = "acct-1";
@@ -151,6 +151,7 @@ beforeEach(() => {
   db = openStore(mkdtempSync(join(tmpdir(), "email-desk-send-")));
   _setStoreForTesting(db);
   _setLogForTesting(() => {});
+  setSendLog(() => {});
   _setOpsLogForTesting(() => {});
   f = fake();
   seedThread();
@@ -158,6 +159,7 @@ beforeEach(() => {
 afterEach(() => {
   _setStoreForTesting(null);
   _setLogForTesting(null);
+  setSendLog(null);
   _setOpsLogForTesting(null);
   db.close();
 });
@@ -535,6 +537,15 @@ describe("send_draft", () => {
     expect(await send({ id }, pressCtx("press-token-2"))).toEqual(UNCONFIRMED);
     expect(sends()).toHaveLength(0);
     expect(ledger(id).state).toBe("in_flight");
+  });
+
+  test("an unconfirmed send logs what Gmail showed, never its words", async () => {
+    const lines: string[] = [];
+    setSendLog((line) => lines.push(line));
+    const id = await create();
+    f.failNext.sendDraft = { reason: "Send was pressed but Gmail did not confirm it was sent (notice=Asha Rao is away: Budget, editorPresent=true, composes=1)." };
+    expect(await send({ id })).toEqual(UNCONFIRMED);
+    expect(lines).toEqual([`[send] ${id} not confirmed: pressed, no confirmation, notice=other, editorPresent=true, composes=1`]);
   });
 
   test("a send that timed out stays in flight: two more presses never send again (R30)", async () => {

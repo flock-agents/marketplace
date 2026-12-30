@@ -94,7 +94,7 @@
     },
     "sendDraft": {
       "timeoutMs": 120000,
-      "reason": "Opens the draft (up to 25s on a cold Gmail), presses Send, waits up to 13s for Gmail to confirm, then keeps the page open until Gmail's Undo Send window closes (up to 35s): closing the page inside that window can cancel the send. A kill mid-wait is worse than slow: the caller would be told nothing was confirmed after the mail went out."
+      "reason": "Opens the draft (up to 25s on a cold Gmail), presses Send, waits up to 30s for Gmail to confirm, then keeps the page open until Gmail's Undo Send window closes (up to 35s): closing the page inside that window can cancel the send. A kill mid-wait is worse than slow: the caller would be told nothing was confirmed after the mail went out."
     },
     "updateDraft": {
       "timeoutMs": 90000,
@@ -257,7 +257,7 @@
   },
   "name": "Gmail",
   "slug": "gmail",
-  "version": "1.6.15-beta.6",
+  "version": "1.6.15-beta.7",
   "minFlockVersion": "0.37.5-beta.7",
   "author": "flock"
 }

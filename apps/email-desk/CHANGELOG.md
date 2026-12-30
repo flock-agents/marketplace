@@ -8,6 +8,7 @@
 - A reply you started but never sent is no longer taken for one you sent: your assistant tells you at once that it is there, it is not learned from as if you had sent it, and a fresh draft no longer closes its own card.
 - Once a reply is saved your assistant tells you right away, without looking in Gmail again.
 - When the draft was deleted in Gmail, Send no longer fails for ever: the reply is written again on a new card, for you to look at and send. If you have answered since, nothing is written.
+- When Gmail does not confirm a send, what Gmail showed is kept in the app's log.
 
 ## 3.4.2
 

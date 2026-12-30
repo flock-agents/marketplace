@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.15-beta.7
+
+- Send waits up to 30 seconds for Gmail to confirm before the page is closed, not 10: closing it sooner can cancel a send that is still going out.
+
 ## 1.6.15-beta.6
 
 - Gmail's own hint in an empty reply box ("Press / for Help me write") is no longer taken for a draft: Gmail makes it unselectable, and nothing a person writes there is.

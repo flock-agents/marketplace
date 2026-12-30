@@ -35,6 +35,23 @@ import { DRAFT_SOURCE_PREFIX, withdrawDraftCard } from "./card";
 import { answeredAlready, gmailHoldsDraft } from "./gone";
 import { releaseThreadHold, settleForPress, threadSendInDoubt } from "./send-check";
 
+let log: (line: string) => void = (line) => console.warn(line);
+/** Tests: silence (or capture) the send's warnings; null restores console.warn. */
+export function _setLogForTesting(fn: ((line: string) => void) | null): void {
+  log = fn ?? ((line) => console.warn(line));
+}
+
+/** Why a send is unconfirmed, for the app's log. Only the skill's own fixed words and counts (its sendDraft.ts): a page's
+ *  title or notice can carry a subject or a name, so a notice it does not know is only "other". */
+function logUnconfirmed(id: string, reason: string): void {
+  const how = reason.includes("Send was pressed") ? "pressed, no confirmation"
+    : reason.includes("Pressing Send did not complete") ? "the press did not complete" : "no answer from the skill";
+  const notice = reason.includes("notice=")
+    ? ["none", "Message sent", "Sending", "page changed before confirmation"].find((n) => reason.includes(`notice=${n}`)) ?? "other" : "unknown";
+  const page = reason.match(/\b(?:editorPresent=(?:true|false)|composes=\d+)/g) ?? [];
+  log(`[send] ${id} not confirmed: ${[how, `notice=${notice}`, ...page].join(", ")}`);
+}
+
 export type SendRefusal =
   | { error: string; code: "NO_APPROVAL"; status: number }
   | { error: string; code: "NOT_FOUND"; status: number }
@@ -154,7 +171,10 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
   if (sent.ok) return recordSent(draft, key);
   // Only a failure known to come before Send was pressed is definite (R31). Anything else may have gone out: no answer in
   // time, a skill_timeout, "Send was pressed but Gmail did not confirm", a crash. The row stays in_flight (R30).
-  if (!stoppedBeforePress(sent)) return unconfirmed();
+  if (!stoppedBeforePress(sent)) {
+    logUnconfirmed(draft.id, sent.reason);
+    return unconfirmed();
+  }
   return fail(key, sent.reason || "Gmail did not send it");
 }
 
