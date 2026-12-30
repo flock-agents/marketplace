@@ -45,6 +45,17 @@ export const REPLY_BOX_EXPR = `(function(){
   })[0] || null;
 })()`;
 
+/**
+ * In-page function `(root) => Element[]`: Gmail's own hint inside an empty box, "Press / for Help me write", which goes
+ * once something is typed (live 2026-12-30: 20 letters in span.jKzJCd). Known by its class (any language) or its words.
+ */
+const WRITING_HINTS_FN = `function (root) {
+  return Array.prototype.slice.call(root.querySelectorAll('*')).filter(function (el) {
+    var text = (el.textContent || '').replace(/[\\s\\u200b-\\u200f\\u2060\\ufeff]+/g, '');
+    return text === 'Press/forHelpmewrite' || (el.classList.contains('jKzJCd') && text.length <= 60);
+  });
+}`;
+
 /** Gmail reopened a draft already on the thread: its HTML, whether it is nothing but plain words, and what showed it
  *  (never its text): "words:<count> in <where>", "image", "attachment". */
 export interface HeldDraft { html: string; onlyText: boolean; seen: string }
@@ -53,7 +64,7 @@ export interface HeldDraft { html: string; onlyText: boolean; seen: string }
  * In-page: the draft the reply editor already holds, or null for an empty reply. Gmail's Reply reopens a draft
  * left on the thread, and typing there joins the two texts (live 2026-12-29). Only what a person can SEE in the
  * box counts: an empty reply has hidden fields and hidden text of Gmail's own (live 2026-12-30: an empty reply was
- * refused as a draft). Gmail's signature and the quoted mail (the block right after its "On ... wrote:" line) are
+ * refused as a draft). Gmail's signature, its writing hint and the quoted mail (the block right after its "On ... wrote:" line) are
  * not the draft's words; any other block, and an answer between the quoted lines, are. `onlyText` is false for
  * anything its plain text would not show (an image, an attachment, formatting, a named link), for any quoted or
  * indented block (an answer typed inside one cannot be told from it), and when the compose around the editor cannot
@@ -64,7 +75,11 @@ export const HELD_DRAFT_EXPR = `(function(){
   var editor = ${REPLY_BOX_EXPR};
   if (!editor) return null;
   var NOT_OWN = '.gmail_attr + blockquote, .gmail_attr, .gmail_signature, .gmail_signature_prefix, [data-smartmail="gmail_signature"]';
-  var written = function (el) { var x = el.closest(NOT_OWN); return !(x && editor.contains(x)); };
+  var hints = (${WRITING_HINTS_FN})(editor);
+  var written = function (el) {
+    var x = el.closest(NOT_OWN);
+    return !(x && editor.contains(x)) && !hints.some(function (h) { return h.contains(el); });
+  };
   var own = function (el) { return written(el) && onScreen(el); };
   // The words' own box: their parent may have none while they show (display:contents, height:0).
   var shown = function (n) {
@@ -280,7 +295,7 @@ export const REPLY_FACTS_EXPR = `(function(){
 /**
  * Step 3: type the body, wait for Gmail's own "Draft saved", then read back what Gmail holds and the
  * reply's facts, in one call. Answers `{ saved, html, facts }` (`saved`: the wait script's JSON or null;
- * `html`: the reply box's own; `facts`: REPLY_FACTS_EXPR's object or null).
+ * `html`: the reply box's own, without Gmail's writing hint; `facts`: REPLY_FACTS_EXPR's object or null).
  */
 export function writeBodyActions(bodyActions: any[], waitForSavedScript: string) {
   return [
@@ -288,7 +303,7 @@ export function writeBodyActions(bodyActions: any[], waitForSavedScript: string)
     { action: "evaluate", script: `(async () => { window.${SAVED_KEY} = await ${waitForSavedScript}; return window.${SAVED_KEY}; })()` },
     {
       action: "evaluate",
-      script: `JSON.stringify({ saved: window.${SAVED_KEY} || null, html: (function(){ try { return ${REPLY_BOX_EXPR}.innerHTML; } catch (e) { return ''; } })(), facts: (function(){ try { return ${REPLY_FACTS_EXPR}; } catch (e) { return null; } })() })`,
+      script: `JSON.stringify({ saved: window.${SAVED_KEY} || null, html: (function(){ try { var box = ${REPLY_BOX_EXPR}.cloneNode(true); (${WRITING_HINTS_FN})(box).forEach(function (h) { h.remove(); }); return box.innerHTML; } catch (e) { return ''; } })(), facts: (function(){ try { return ${REPLY_FACTS_EXPR}; } catch (e) { return null; } })() })`,
     },
   ];
 }

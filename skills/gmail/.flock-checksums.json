@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-30T08:51:42.512Z",
-  "sourceVersion": "1.6.15-beta.5",
-  "sourceTag": "gmail-v1.6.15-beta.5",
+  "generatedAt": "2026-12-30T09:34:54.988Z",
+  "sourceVersion": "1.6.15-beta.6",
+  "sourceTag": "gmail-v1.6.15-beta.6",
   "files": {
-    "CHANGELOG.md": "f9749de64522ca120bddf4222e269bedf0e950c4eb19221720ac32fb028a2cc2",
+    "CHANGELOG.md": "a57c53250d79fdbb87047a4942ec9e08071d89d8b06a64e0fe55626c7e174b7c",
     "icon.svg": "40c228f85eadb886954e48734e43fcaccd895af7633e3ff3f4ec88b993f55184",
     "scripts/_unreadState.ts": "034412543d53233aec81022fbf93f8626d0ad1b5be256a790d1f7d1c8e30d9d1",
     "scripts/gmail-exec.ts": "263d996127591a2a1e13b10b4ba1c52a315a0a6e1c2c601c22522a9c724f4ce6",
@@ -47,13 +47,13 @@
     "scripts/applyLabel.ts": "f822112acef2952e7d955df466b05f7059d22562a0fded1feac54fe9a90e3594",
     "scripts/sendDraft.ts": "99d6e9b8fbe67c3aac37da5c1643a09b5c47d374ecc58bf8b23b4723d931d006",
     "scripts/_searchRead.ts": "eba6c752f1a4f06a2d4808ebd0edd573d27ef4cede3bd50cffdd2205c1ea0dd6",
-    "scripts/_replyDraftSteps.ts": "082b6e8c9206db5175adc4580e9f35275d3fa34f5dfe4f65d244a082185bd18d",
+    "scripts/_replyDraftSteps.ts": "db4befed4de9c9bf31071e607b9d972ab8847eb6c8f21b5576a17f567595e446",
     "scripts/createDraft.ts": "097eae24d430f58138b06e53a2227d1bb18eb82956537a3fe436328bb9c5c3e0",
     "scripts/_threadCache.ts": "54870371de9330b7dbc480ab0ead4e57112f16489d911387b0fd8188a6aaaf58",
     "scripts/_printView.ts": "c10284b330fbd9375314c1ac815c8cdef185b8904690ea8fe74e98a5a492d3a1",
     "scripts/markUnread.ts": "f8f0790e49de1d0a86c714c02aced4a93957a0c757729e3d1617b45f4ee1a2eb",
     "scripts/markRead.ts": "dacacaac2f9e119ccca0b759888d7053ff4b202ec8d768233a43b5fd2d332af1",
-    "flock.skill.json": "d819ee6c826d8e77dc3804665af0d045eb2dad1366ebdd10f999743eecbc2195",
+    "flock.skill.json": "0e470aaab15f1e08195f68c7f5d8bad6377d73c8c7ceae94ad492cf6607d9b64",
     "instructions.md": "1bf14de70742f013e64cf132bed2156ed4cb79d8c881f8e7a3770073ed0274c1"
   }
 }

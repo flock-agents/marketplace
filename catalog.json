@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-30T08:51:11Z",
+  "updatedAt": "2026-12-30T09:34:25Z",
   "items": [
     {
       "slug": "linear",
@@ -163,11 +163,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/gmail",
-      "latestVersion": "1.6.15-beta.5",
-      "latestTag": "gmail-v1.6.15-beta.5",
+      "latestVersion": "1.6.15-beta.6",
+      "latestTag": "gmail-v1.6.15-beta.6",
       "minFlockVersion": "0.37.5-beta.7",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-30T08:51:11Z"
+      "updatedAt": "2026-12-30T09:34:25Z"
     },
     {
       "slug": "google-calendar",
