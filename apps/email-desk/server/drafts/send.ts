@@ -28,21 +28,17 @@
 //     sent, and never sent again either (Review Focus 1).
 import type { CardClosedEvent, PlatformContext } from "@flock/app-sdk";
 import { getStore } from "../store";
-import { changeDraft, gmail, gmailDraftBody, withThreadTurn, type OpCtx } from "../ops";
+import { changeDraft, composeDraft, gmail, gmailDraftBody, withThreadTurn, type OpCtx } from "../ops";
 import { sameDraftText } from "./draft-text";
-import { deleteDraft, forgetLeftDraft, getDraft, type DraftRecord } from "./records";
+import { deleteDraft, forgetLeftDraft, getDraft, lockDraft, markDraftGone, type DraftRecord } from "./records";
 import { DRAFT_SOURCE_PREFIX, withdrawDraftCard } from "./card";
-import { gmailHoldsDraft, writeDraftAgain } from "./write-again";
+import { answeredAlready, gmailHoldsDraft } from "./gone";
 import { releaseThreadHold, settleForPress, threadSendInDoubt } from "./send-check";
 
 export type SendRefusal =
   | { error: string; code: "NO_APPROVAL"; status: number }
   | { error: string; code: "NOT_FOUND"; status: number }
   | { error: string; code: "SEND_FAILED"; status: number };
-
-/** Writing a lost draft again takes most of the time a press is waited for: past this, the draft is ready and the next press
- *  sends it. */
-const SEND_AFTER_REWRITE_WITHIN_MS = 45_000;
 
 export const sendLedgerKey = (id: string): string => `draft:${id}`;
 
@@ -84,7 +80,6 @@ export async function sendDraft(p: Record<string, unknown>, ctx: OpCtx): Promise
 }
 
 async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx, pressToken: string): Promise<{ ok: true; sentAt: string } | SendRefusal> {
-  const startedAt = Date.now();
   const db = getStore();
   const key = sendLedgerKey(id);
   // Read again in the turn: a press ahead of this one may have sent it, or a discard removed it.
@@ -118,18 +113,10 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
     if (shown.body === null) return sendFailed(MAY_HAVE_GONE_OUT);
   }
 
-  /** Gmail lost the draft: the approved text is written again (write-again.ts). The refusal, or null to go on and send. */
-  const putBack = async (lost: DraftRecord, body: string, byPerson: boolean): Promise<SendRefusal | null> => {
-    const again = await writeDraftAgain(ctx.platform, lost, body, byPerson);
-    if (again.kind === "answered") return { error: "Already sent.", code: "SEND_FAILED", status: 502 };
-    if (again.kind === "failed") return sendFailed(again.reason);
-    draft = again.draft;
-    return Date.now() - startedAt < SEND_AFTER_REWRITE_WITHIN_MS ? null
-      : sendFailed("the draft was gone from Gmail and is written again now. Press Send again");
-  };
+  // Found gone by an earlier press, whose new draft did not come through.
+  if (!draft.draftId) return replaceGone(draft, editedBody, ctx);
 
   // The person's edit on the card is saved as theirs first (their press token makes it theirs, ruling R5), then sent.
-  let rewritten = false;
   if (editedBody !== undefined && editedBody !== draft.bodyWritten) {
     const edited = await changeDraft(id, { body: editedBody, by: "person" }, ctx);
     if ("error" in edited) {
@@ -138,27 +125,18 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
         const now = getDraft(db, id);
         return { ok: true, sentAt: new Date(now?.sentAt ?? Date.now()).toISOString() };
       }
-      if (edited.code !== "GMAIL_FAILED" || (await gmailHoldsDraft(ctx.platform, draft)) !== false) {
-        return sendFailed(edited.error, edited.code === "GMAIL_FAILED" ? 502 : 400);
-      }
-      const refused = await putBack(draft, editedBody, true);
-      if (refused) return refused;
-      rewritten = true;
-    } else {
-      draft = getDraft(db, id);
-      if (!draft) return notFound();
+      if (edited.code === "GMAIL_FAILED" && (await gmailHoldsDraft(ctx.platform, draft)) === false) return replaceGone(draft, editedBody, ctx);
+      return sendFailed(edited.error, edited.code === "GMAIL_FAILED" ? 502 : 400);
     }
+    draft = getDraft(db, id);
+    if (!draft) return notFound();
   }
 
   // Gmail's draft must hold the text the record (and so the card) holds. A failure here sent nothing and leaves no ledger
   // row, so the next press is a plain first send.
-  if (!rewritten) {
-    const synced = await syncDraftText(ctx.platform, draft);
-    if (synced === "gone") {
-      const refused = await putBack(draft, draft.bodyWritten, false);
-      if (refused) return refused;
-    } else if (synced !== "ok") return sendFailed(synced.reason);
-  }
+  const synced = await syncDraftText(ctx.platform, draft);
+  if (synced === "gone") return replaceGone(draft, editedBody, ctx);
+  if (synced !== "ok") return sendFailed(synced.reason);
 
   // Claim the send (in_flight) just before Gmail is asked to send; a failed row is taken back here. Nothing is awaited
   // between this write and sendDraft.
@@ -178,6 +156,22 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
   // time, a skill_timeout, "Send was pressed but Gmail did not confirm", a crash. The row stays in_flight (R30).
   if (!stoppedBeforePress(sent)) return unconfirmed();
   return fail(key, sent.reason || "Gmail did not send it");
+}
+
+/** The draft is gone from Gmail (gone.ts): this press sends nothing. Unless the thread was answered, the reply is written
+ *  again on a new card and the old card comes down, so the person sees its text and its people before they send it. */
+async function replaceGone(draft: DraftRecord, editedBody: string | undefined, ctx: OpCtx): Promise<SendRefusal> {
+  const db = getStore();
+  const answered = await answeredAlready(ctx.platform, draft);
+  if (answered) return { error: "Already sent.", code: "SEND_FAILED", status: 502 };
+  if (answered === null) return sendFailed("the draft is gone from Gmail, and the email could not be read to write it again");
+  markDraftGone(db, draft.id);
+  const made = await composeDraft(draft.accountId, draft.threadId, editedBody ?? draft.bodyWritten, draft.why, ctx);
+  if ("error" in made) return sendFailed(made.error);
+  // The words are the person's when they edited them.
+  if (editedBody !== undefined || draft.personEdited) lockDraft(db, made.id);
+  await withdrawDraftCard(ctx.platform, draft.id);
+  return notFound();
 }
 
 /**

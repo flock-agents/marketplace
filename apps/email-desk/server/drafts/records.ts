@@ -126,15 +126,10 @@ export function setDraftBody(db: Database, id: string, bodyWritten: string, opts
   );
 }
 
-/** A draft Gmail had lost is there again, written anew for the same card: same row, Gmail's new ids. */
-export function putDraftBack(db: Database, id: string, d: {
-  draftId: string; draftMessageId: string; bodyWritten: string; composedReply: ComposedReply | null; personEdited: boolean;
-}, now = Date.now()): void {
-  db.run(
-    `UPDATE draft_records SET draft_id = ?, draft_message_id = ?, body_written = ?, composed_reply = ?, reply_all = NULL, updated_at = ?,
-       person_edited = CASE WHEN ? THEN 1 ELSE person_edited END WHERE id = ?`,
-    [d.draftId, d.draftMessageId, d.bodyWritten, d.composedReply ? JSON.stringify(d.composedReply) : null, now, d.personEdited ? 1 : 0, id],
-  );
+/** Gmail lost this draft: its record no longer names one there (a reply draft's id is its thread's, so a new draft on the
+ *  thread would answer to it), and no press of its card can send. */
+export function markDraftGone(db: Database, id: string): void {
+  db.run("UPDATE draft_records SET draft_id = '' WHERE id = ?", [id]);
 }
 
 /** The person changed the draft outside its card (in Gmail): lock it against the agent. */
@@ -171,7 +166,7 @@ export function forgetLeftDraft(db: Database, accountId: string, threadId: strin
  *  draft may carry Gmail's own "On … wrote:" line); else null (the text is the person's). It is a draft whose row is gone, or one closed because the person answered in Gmail itself. */
 export function leftDraftId(db: Database, accountId: string, threadId: string, gmailBody: string): string | null {
   const closed = getDraftForThread(db, accountId, threadId);
-  if (closed && !closed.personEdited && sameDraftText(closed.bodyWritten, gmailBody)) return closed.draftId;
+  if (closed && !closed.personEdited && sameDraftText(closed.bodyWritten, gmailBody)) return closed.draftId || threadId;
   const left = db.query("SELECT draft_id, body FROM left_drafts WHERE account_id = ? AND thread_id = ?")
     .get(accountId, threadId) as { draft_id: string; body: string } | null;
   return left && sameDraftText(left.body, gmailBody) ? left.draft_id : null;

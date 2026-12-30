@@ -218,7 +218,13 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
     deleteDraft(db, open.id);
     await withdrawDraftCard(ctx.platform, open.id);
   }
+  return composeDraft(accountId, threadId, body, why, ctx);
+}
 
+/** Gmail's reply draft, its record and its card, for a caller inside the thread's turn. A record already on the thread is
+ *  replaced only once the new draft is there. */
+export async function composeDraft(accountId: string, threadId: string, body: string, why: string | null, ctx: OpCtx): Promise<DraftMade | DraftRefusal> {
+  const db = getStore();
   const own = await ownAddresses(ctx.platform);
   const answered = answeredMessage(db, accountId, threadId, own);
   // Gmail's own Reply all sets who the reply reaches; the skill still asks for a `to` and a subject.

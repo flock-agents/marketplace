@@ -182,27 +182,36 @@ describe("send_draft", () => {
     };
     const ran = () => f.calls.map((c) => c.functionName);
 
-    test("the approved text is written again and sent, once", async () => {
+    const cards = () => f.published.map((c) => c.sourceRef);
+    const newRow = () => db.query("SELECT * FROM draft_records WHERE thread_id = ?").get(THREAD) as any;
+
+    test("nothing is sent on that press: a new card shows the reply and who it goes to, and its Send sends it", async () => {
       const id = await lost();
-      expect((await send({ id })).ok).toBe(true);
-      expect(ran()).toEqual(["getDraft", "findDraftForThread", "getThread", "createReplyDraft", "sendDraft"]);
-      expect(f.calls.find((c) => c.functionName === "createReplyDraft")!.params.body).toBe("Hi Asha, Tuesday works.");
-      expect(sends()[0]!.params.draftId).toBe("gm-2");
-      expect((await send({ id })).ok).toBe(true);
+      f.replyTo = ["asha@acme.com", "boss@acme.com"]; f.published.length = 0;
+      expect((await send({ id })).code).toBe("NOT_FOUND");
+      expect(sends()).toHaveLength(0);
+      const again = newRow();
+      expect(again.id).not.toBe(id);
+      expect(again).toMatchObject({ body_written: "Hi Asha, Tuesday works.", person_edited: 0 });
+      expect(f.withdrawn).toEqual([`draft:${id}`]);
+      expect(cards()).toEqual([`draft:${again.id}`]);
+      expect(JSON.stringify(f.published[0])).toContain("boss@acme.com");
+      expect((await send({ id })).code).toBe("NOT_FOUND");
+      expect((await send({ id: again.id })).ok).toBe(true);
       expect(sends()).toHaveLength(1);
     });
 
-    test("the person's edit on the card is what is written and sent", async () => {
+    test("the person's edit is on the new card, and stays theirs", async () => {
       const id = await lost();
-      expect((await send({ id, editedBody: "Hi Asha, make it 3." })).ok).toBe(true);
-      expect(f.calls.find((c) => c.functionName === "createReplyDraft")!.params.body).toBe("Hi Asha, make it 3.");
-      expect(row(id)).toMatchObject({ body_written: "Hi Asha, make it 3.", person_edited: 1 });
-      expect(sends()).toHaveLength(1);
+      expect((await send({ id, editedBody: "Hi Asha, make it 3." })).code).toBe("NOT_FOUND");
+      expect(newRow()).toMatchObject({ body_written: "Hi Asha, make it 3.", person_edited: 1 });
+      expect(sends()).toHaveLength(0);
     });
 
-    test("nothing is written or sent when the person has answered since, whoever wrote last", async () => {
+    test("nothing is written when the thread was answered: since the draft, by its very text from an alias, or at a time that cannot be read", async () => {
       const later = "1 Jan 2099, 10:00";
-      for (const thread of [[THEIRS, mine(later)], [THEIRS, mine(later), { ...THEIRS, date: "1 Jan 2099, 11:00" }], [THEIRS, mine("not a date")]]) {
+      const alias = { from: "Me <hello@my-shop.com>", date: "Mon, 23 Nov 2026, 08:00", body: "Hi Asha, Tuesday works.\n\n--\nMe" };
+      for (const thread of [[THEIRS, mine(later)], [THEIRS, mine(later), { ...THEIRS, date: "1 Jan 2099, 11:00" }], [mine("not a date"), THEIRS], [THEIRS, alias]]) {
         const id = await lost();
         f.thread = thread;
         expect(await send({ id })).toMatchObject({ error: "Already sent." });
@@ -215,50 +224,35 @@ describe("send_draft", () => {
     test("a message of theirs from before the draft does not stop it", async () => {
       const id = await lost();
       f.thread = [mine("Mon, 23 Nov 2026, 08:00"), THEIRS];
-      expect((await send({ id })).ok).toBe(true);
+      await send({ id });
+      expect(ran()).toContain("createReplyDraft");
     });
 
-    test("a slow Gmail, or a draft still on the list, is not a missing draft", async () => {
-      const id = await lost();
-      f.listsDrafts = false;
-      expect((await send({ id })).code).toBe("SEND_FAILED");
-      f.listsDrafts = true; f.gmail.set("another", "x");
-      expect((await send({ id })).code).toBe("SEND_FAILED");
-      expect(ran()).not.toContain("createReplyDraft");
-      expect(sends()).toHaveLength(0);
+    test("nothing is written when it cannot be told: a slow Gmail, a draft still listed, an unread thread, or addresses not known", async () => {
+      const cases: Array<() => void> = [
+        () => { f.listsDrafts = false; },
+        () => { f.gmail.set("another", "x"); },
+        () => { f.thread = null; },
+        () => { f.platform.connectors.accounts = async () => ({ ok: false, reason: "down" }); },
+      ];
+      for (const set of cases) {
+        const id = await lost();
+        set();
+        expect((await send({ id })).code).toBe("SEND_FAILED");
+        expect(ran()).not.toContain("createReplyDraft");
+        expect(sends()).toHaveLength(0);
+        db.run("DELETE FROM draft_records");
+      }
     });
 
-    test("an unread thread, or a write that fails, sends nothing, and the next press tries again", async () => {
+    test("a rewrite reported as failed never lets the old card send, even when it landed; the next press makes the card", async () => {
       const id = await lost();
-      f.thread = null;
+      f.failNext.createReplyDraft = { reason: "browser busy" };
       expect((await send({ id })).code).toBe("SEND_FAILED");
-      f.thread = [THEIRS]; f.failNext.createReplyDraft = { reason: "browser busy" };
-      expect((await send({ id })).code).toBe("SEND_FAILED");
+      expect(row(id).draft_id).toBe("");
+      expect((await send({ id })).code).toBe("NOT_FOUND");
       expect(sends()).toHaveLength(0);
-      expect((await send({ id })).ok).toBe(true);
-    });
-
-    test("a reply that would now go to other people is shown first, then sent on the next press", async () => {
-      const id = await lost();
-      f.replyTo = ["asha@acme.com", "boss@acme.com"]; f.published.length = 0;
-      expect((await send({ id })).error).toContain("other people");
-      expect(sends()).toHaveLength(0);
-      expect(JSON.stringify(f.published.at(-1))).toContain("boss@acme.com");
-      expect((await send({ id })).ok).toBe(true);
-    });
-
-    test("when it took too long the draft is ready, and the next press sends it", async () => {
-      const id = await lost();
-      const now = Date.now, t0 = now();
-      let slow = 0;
-      const exec = f.platform.connectors.exec;
-      f.platform.connectors.exec = async (r: any) => { if (r.functionName === "createReplyDraft") slow = 60_000; return exec(r); };
-      Date.now = () => t0 + slow;
-      try { expect((await send({ id })).error).toContain("Press Send again"); } finally { Date.now = now; }
-      expect(sends()).toHaveLength(0);
-      f.calls.length = 0;
-      expect((await send({ id })).ok).toBe(true);
-      expect(ran()).toEqual(["getDraft", "sendDraft"]);
+      expect(newRow().id).not.toBe(id);
     });
 
     test("after a send that may have gone, it is never written again", async () => {
