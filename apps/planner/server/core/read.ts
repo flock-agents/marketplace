@@ -519,7 +519,8 @@ Asking for more days is not approval: set plan_ok only when they also accept the
 rest of the week too"), plan_ok is true and plan_range holds the days.
 Setup: "answered" lists the ids of the open setup questions whose facts are now known, from the new lines or already saved in the
 household. A family meal question in "answered" means: plan this meal. A meal the family does not eat, whatever the reason ("we
-don't eat breakfast", "no breakfast for us, we skip it"), is in "skipped" instead, not in "answered". Examples of answers: ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
+don't eat breakfast", "no breakfast for us, we skip it"), or that all of them eat out ("we all have lunch at work"), is in
+"skipped" instead, not in "answered". Examples of answers: ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
 question). "partly" lists an open setup question the facts answer only in part: { id, ask }, where ask is only the missing piece,
 recalling what they said ("You said the cook comes at 8 and again at 7 in the evening: which meals does she make at each visit?"). Never ask again
 what is saved, and never put a setup question's missing piece in "question". An answer that names dishes or what they generally
