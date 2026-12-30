@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
-import { stopDates, tripSpan, currentDates } from "./nights";
+import { addDays, stopDates, tripSpan, currentDates } from "./nights";
 import { setRoute, changeRoute, routeView, tripRoute, changesSince, logChange, routeInputRefusal } from "./ops";
 import { clearSamples } from "../samples";
 import { nextStatus } from "./state";
@@ -19,6 +19,7 @@ import { route_rows, stops as bookedStops, bookings, asks as asksTable } from ".
 import { candidates, activities } from "../search/schema";
 import { addActivitySuggestions } from "../search/activities";
 import { placeMustDos } from "../days/ideas";
+import { runsPastMidnight } from "../days/time";
 import { SiteItem, addRowOptions } from "../search/gather";
 import { parseAvailability, availabilityLine, availabilityTier, classWords, checkedAge, seatsOf, type ClassAvailability } from "../search/availability";
 import { MUST_HAVE_WORDS, NOT_LISTED } from "../search/filters";
@@ -141,7 +142,7 @@ export function bookedItems(kit: Kit, rows: RouteRow[]): Booked[] {
   const fromActivities = (kit.db.select().from(activities).where(isNotNull(activities.booked)).all() as any[]).flatMap((a): Booked[] => {
     if (!a.day || a.status === "rejected") return [];
     const stop = (a.stop_id && rows.find((r) => r.id === a.stop_id && r.type === "stop")) || rows.find((r) => r.type === "stop" && spans[r.id] && a.day >= spans[r.id].from && a.day <= spans[r.id].to);
-    return [{ id: a.id, kind: "activity", rowId: stop?.id ?? null, from: a.start ? `${a.day}T${a.start}` : a.day, to: a.end ? `${a.day}T${a.end}` : a.start ? `${a.day}T${a.start}` : a.day, place: stop?.place ?? a.place ?? "", label: a.name }];
+    return [{ id: a.id, kind: "activity", rowId: stop?.id ?? null, from: a.start ? `${a.day}T${a.start}` : a.day, to: a.end ? `${a.start && runsPastMidnight(a) ? addDays(a.day, 1) : a.day}T${a.end}` : a.start ? `${a.day}T${a.start}` : a.day, place: stop?.place ?? a.place ?? "", label: a.name }];
   });
   return [...fromTimeline, ...fromRows, ...fromActivities];
 }

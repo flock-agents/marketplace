@@ -5,7 +5,7 @@ type StopSpan = { from: string; to: string; nights: number };
 const DAY = 86_400_000;
 const day = (iso: string) => iso.slice(0, 10);
 const ms = (d: string) => Date.parse(`${day(d)}T00:00:00Z`);
-const addDays = (d: string, n: number) => new Date(ms(d) + n * DAY).toISOString().slice(0, 10);
+export const addDays = (d: string, n: number) => new Date(ms(d) + n * DAY).toISOString().slice(0, 10);
 const diffDays = (a: string, b: string) => Math.round((ms(b) - ms(a)) / DAY);
 
 const ordered = <R extends RouteRow>(rows: R[]): R[] => [...rows].sort((a, b) => a.seq - b.seq);

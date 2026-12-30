@@ -90,10 +90,11 @@ export async function moveByDrop(o: { lines: ApiLine[]; from: string; dragged: s
   }
 }
 
-/** The editor's end while its start changes (task 21): it keeps the length until the person touches the end. */
+const DAY_M = 24 * 60;
+/** The editor's end while its start changes (task 21): it keeps the length, past midnight too, until the person touches the end. */
 export function followEnd(was: { start: string; end: string }, start: string, endTouched: boolean): string {
   if (endTouched) return was.end;
-  return fromM(Math.min(23 * 60 + 50, toM(start) + (toM(was.end) - toM(was.start))));
+  return fromM((toM(start) + toM(was.end) - toM(was.start) + DAY_M) % DAY_M);
 }
 
 /** The card's time editor (task 19): its own day and times, and the stop's days to pick from; none for a line that is not a placed thing. */
@@ -102,7 +103,7 @@ export function timeEditor(lines: ApiLine[], id: string, from: string, to: strin
   if (!l || l.type !== "activity") return null;
   const day = dayOfLine(lines, id, from);
   if (!day) return null;
-  return { day, start: l.time, end: l.end ?? fromM(toM(l.time) + 90), days: stopDays(from, to) };
+  return { day, start: l.time, end: l.end ?? fromM((toM(l.time) + 90) % DAY_M), days: stopDays(from, to) };
 }
 
 /** What goes under an activity's card: the Book card with its sellers, "booking in progress", or nothing (no sellers, or booked). */

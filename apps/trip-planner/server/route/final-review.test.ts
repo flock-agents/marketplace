@@ -100,6 +100,12 @@ describe("finding 1: an activity's clash never lands on its stop's stay row", ()
     expect(await t.status(pra.id)).not.toBe("clash");
     expect(t.raw(pra.id).status).toBe("todo");
   });
+  it("a booked evening that ends past midnight clashes with a departure during it", async () => {
+    const t = await boot();
+    t.activity({ day: "2026-10-31", start: "22:00", end: "00:30", booked: "2 tickets · €45", booking_id: t.booking("other") });
+    const during = await t.chooseLeg(t.legs[1].id, "2026-10-31", "2026-10-31T23:00", "2026-11-01T03:00", false);
+    expect(during.clashes.map((c: any) => c.booked.kind)).toEqual(["activity"]);
+  });
 });
 
 describe("finding 2: an intent the platform refuses is not treated as sent", () => {

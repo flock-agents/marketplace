@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-30T18:38:37Z",
+  "updatedAt": "2026-12-30T18:41:13Z",
   "items": [
     {
       "slug": "linear",
@@ -731,11 +731,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.14.1-beta.1",
-      "latestTag": "trip-planner-v0.14.1-beta.1",
+      "latestVersion": "0.14.1-beta.2",
+      "latestTag": "trip-planner-v0.14.1-beta.2",
       "minFlockVersion": "0.37.1",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-30T17:01:12Z"
+      "updatedAt": "2026-12-30T18:37:56Z"
     },
     {
       "slug": "money",
