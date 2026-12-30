@@ -43,6 +43,8 @@ interface Fake {
   turns: Array<{ consumer: string; released: boolean }>;
   /** Gmail's drafts list can be read; false: the look fails, as on an unknown function. */
   listsDrafts: boolean;
+  /** Set: Gmail's Reply reopens a draft on the thread; true: the next write lands but is reported as failed. */
+  landsUnseen: boolean | null;
   /** Who the reply Gmail composes goes to. */
   replyTo: string[];
 }
@@ -50,7 +52,7 @@ interface Fake {
 function fake(): Fake {
   const f: Fake = {
     platform: null, calls: [], published: [], withdrawn: [], gmail: new Map(), failNext: {}, sendGate: null,
-    thread: [], turn: "ok", turns: [], listsDrafts: false, replyTo: ["asha@acme.com"],
+    thread: [], turn: "ok", turns: [], listsDrafts: false, landsUnseen: null, replyTo: ["asha@acme.com"],
   };
   let n = 0;
   f.platform = {
@@ -73,12 +75,23 @@ function fake(): Fake {
           return { ok: false, reason: fail.reason, ...(fail.code ? { code: fail.code } : {}), ...(fail.status !== undefined ? { status: fail.status } : {}) };
         }
         const p = req.params ?? {};
+        if (req.functionName === "createReplyDraft" && f.landsUnseen !== null) {
+          const held = f.gmail.get(THREAD);
+          if (held !== undefined) return { ok: true, data: { draftId: null, threadId: p.threadId, existingDraftBody: held, existingDraftOnlyText: true } };
+          if (f.landsUnseen) {
+            // Written, with Gmail's signature after it, though the call says it failed.
+            f.gmail.set(THREAD, `${p.body}\n\n--\nMe`);
+            f.thread!.push({ from: "Me <me@acme.com>", date: "1 Jan 2099, 10:00", body: `${p.body}\n\n--\nMe` });
+            f.landsUnseen = false; f.listsDrafts = false;
+            return { ok: false, reason: "timeout" };
+          }
+        }
         if (req.functionName === "createReplyDraft") {
           const draftId = `gm-${++n}`;
           f.gmail.set(draftId, String(p.body));
           return { ok: true, data: { draftId, draftMessageId: `msg-${n}`, threadId: p.threadId, bodyAsSaved: String(p.body), reply: { to: f.replyTo, cc: [], bcc: [] } } };
         }
-        if (req.functionName === "findDraftForThread" && f.listsDrafts) return { ok: true, data: { threadId: p.threadId, draftId: [...f.gmail.keys()][0] ?? null, draftMessageId: "" } };
+        if (req.functionName === "findDraftForThread" && f.listsDrafts) return { ok: true, data: { threadId: p.threadId, draftId: [...f.gmail.keys()][0] ?? null, draftMessageId: f.gmail.size ? "m-1" : "" } };
         if (req.functionName === "updateDraft") {
           if (f.listsDrafts && !f.gmail.has(String(p.draftId))) return { ok: false, reason: "The draft did not open; nothing was written.", code: "exec_error", status: 400 };
           f.gmail.set(String(p.draftId), String(p.body));
@@ -91,6 +104,7 @@ function fake(): Fake {
         if (req.functionName === "discardDraft") {
           if (!f.gmail.has(String(p.draftId))) return { ok: false, reason: "Draft not found", code: "DRAFT_NOT_FOUND" };
           f.gmail.delete(String(p.draftId));
+          f.thread = f.thread?.filter((m) => !m.date.includes("2099")) ?? null;
           return { ok: true, data: { draftId: p.draftId, discarded: true } };
         }
         if (req.functionName === "getThread") {
@@ -253,6 +267,47 @@ describe("send_draft", () => {
       expect((await send({ id })).code).toBe("NOT_FOUND");
       expect(sends()).toHaveLength(0);
       expect(newRow().id).not.toBe(id);
+    });
+
+    test("a rewrite that landed though it was reported as failed is not taken for an answer; the next press makes one clean draft", async () => {
+      for (const editedBody of [undefined, "Hi Asha, make it 3."]) {
+        const id = await lost();
+        f.landsUnseen = true;
+        expect((await send({ id, ...(editedBody ? { editedBody } : {}) })).code).toBe("SEND_FAILED");
+        const words = editedBody ?? "Hi Asha, Tuesday works.";
+        expect(row(id)).toMatchObject({ draft_id: "", body_written: words, person_edited: editedBody ? 1 : 0 });
+        f.listsDrafts = true;
+        expect((await send({ id })).code).toBe("NOT_FOUND");
+        expect([...f.gmail.values()]).toEqual([words]);
+        expect(newRow()).toMatchObject({ body_written: words, person_edited: editedBody ? 1 : 0 });
+        expect(sends()).toHaveLength(0);
+        db.run("DELETE FROM draft_records"); f.landsUnseen = null;
+      }
+    });
+
+    test("when the new card cannot be shown, the old one stays with the person's words", async () => {
+      const id = await lost();
+      const publish = f.platform.tasks.publish;
+      f.platform.tasks.publish = async () => ({ ok: false, reason: "unreachable" });
+      f.withdrawn.length = 0;
+      expect((await send({ id, editedBody: "Hi Asha, make it 3." })).code).toBe("SEND_FAILED");
+      expect(f.withdrawn).not.toContain(`draft:${id}`);
+      expect(row(id)).toMatchObject({ draft_id: "", body_written: "Hi Asha, make it 3.", person_edited: 1 });
+      f.platform.tasks.publish = publish; f.gmail.clear();
+      expect((await send({ id })).code).toBe("NOT_FOUND");
+      expect(newRow().body_written).toBe("Hi Asha, make it 3.");
+    });
+
+    test("while it waits to be written again, the person can save an edit and the agent is not stuck", async () => {
+      const id = await lost();
+      f.failNext.createReplyDraft = { reason: "browser busy" };
+      await send({ id });
+      f.calls.length = 0;
+      expect(await ops.update_draft({ id, body: "Hi Asha, my own words.", by: "person" }, pressCtx() as any)).toEqual({ ok: true });
+      expect(f.calls).toHaveLength(0);
+      expect(row(id).body_written).toBe("Hi Asha, my own words.");
+      db.run("UPDATE draft_records SET person_edited = 0");
+      expect(((await ops.create_draft({ threadId: THREAD, body: "Hi Asha, new one." }, agentCtx() as any)) as any).id).toBeTruthy();
     });
 
     test("after a send that may have gone, it is never written again", async () => {

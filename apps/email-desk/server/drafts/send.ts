@@ -30,7 +30,7 @@ import type { CardClosedEvent, PlatformContext } from "@flock/app-sdk";
 import { getStore } from "../store";
 import { changeDraft, composeDraft, gmail, gmailDraftBody, withThreadTurn, type OpCtx } from "../ops";
 import { sameDraftText } from "./draft-text";
-import { deleteDraft, forgetLeftDraft, getDraft, lockDraft, markDraftGone, type DraftRecord } from "./records";
+import { deleteDraft, forgetLeftDraft, getDraft, keepRecord, lockDraft, markDraftGone, type DraftRecord } from "./records";
 import { DRAFT_SOURCE_PREFIX, withdrawDraftCard } from "./card";
 import { answeredAlready, gmailHoldsDraft } from "./gone";
 import { releaseThreadHold, settleForPress, threadSendInDoubt } from "./send-check";
@@ -165,11 +165,18 @@ async function replaceGone(draft: DraftRecord, editedBody: string | undefined, c
   const answered = await answeredAlready(ctx.platform, draft);
   if (answered) return { error: "Already sent.", code: "SEND_FAILED", status: 502 };
   if (answered === null) return sendFailed("the draft is gone from Gmail, and the email could not be read to write it again");
-  markDraftGone(db, draft.id);
-  const made = await composeDraft(draft.accountId, draft.threadId, editedBody ?? draft.bodyWritten, draft.why, ctx);
-  if ("error" in made) return sendFailed(made.error);
+  const body = editedBody ?? draft.bodyWritten;
   // The words are the person's when they edited them.
-  if (editedBody !== undefined || draft.personEdited) lockDraft(db, made.id);
+  const theirs = draft.personEdited || body !== draft.bodyWritten;
+  markDraftGone(db, draft.id, body, theirs);
+  const putBack = keepRecord(db, draft.id);
+  const made = await composeDraft(draft.accountId, draft.threadId, body, draft.why, ctx, { onlyWithCard: true });
+  if ("error" in made) {
+    // The old card stays, and can be pressed again.
+    if (!getDraft(db, draft.id)) putBack();
+    return sendFailed(made.error);
+  }
+  if (theirs) lockDraft(db, made.id);
   await withdrawDraftCard(ctx.platform, draft.id);
   return notFound();
 }
@@ -269,7 +276,7 @@ export async function handleCardClosed(event: CardClosedEvent, ctx: { platform: 
       const draft = getDraft(db, id);
       if (!draft || draft.sentAt !== null) return;
       db.transaction(() => {
-        putPendingDiscard(id, { accountId: draft.accountId, threadId: draft.threadId, draftId: draft.draftId, body: draft.bodyWritten });
+        putPendingDiscard(id, { accountId: draft.accountId, threadId: draft.threadId, draftId: draft.draftId || draft.threadId, body: draft.bodyWritten });
         deleteDraft(db, id);
         // The person's no says it did not go: the thread's hold is released (R34).
         releaseThreadHold(draft.accountId, draft.threadId);

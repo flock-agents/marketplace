@@ -149,6 +149,8 @@ type DraftRead = { ok: true; body: string | null; gone: boolean } | { ok: false;
 
 /** One getDraft. `gone` only on Gmail's explicit DRAFT_NOT_FOUND; a body of null without it is a blank read. */
 async function readDraftOnce(platform: PlatformContext, draft: GmailDraftRef): Promise<DraftRead> {
+  // Known to be gone (markDraftGone): there is nothing to ask Gmail about.
+  if (!draft.draftId) return { ok: true, body: null, gone: true };
   const now = await gmail<{ body?: unknown }>(platform, "getDraft", { draftId: draft.draftId }, draft.accountId);
   if (!now.ok) return now.code === "DRAFT_NOT_FOUND" ? { ok: true, body: null, gone: true } : { ok: false, reason: now.reason };
   return { ok: true, body: typeof now.data?.body === "string" ? now.data.body : null, gone: false };
@@ -222,8 +224,8 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
 }
 
 /** Gmail's reply draft, its record and its card, for a caller inside the thread's turn. A record already on the thread is
- *  replaced only once the new draft is there. */
-export async function composeDraft(accountId: string, threadId: string, body: string, why: string | null, ctx: OpCtx): Promise<DraftMade | DraftRefusal> {
+ *  replaced only once the new draft is there. `onlyWithCard`: a draft whose card cannot be shown is let go. */
+export async function composeDraft(accountId: string, threadId: string, body: string, why: string | null, ctx: OpCtx, opts: { onlyWithCard?: boolean } = {}): Promise<DraftMade | DraftRefusal> {
   const db = getStore();
   const own = await ownAddresses(ctx.platform);
   const answered = answeredMessage(db, accountId, threadId, own);
@@ -272,7 +274,7 @@ export async function composeDraft(accountId: string, threadId: string, body: st
   if (locked) lockDraft(db, draft.id);
   if (followUp) markFollowUpDrafted(accountId, threadId, draft.id);
   const shown = await publishDraftCard(ctx.platform, draft);
-  if (locked && !shown) {
+  if ((locked || opts.onlyWithCard) && !shown) {
     // Only its card can move a locked draft on: with none, the row goes and the draft stays in Gmail.
     deleteDraft(db, draft.id);
     if (followUp) undoFollowUpDrafted(accountId, threadId, draft.id);
@@ -319,6 +321,13 @@ export async function changeDraft(id: string, p: Record<string, unknown>, ctx: O
       lockDraft(db, draft.id);
       return personEditedRefusal();
     }
+  }
+
+  // The draft is gone from Gmail and waits to be written again: the person's words are kept for that.
+  if (by === "person" && !draft.draftId) {
+    setDraftBody(db, draft.id, body, { personEdited: true });
+    await publishDraftCard(ctx.platform, getDraft(db, draft.id)!);
+    return { ok: true };
   }
 
   const written = await gmail<{ bodyAsSaved?: unknown }>(ctx.platform, "updateDraft", { draftId: draft.draftId, body }, draft.accountId);

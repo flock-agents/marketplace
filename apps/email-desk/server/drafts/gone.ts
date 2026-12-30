@@ -7,6 +7,7 @@ import { gmail } from "../ops";
 import { isOwnMessage } from "../lib/own-message";
 import { parseGmailDateTime } from "../lib/gmail-date";
 import { ownAddresses } from "../own-addresses";
+import { draftOnThread, mayEndInDraft, setDraftAside } from "../unsent-draft";
 import { opensWithDraftText } from "./draft-text";
 import type { DraftRecord } from "./records";
 
@@ -23,8 +24,14 @@ export async function gmailHoldsDraft(platform: PlatformContext, draft: DraftRec
 export async function answeredAlready(platform: PlatformContext, draft: DraftRecord): Promise<boolean | null> {
   const own = await ownAddresses(platform);
   const read = await gmail<{ messages?: unknown }>(platform, "getThread", { threadId: draft.threadId, bypassCache: true }, draft.accountId);
-  const messages = read.ok ? read.data?.messages : null;
-  if (!Array.isArray(messages) || messages.length === 0 || own.size === 0) return null;
+  if (!read.ok || own.size === 0) return null;
+  // Gmail shows an unsent draft as their newest message: ours, when an earlier rewrite landed after all. Never an answer.
+  let isDraft: boolean | null = false;
+  const ask = draftOnThread((functionName, params) => gmail(platform, functionName, params, draft.accountId));
+  const sent = await setDraftAside(read.data, draft.threadId, own, async (id) => (isDraft = await ask(id)));
+  if (mayEndInDraft(read.data, own) && isDraft === null) return null;
+  const messages = (sent.read as { messages?: unknown } | null)?.messages;
+  if (!Array.isArray(messages) || messages.length === 0) return null;
   const since = Math.floor(draft.updatedAt / 60_000) * 60_000;
   return messages.some((m) => {
     if (!m || typeof m !== "object") return false;
