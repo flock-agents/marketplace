@@ -126,6 +126,17 @@ export function setDraftBody(db: Database, id: string, bodyWritten: string, opts
   );
 }
 
+/** A draft Gmail had lost is there again, written anew for the same card: same row, Gmail's new ids. */
+export function putDraftBack(db: Database, id: string, d: {
+  draftId: string; draftMessageId: string; bodyWritten: string; composedReply: ComposedReply | null; personEdited: boolean;
+}, now = Date.now()): void {
+  db.run(
+    `UPDATE draft_records SET draft_id = ?, draft_message_id = ?, body_written = ?, composed_reply = ?, reply_all = NULL, updated_at = ?,
+       person_edited = CASE WHEN ? THEN 1 ELSE person_edited END WHERE id = ?`,
+    [d.draftId, d.draftMessageId, d.bodyWritten, d.composedReply ? JSON.stringify(d.composedReply) : null, now, d.personEdited ? 1 : 0, id],
+  );
+}
+
 /** The person changed the draft outside its card (in Gmail): lock it against the agent. */
 export function lockDraft(db: Database, id: string, now = Date.now()): void {
   db.run("UPDATE draft_records SET person_edited = 1, updated_at = ? WHERE id = ?", [now, id]);
