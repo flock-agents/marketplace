@@ -41,9 +41,16 @@ export function _setLogForTesting(fn: ((line: string) => void) | null): void {
   log = fn ?? ((line) => console.warn(line));
 }
 
-/** Why a send is unconfirmed, for the app's log: what Gmail showed, with any address in its notice left out. */
-const logUnconfirmed = (id: string, reason: string): void =>
-  log(`[send] ${id} not confirmed: ${reason.replace(/\S+@\S+/g, "<address>").slice(0, 400)}`);
+/** Why a send is unconfirmed, for the app's log. Only the skill's own fixed words and counts (its sendDraft.ts): a page's
+ *  title or notice can carry a subject or a name, so a notice it does not know is only "other". */
+function logUnconfirmed(id: string, reason: string): void {
+  const how = reason.includes("Send was pressed") ? "pressed, no confirmation"
+    : reason.includes("Pressing Send did not complete") ? "the press did not complete" : "no answer from the skill";
+  const notice = reason.includes("notice=")
+    ? ["none", "Message sent", "Sending", "page changed before confirmation"].find((n) => reason.includes(`notice=${n}`)) ?? "other" : "unknown";
+  const page = reason.match(/\b(?:editorPresent=(?:true|false)|composes=\d+)/g) ?? [];
+  log(`[send] ${id} not confirmed: ${[how, `notice=${notice}`, ...page].join(", ")}`);
+}
 
 export type SendRefusal =
   | { error: string; code: "NO_APPROVAL"; status: number }

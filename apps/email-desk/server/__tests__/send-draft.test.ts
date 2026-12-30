@@ -539,15 +539,13 @@ describe("send_draft", () => {
     expect(ledger(id).state).toBe("in_flight");
   });
 
-  test("an unconfirmed send logs what Gmail showed, without any address", async () => {
+  test("an unconfirmed send logs what Gmail showed, never its words", async () => {
     const lines: string[] = [];
     setSendLog((line) => lines.push(line));
     const id = await create();
-    f.failNext.sendDraft = { reason: "Send was pressed but Gmail did not confirm it was sent (notice=Sending to asha@acme.com, editorPresent=true, composes=1)." };
+    f.failNext.sendDraft = { reason: "Send was pressed but Gmail did not confirm it was sent (notice=Asha Rao is away: Budget, editorPresent=true, composes=1)." };
     expect(await send({ id })).toEqual(UNCONFIRMED);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("editorPresent=true, composes=1");
-    expect(lines[0]).not.toContain("asha@acme.com");
+    expect(lines).toEqual([`[send] ${id} not confirmed: pressed, no confirmation, notice=other, editorPresent=true, composes=1`]);
   });
 
   test("a send that timed out stays in flight: two more presses never send again (R30)", async () => {
