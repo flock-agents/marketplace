@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.1-beta.3
+
+- **Places that close after midnight work.** A bar open 18:00 to 02:00 refused every time and was never suggested. Its evening now counts up to closing, and the small hours belong to the night before.
+- **A plan that takes a whole day can be moved.**
+- **The way to a moved plan is measured from the plan that ended last,** not from a short one that started later inside it.
+
 ## 0.14.1-beta.2
 
 - **Moving a plan never changes how long it is.** One that ends past midnight was cut to 15 minutes, and one moved so late that it would end past midnight was cut at 23:50. Both keep their length now, and the time editor shows the end it will have.

@@ -1,5 +1,5 @@
 import { travelLine } from "./lines";
-import { toMin, fromMin, endMin } from "./time";
+import { toMin, fromMin, endMin, openSpan } from "./time";
 import type { Point } from "../search/travel";
 
 export type Part = "morning" | "afternoon" | "evening";
@@ -60,7 +60,7 @@ export function bestWindow(a: PlaceActivity, day: string, stay: Point | null): [
 const hours = (a: PlaceActivity, day: string): "closed" | "unknown" | [number, number] => {
   const h = a.opening?.[weekday(day)];
   if (a.opening == null || h === undefined) return "unknown";
-  return h === null ? "closed" : [toMin(h[0]), toMin(h[1])];
+  return h === null ? "closed" : openSpan(h);
 };
 
 export function flags(a: PlaceActivity, day: string): string[] {
