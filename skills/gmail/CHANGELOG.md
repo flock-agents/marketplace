@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.15-beta.5
+
+- A reply is typed into the reply's own box, never into Gmail's "Suggested reply" box, which stands above it for a moment after Reply is pressed. That mix-up joined two texts, refused empty replies and lost drafts.
+- A reply that did not land in the box is said to be not saved.
+
 ## 1.6.15-beta.4
 
 - An empty reply is no longer taken for a draft: only what a person can see in the reply box counts, not Gmail's hidden fields and text. The answer also names what was seen there (`existingDraftSeen`), never the text.
