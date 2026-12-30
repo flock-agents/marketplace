@@ -27,39 +27,24 @@ import {
   errorJson,
   emitResult,
   requireBrowserSession,
-  urlencode,
-  persistentCreate,
-  persistentClose,
 } from "../../_shared/_google_helpers";
-import { gmailViewUrl, pollInPageScript, parsePollResult, searchViewReadyExpr } from "./_gmailNav";
+import { readSearch, searchUnfinished } from "./_searchRead";
 import { composeFrom, latestSender, participantAddresses, type SenderChip } from "../../_shared/_gmail-sender";
 
 // --- Pure helpers (unit-tested, no browser) ---
 
 /**
- * The URL for a search view. `gmailViewUrl`, not a bare `#search/...`: a
- * persistent session reuses its page, and two URLs differing only in the
- * fragment are ONE document to `page.goto` -- it resolves immediately and the
- * scrape reads whatever search was on screen before (see _gmailNav.ts).
+ * What a search's page answered: did the results view settle, and what rows were on it. Anything unreadable is
+ * "not ready with nothing found", never a throw and never a bare empty list -- see the header note on why those differ.
  */
-export function searchViewUrl(query: string, nonce: string | number = Date.now()): string {
-  return gmailViewUrl(`#search/${urlencode(query)}`, nonce);
-}
-
-/**
- * Read the poll response back: did the results view settle, and what rows were
- * on it. Anything unreadable is "not ready with nothing found", never a throw
- * and never a bare empty list -- see the header note on why those differ.
- */
-export function parseSearchOutcome(content: unknown): { ready: boolean; emails: unknown[] } {
-  const { ready, result } = parsePollResult<string>(content);
-  if (!ready) return { ready: false, emails: [] };
+export function parseSearchOutcome({ ready, result }: { ready: boolean; result: string | null }): { ready: boolean; emails: unknown[] } {
+  const unread = { ready: false, emails: [] };
+  if (!ready || typeof result !== "string") return unread;
   try {
-    const parsed = typeof result === "string" ? JSON.parse(result) : result;
-    if (!Array.isArray(parsed)) return { ready: false, emails: [] };
-    return { ready: true, emails: parsed };
+    const emails = JSON.parse(result);
+    return Array.isArray(emails) ? { ready: true, emails } : unread;
   } catch {
-    return { ready: false, emails: [] };
+    return unread;
   }
 }
 
@@ -159,27 +144,8 @@ function runScript(): void {
   }
 
   (async () => {
-    let psId = "";
-    let result: any;
-    try {
-      // `.AO` is the results CONTAINER and it renders ~1s before the rows do, so
-      // waiting on it alone counts an empty list on a search that has plenty of
-      // matches (measured: checkEngagedDomains read 0 for a domain Gmail showed 9
-      // conversations for). The in-page poll below is what actually decides the
-      // view has settled; this selector is only the cheap first gate.
-      result = await persistentCreate(searchViewUrl(query), [
-        { action: "waitForSelector", selector: ".AO", delay: 20000 },
-        { action: "evaluate", script: pollInPageScript(searchViewReadyExpr(query), rowsExpr(maxResults), 20000) },
-      ]);
-      psId = result?.persistentSessionId || "";
-    } finally {
-      if (psId) await persistentClose(psId).catch(() => {});
-    }
-
-    const { ready, emails } = parseSearchOutcome(result?.content);
-    if (!ready) {
-      errorJson("BROWSER_ERROR", `Gmail search for "${query}" did not finish rendering: refusing to report it as no results.`);
-    }
+    const { ready, emails } = parseSearchOutcome(await readSearch(query, rowsExpr(maxResults)));
+    if (!ready) errorJson("BROWSER_ERROR", searchUnfinished(query));
     emitResult(searchRowsOut(emails as Array<Record<string, any>>));
   })().catch((err: any) => {
     errorJson("BROWSER_ERROR", `Gmail search failed: ${err?.message || err}`);

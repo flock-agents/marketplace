@@ -1,11 +1,12 @@
 import {
   requireBrowserSession,
   browserWrite,
-  urlencode,
   errorJson,
   emitResult,
 } from "../../_shared/_google_helpers";
 import { classifyInboxScrape } from "../../_shared/_inbox-classify";
+import { INBOX_SAYS_EMPTY_EXPR } from "./_gmailNav";
+import { readSearch, searchUnfinished } from "./_searchRead";
 import { composeFrom, senderExtractionFailed, latestSender, participantAddresses, senderNeedsThreadRead } from "../../_shared/_gmail-sender";
 
 const params = JSON.parse(process.env.SKILL_PARAMS || "{}");
@@ -15,12 +16,9 @@ const query: string = params.query || "";
 
 requireBrowserSession();
 
-let gmailUrl = "https://mail.google.com/mail/u/0/#inbox";
-if (query) {
-  gmailUrl = `https://mail.google.com/mail/u/0/#search/${urlencode(query)}`;
-}
+const INBOX_URL = "https://mail.google.com/mail/u/0/#inbox";
 
-const evalScript = `(() => {
+const rowsExpr = `(() => {
   const maxResults = ${maxResults};
   const rows = document.querySelectorAll('tr.zA');
   const emails = [];
@@ -63,27 +61,53 @@ const evalScript = `(() => {
   return JSON.stringify(emails);
 })()`;
 
-(async () => {
+/** The inbox as read: its rows as JSON, and whether Gmail's own empty-inbox message is on screen. */
+const inboxExpr = `(() => JSON.stringify({ rows: ${rowsExpr}, saysEmpty: ${INBOX_SAYS_EMPTY_EXPR} }))()`;
+
+/** The rows a search found. A search that never showed its results ends the script: it is not "no mail". */
+async function searchRows(): Promise<unknown> {
+  const { ready, result } = await readSearch(query, rowsExpr);
+  if (!ready || !result) errorJson("BROWSER_ERROR", searchUnfinished(query));
+  return JSON.parse(result);
+}
+
+/** The inbox's rows. A list that did not render ends the script. */
+async function inboxRows(): Promise<unknown> {
   // Wait for an actual inbox ROW, not the Gmail app shell. The shell (".AO") paints
   // well before the thread list populates over XHR, so waiting on it let the scrape
   // run against an empty DOM and silently return zero rows. Waiting on "tr.zA" holds
   // until the first row renders (fast for a non-empty inbox); a genuinely empty inbox
-  // hits the wait timeout, then the title check below confirms it as legitimately
-  // empty rather than a failed render.
-  const result = await browserWrite(gmailUrl, evalScript, "tr.zA");
+  // hits the wait timeout, then the check below tells it from a failed render.
+  const result = await browserWrite(INBOX_URL, inboxExpr, "tr.zA");
 
-  // Classify the scrape: a missing/non-JSON result, or zero rows while the title
-  // reports unread mail, is a FAILED read that must surface visibly — never a silent
-  // "no mail". See _inbox-classify.ts (pure + unit-tested).
-  const cls = classifyInboxScrape(result?.content, typeof result?.title === "string" ? result.title : "");
+  // Classify the scrape: a missing/non-JSON result, or zero rows the page does not explain, is a FAILED
+  // read that must surface visibly — never a silent "no mail". See _inbox-classify.ts (pure + unit-tested).
+  const scraped = parseScrape(result?.content);
+  const title = typeof result?.title === "string" ? result.title : "";
+  const cls = classifyInboxScrape(scraped.rows, title, { rowsNeverShowed: result?.waitSatisfied === false, saysEmpty: scraped.saysEmpty });
   if (cls.kind === "failed") {
     errorJson(cls.code, cls.message);
   }
+  return cls.data;
+}
+
+/** inboxExpr's answer; anything else is no rows read at all. */
+function parseScrape(content: unknown): { rows: string | null; saysEmpty: boolean } {
+  try {
+    const { rows, saysEmpty } = JSON.parse(String(content));
+    return { rows: typeof rows === "string" ? rows : null, saysEmpty: saysEmpty === true };
+  } catch {
+    return { rows: null, saysEmpty: false };
+  }
+}
+
+(async () => {
+  const data = query ? await searchRows() : await inboxRows();
 
   // Rows that scraped but yielded no sender address at all means the sender selector
   // has drifted again — surface it rather than emitting rows whose actor is a display
   // name, which no @-anchored rule can match (spec §3).
-  const rows = (Array.isArray(cls.data) ? cls.data : []) as Array<Record<string, any>>;
+  const rows = (Array.isArray(data) ? data : []) as Array<Record<string, any>>;
   const senderOf = (r: Record<string, any>) => latestSender(Array.isArray(r.chips) ? r.chips : []);
   if (senderExtractionFailed(rows.map((r) => ({ email: senderOf(r).email })))) {
     errorJson(

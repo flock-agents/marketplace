@@ -113,12 +113,20 @@
       "reason": "Opens the thread, then downloads each attachment it asks for (up to 10) through the signed-in page; a large file alone can take a minute."
     },
     "getEmail": {
-      "timeoutMs": 90000,
+      "timeoutMs": 120000,
       "reason": "A browser read that outlives a 30s kill: killed mid-flight it keeps holding the mailbox's single-flight guard, so the agent's next read is refused busy and it drafts from snippets (2026-09-23)."
     },
     "searchEmails": {
-      "timeoutMs": 90000,
+      "timeoutMs": 120000,
       "reason": "A browser read that outlives a 30s kill: killed mid-flight it keeps holding the mailbox's single-flight guard, so the agent's next read is refused busy and it drafts from snippets (2026-09-23)."
+    },
+    "listInbox": {
+      "timeoutMs": 120000,
+      "reason": "Loads the whole Gmail app and waits for its rows: on a slow connection the load and the wait each take up to 30s (a search's results up to 50s), and a kill before the wait ends hides which it was, an empty inbox or one that never showed."
+    },
+    "markRead": {
+      "timeoutMs": 150000,
+      "reason": "Two Gmail loads: the thread, opened long enough for Gmail to send the change, then a list that shows it as read."
     },
     "checkEngagedDomains": {
       "timeoutMs": 90000,
@@ -249,7 +257,7 @@
   },
   "name": "Gmail",
   "slug": "gmail",
-  "version": "1.6.14",
-  "minFlockVersion": "0.37.2",
+  "version": "1.6.15-beta.4",
+  "minFlockVersion": "0.37.5-beta.7",
   "author": "flock"
 }

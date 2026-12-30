@@ -23,13 +23,92 @@ import { composeFrom } from "../../_shared/_gmail-sender";
 import { pollInPageScript, DRAFTS_VIEW_READY_EXPR, NAV_TO_DRAFTS_SCRIPT } from "./_gmailNav";
 import { DRAFT_ROWS_EXPR } from "./_draftRows";
 import { COMPOSE_BODY_SCRAPE } from "./_draftBody";
-import { markThenClick } from "./_gmailPress";
+import { isOnScreen, markThenClick } from "./_gmailPress";
 import { SAVE_AND_CLOSE_ACTIONS } from "./_composeSave";
 
 /** The thread's reply controls: present only once the thread view has rendered. */
 export const REPLY_CONTROL_SELECTOR = `[aria-label="Reply"],[aria-label="Reply all"],.T-I-JW[data-tooltip="Reply"]`;
 /** The inline reply's editor. */
 export const REPLY_EDITOR_SELECTOR = `div[aria-label*="Message"][contenteditable=true]`;
+
+/** In-page: the reply editor a person sees, or undefined while none is on screen. */
+const SHOWN_EDITOR_EXPR = `Array.prototype.slice.call(document.querySelectorAll(${JSON.stringify(REPLY_EDITOR_SELECTOR)})).filter(${isOnScreen.toString()})[0]`;
+
+/** Gmail reopened a draft already on the thread: its HTML, whether it is nothing but plain words, and what showed it
+ *  (never its text): "words:<count> in <where>", "image", "attachment". */
+export interface HeldDraft { html: string; onlyText: boolean; seen: string }
+
+/**
+ * In-page: the draft the reply editor already holds, or null for an empty reply. Gmail's Reply reopens a draft
+ * left on the thread, and typing there joins the two texts (live 2026-12-29). Only what a person can SEE in the
+ * box counts: an empty reply has hidden fields and hidden text of Gmail's own (live 2026-12-30: an empty reply was
+ * refused as a draft). Gmail's signature and the quoted mail (the block right after its "On ... wrote:" line) are
+ * not the draft's words; any other block, and an answer between the quoted lines, are. `onlyText` is false for
+ * anything its plain text would not show (an image, an attachment, formatting, a named link), for any quoted or
+ * indented block (an answer typed inside one cannot be told from it), and when the compose around the editor cannot
+ * be found.
+ */
+export const HELD_DRAFT_EXPR = `(function(){
+  var onScreen = ${isOnScreen.toString()};
+  var editor = ${SHOWN_EDITOR_EXPR};
+  if (!editor) return null;
+  var NOT_OWN = '.gmail_attr + blockquote, .gmail_attr, .gmail_signature, .gmail_signature_prefix, [data-smartmail="gmail_signature"]';
+  var written = function (el) { var x = el.closest(NOT_OWN); return !(x && editor.contains(x)); };
+  var own = function (el) { return written(el) && onScreen(el); };
+  // The words' own box: their parent may have none while they show (display:contents, height:0).
+  var shown = function (n) {
+    var r = document.createRange(); r.selectNodeContents(n);
+    var box = r.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && getComputedStyle(n.parentElement).visibility !== 'hidden';
+  };
+  var pathOf = function (el) {
+    var path = [];
+    for (; el && el !== editor; el = el.parentElement) path.unshift(el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).slice(0, 40) : ''));
+    return path.slice(-4).join('>') || 'editor';
+  };
+  var squash = function (s) { return String(s || '').replace(/[\\s\\u200b-\\u200f\\u2060\\ufeff]+/g, ''); };
+  var count = 0, where = '';
+  var texts = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  for (var n = texts.nextNode(); n; n = texts.nextNode()) {
+    var w = squash(n.data);
+    // A line of two dashes alone is the mark above a signature.
+    if (!w || w === '--' || !written(n.parentElement) || !shown(n)) continue;
+    count += w.length;
+    if (!where) where = pathOf(n.parentElement);
+  }
+  var all = function (sel, root) { return Array.prototype.slice.call(root.querySelectorAll(sel)); };
+  var image = all('img', editor).some(own);
+  var compose = editor.parentElement;
+  while (compose && !compose.querySelector('[name="to"]')) compose = compose.parentElement;
+  // Past the thread's own heading it is no compose: a received file is not the reply's.
+  if (compose && compose.querySelector('h2.hP')) compose = null;
+  var attached = !!compose && all('.dL .vI, [aria-label^="Attachment:"]', compose).some(function (el) { return onScreen(el) && squash(el.textContent); });
+  if (!count && !image && !attached) return null;
+  var named = all('a[href]', editor).some(function (a) { return own(a) && a.getAttribute('href').indexOf(squash(a.textContent)) < 0; });
+  var rich = image || all('b, strong, i, em, u, ul, ol', editor).some(own) || !!editor.querySelector('blockquote');
+  var seen = [count ? 'words:' + count + ' in ' + where : '', image ? 'image' : '', attached ? 'attachment' : ''].filter(Boolean).join(', ');
+  return { html: editor.innerHTML, onlyText: !!compose && !attached && !named && !rich, seen: seen };
+})()`;
+
+const HELD_DRAFT_MARKER = "FLOCK_DRAFT_HELD";
+/** Goes right before the typing, in the same action list: it throws on a held draft, so nothing after it runs. */
+export const refuseHeldDraftAction = { action: "evaluate", script: `(function(){ if (${HELD_DRAFT_EXPR}) throw new Error(${JSON.stringify(HELD_DRAFT_MARKER)}); return true; })()` };
+export const readHeldDraftAction = { action: "evaluate", script: `JSON.stringify(${HELD_DRAFT_EXPR})` };
+
+/** Did the write stop at refuseHeldDraftAction? */
+export function stoppedAtHeldDraft(step: { httpCode: number; body: any }): boolean {
+  return step.httpCode >= 400 && String(step.body?.message ?? step.body?.error ?? "").includes(HELD_DRAFT_MARKER);
+}
+
+/** readHeldDraftAction's answer. An unreadable one is a draft with no known text: never the caller's own. */
+export function parseHeldDraft(content: unknown): HeldDraft {
+  try {
+    const v = JSON.parse(typeof content === "string" ? content : "null");
+    return { html: typeof v?.html === "string" ? v.html : "", onlyText: v?.onlyText === true, seen: typeof v?.seen === "string" ? v.seen : "" };
+  } catch {
+    return { html: "", onlyText: false, seen: "" };
+  }
+}
 
 const PROBE_KEY = "__flockUnreadProbe";
 /** Set in the page once the thread view is proven to be ours; every later step checks it. */
@@ -115,7 +194,7 @@ export function parseOpenThread(content: unknown): { probe: string | null; open:
  * the settle script's own JSON, `editor` whether the reply editor is on screen.
  */
 export function settleReplyActions(settleReplyModeScript: string, menuMissed: boolean, editorWaitMs = 15_000) {
-  const editorUp = `!!document.querySelector(${JSON.stringify(REPLY_EDITOR_SELECTOR)})`;
+  const editorUp = `!!${SHOWN_EDITOR_EXPR}`;
   // Stop waiting at once when the settle step refused: there is no editor coming.
   const doneExpr = `(function(){ var s = {}; try { s = JSON.parse(window.${STEP_RESULT_KEY} || "{}"); } catch (e) {} return s.ok !== true || ${editorUp}; })()`;
   return [

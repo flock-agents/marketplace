@@ -9,6 +9,7 @@
 // `bodyWritten` is what Gmail held after our last write (the writer's own read-back, bodyAsSaved), the base of the
 // three-way compare that tells a person's edit in Gmail from our own text (draftStatus).
 import type { Database } from "bun:sqlite";
+import { sameDraftText } from "./draft-text";
 import type { ComposedReply, ReplyAddressing } from "./addressing";
 
 export interface DraftRecord {
@@ -113,6 +114,7 @@ export function recordDraft(db: Database, d: NewDraft, now = Date.now()): DraftR
     [d.accountId, d.threadId, d.draftId, d.bodyWritten, d.answeredMessageRef ?? "", d.draftMessageId ?? "", now, id, d.why ?? null,
       d.replyAll ? JSON.stringify(d.replyAll) : null, d.composedReply ? JSON.stringify(d.composedReply) : null, d.automated ? 1 : 0],
   );
+  forgetLeftDraft(db, d.accountId, d.threadId);
   return getDraft(db, id)!;
 }
 
@@ -135,9 +137,33 @@ export function markDraftRepliedInGmail(db: Database, id: string, at: number): v
   db.run("UPDATE draft_records SET sent_at = ?, sent_by = 'replied-in-gmail', updated_at = ? WHERE id = ? AND sent_at IS NULL", [at, Date.now(), id]);
 }
 
-/** The draft is gone (discarded, or deleted in Gmail): the thread has no draft. */
-export function deleteDraft(db: Database, id: string): void {
-  db.run("DELETE FROM draft_records WHERE id = ?", [id]);
+/** The thread has no draft any more (discarded, expired, or deleted in Gmail). Gmail may still hold it, so the text this app
+ *  wrote is kept in left_drafts; a draft the person edited is theirs and never is. */
+export function deleteDraft(db: Database, id: string, now = Date.now()): void {
+  db.transaction(() => {
+    db.run(
+      `INSERT INTO left_drafts (account_id, thread_id, draft_id, body, updated_at)
+       SELECT account_id, thread_id, draft_id, body_written, ? FROM draft_records WHERE id = ? AND person_edited = 0
+       ON CONFLICT(account_id, thread_id) DO UPDATE SET draft_id = excluded.draft_id, body = excluded.body, updated_at = excluded.updated_at`,
+      [now, id],
+    );
+    db.run("DELETE FROM draft_records WHERE id = ?", [id]);
+  })();
+}
+
+/** Gmail no longer holds the thread's left draft, or a new draft took its place. */
+export function forgetLeftDraft(db: Database, accountId: string, threadId: string): void {
+  db.run("DELETE FROM left_drafts WHERE account_id = ? AND thread_id = ?", [accountId, threadId]);
+}
+
+/** The Gmail draft id of the untouched draft this app left on the thread, when `gmailBody` is its text (sameDraftText: a reopened
+ *  draft may carry Gmail's own "On … wrote:" line); else null (the text is the person's). It is a draft whose row is gone, or one closed because the person answered in Gmail itself. */
+export function leftDraftId(db: Database, accountId: string, threadId: string, gmailBody: string): string | null {
+  const closed = getDraftForThread(db, accountId, threadId);
+  if (closed && !closed.personEdited && sameDraftText(closed.bodyWritten, gmailBody)) return closed.draftId;
+  const left = db.query("SELECT draft_id, body FROM left_drafts WHERE account_id = ? AND thread_id = ?")
+    .get(accountId, threadId) as { draft_id: string; body: string } | null;
+  return left && sameDraftText(left.body, gmailBody) ? left.draft_id : null;
 }
 
 /**

@@ -107,7 +107,9 @@ export const PRINT_BLOCKS_EXPR = `(() => {
   const txt = (el) => (el ? (el.innerText || el.textContent || '').trim() : '');
   const subject = txt(document.querySelector('.maincontent font[size="+1"] b, .maincontent b'));
   const blocks = [];
-  document.querySelectorAll('table.message').forEach((t) => {
+  // A mail's own HTML may hold a table of that class: part of its message, not one more.
+  const messages = Array.from(document.querySelectorAll('table.message')).filter((t) => !t.parentElement.closest('table.message'));
+  messages.forEach((t) => {
     // t.rows is HTMLTableElement.rows: only THIS table's own direct rows, never a row
     // belonging to a table nested inside the body (a generic tr-descendant selector would
     // match those too, which is why the date used to come back empty).
