@@ -126,6 +126,12 @@ describe("free time never covers something still going on", () => {
     expect(free([{ start: "18:00", end: "02:00" }, { start: "19:00", end: "19:15" }])).toEqual(["09:00-18:00"]);
   });
 
+  it("a plan with no end of its own shows the end it really has, past midnight too", () => {
+    const show = dayLines({ stopId: "ams", rows, tripStart: "2026-11-03", tripEnd: "2026-11-05", stay: null, activities: [{ id: "s", name: "Show", day: "2026-11-04", start: "22:00", end: null, duration_min: 240 }] as any })
+      .find((l) => l.type === "activity");
+    expect(show).toMatchObject({ time: "22:00", end: "02:00" });
+  });
+
   it("plans one after another, and an early one, keep their free time as before", () => {
     expect(free([{ start: "06:00", end: "07:00" }, { start: "12:00", end: "13:00" }])).toEqual(["07:00-12:00", "13:00-22:00"]);
   });

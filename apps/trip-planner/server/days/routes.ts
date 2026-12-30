@@ -18,7 +18,7 @@ import { checkAt, ticketNote, travelMinutes } from "./move";
 /** The earliest a drop between cards starts (review). */
 const EARLIEST = 7 * 60;
 const givesWay = (x: { status?: string | null; booked?: string | null; booking_at?: string | null }) => x.status === "suggested" && !x.booked && !(x as { booking_at?: string | null }).booking_at;
-import { toMin, fromMin, endMin } from "./time";
+import { toMin, fromMin, endMin, clockOf, runsPastMidnight } from "./time";
 import { firstPlace, fitBestTimes, ideasFor, placeMustDos, placeWaiting, respaceDays, type Geocode } from "./ideas";
 import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivity, type ActivityRow } from "./data";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
@@ -173,7 +173,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
   });
 
   // Move a placed thing to another time (task 19: the card's time editor, or a drag): {day, start, end?}. The length stays unless an
-  // end is sent. The placing checks decide; what does not fit is refused with the sentence the card shows. A booked thing may move,
+  // end is sent, past midnight too. The placing checks decide; what does not fit is refused with the sentence the card shows. A booked thing may move,
   // and its card then says the ticket is for the old time. Logged as the person's edit; the free times and ways recompute on read.
   hono.post("/api/activities/:id/at", async (c) => {
     const a = find(c.req.param("id")) as (ActivityRow & { booked?: string | null; booked_for?: string | null }) | undefined;
@@ -182,7 +182,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     const byCard = typeof body.after === "string" || typeof body.before === "string";
     if (typeof body.day !== "string" || !DATE.test(body.day) || (!byCard && !TIME.test(String(body.start))) || (body.end != null && !TIME.test(String(body.end)))) return c.json(no("Send {day: YYYY-MM-DD, start: HH:MM | after | before: card id, end?: HH:MM}.", 400).body, 400);
     if (!a.day || !a.start) return c.json(no("Add it to a day first.", 409).body, 409);
-    const len = Math.max(15, a.end ? toMin(a.end) - toMin(a.start) : a.duration_min ?? 90);
+    const len = Math.max(15, endMin(a) - toMin(a.start));
     // A drop between cards (task 21): after one, it starts when that ends plus the way from it; before one, it ends the way before
     // that starts. Worked out here, where the places' points are, on 5-minute marks.
     if (byCard) {
@@ -197,7 +197,8 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
         : fromMin(Math.max(EARLIEST, Math.floor((toMin(ref.start) - travelMinutes(a, ref) - len) / 5) * 5));
       delete body.end;
     }
-    const end = body.end ?? fromMin(toMin(body.start) + len);
+    const end = body.end ?? clockOf(toMin(body.start) + len);
+    const mayPassMidnight = body.end == null || runsPastMidnight(a);
     const own = a.stop_id ? stopData(kit, a.stop_id) : null;
     const d = own?.days.includes(body.day) ? own : own ?? stopOfDay(kit, body.day);
     if (!d) return c.json(no("That day is not in this stop.", 409).body, 409);
@@ -205,7 +206,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     const i = list.findIndex((r) => r.id === d.stop.id);
     const hhmm = (v?: string | null) => (v && v.length >= 16 ? v.slice(11, 16) : null);
     const legIn = list[i - 1]?.type === "leg" ? list[i - 1] : null, legOut = list[i + 1]?.type === "leg" ? list[i + 1] : null;
-    const verdict = checkAt({ a, day: body.day, start: body.start, end, items: itemsOn(activityRows(kit), body.day).filter((x) => x.id !== a.id && (!x.stop_id || x.stop_id === d.stop.id) && !givesWay(x)),
+    const verdict = checkAt({ a, day: body.day, start: body.start, end, mayPassMidnight, items: itemsOn(activityRows(kit), body.day).filter((x) => x.id !== a.id && (!x.stop_id || x.stop_id === d.stop.id) && !givesWay(x)),
       days: d.days, firstDay: d.from, lastDay: d.to, arriveAt: hhmm(legIn?.arrive_at), departAt: hhmm(legOut?.depart_at) });
     if (!verdict.ok) return c.json(no(verdict.say, 409).body, 409);
     const w = who((n) => c.req.header(n));
@@ -217,7 +218,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
       logChange(kit, w.actor, { op: "move_time", activity: a.id, name: a.name, day: body.day, start: body.start, end, from: was }, w.by);
       // The app's own suggestions the move now overlaps give way (review I1): each goes to the next free place in its stop that
       // passes the placing checks, else back to "Ideas not placed yet" keeping its stop. Nothing is left under the moved card.
-      const s0 = toMin(body.start), e0 = toMin(end);
+      const s0 = toMin(body.start), e0 = endMin({ start: body.start, end });
       const all = activityRows(kit);
       for (const x of itemsOn(all, body.day)) {
         if (x.id === a.id || !givesWay(x) || (x.stop_id && x.stop_id !== d.stop.id)) continue;

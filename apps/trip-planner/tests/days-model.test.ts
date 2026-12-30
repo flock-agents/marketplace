@@ -277,6 +277,9 @@ describe("task 21 (M5): the editor's end follows its start", () => {
   it("keeps the length while the end is untouched; a touched end stays", () => {
     expect(followEnd({ start: "10:00", end: "11:30" }, "12:15", false)).toBe("13:45");
     expect(followEnd({ start: "10:00", end: "11:30" }, "12:15", true)).toBe("11:30");
-    expect(followEnd({ start: "22:00", end: "23:30" }, "23:00", false)).toBe("23:50");
+    // The move keeps the length, past midnight too: the editor shows the end it will have.
+    expect(followEnd({ start: "22:00", end: "23:30" }, "23:00", false)).toBe("00:30");
+    expect(followEnd({ start: "20:00", end: "01:00" }, "18:00", false)).toBe("23:00");
+    expect(followEnd({ start: "20:00", end: "01:00" }, "21:15", false)).toBe("02:15");
   });
 });
