@@ -424,6 +424,7 @@ function runScript(): void {
           threadId,
           existingDraftBody: extractDraftBody(held.html),
           existingDraftOnlyText: held.onlyText,
+          existingDraftSeen: held.seen,
           restoredUnread,
           unreadDiag: unreadDiagNow(),
           reason: "Gmail already holds a draft on this thread, so nothing was typed or changed.",
