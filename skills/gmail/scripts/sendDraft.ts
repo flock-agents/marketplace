@@ -226,7 +226,7 @@ export function sendDraftRequest(
       clickTarget(SEND_TARGET),
       // The evaluate bound covers confirm (30s, its grace included) + undo cap (35s) with room; it is one
       // step of one request, so no hold idle clock runs while it waits (the per-operation lock
-      // holds the page for the whole request). The manifest gives sendDraft 120s overall.
+      // holds the page for the whole request). The manifest gives sendDraft 150s overall.
       { action: "evaluate", script: sendConfirmScript(draftId, confirmTimeoutMs, goneGraceMs, undoCapMs, undoSettleMs), delay: 80000 },
     ],
   };
@@ -249,8 +249,8 @@ function runScript(): void {
     let content: unknown;
     try {
       // holdLock: open+mark and press+confirm are two requests on one page; the hold spans the
-      // manifest's 120s for sendDraft (open poll 25s + press, confirm and undo window up to ~70s).
-      const sessionResult = await persistentCreate(req.url, req.actions, { holdLock: true, holdMaxMs: 120000 });
+      // manifest's 150s for sendDraft (open poll 45s + press, confirm and undo window up to ~70s).
+      const sessionResult = await persistentCreate(req.url, req.actions, { holdLock: true, holdMaxMs: 150000 });
       psId = sessionResult?.persistentSessionId || "";
       if (!psId) {
         errorJson("SESSION_ERROR", "Failed to create persistent session for draft");

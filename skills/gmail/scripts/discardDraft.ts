@@ -42,6 +42,7 @@ import { invalidateCachedThreadForDraft } from "./_threadCache";
 import { gmailViewUrl, pollInPageScript, parsePollResult, COMPOSE_OPEN_EXPR, DRAFTS_VIEW_READY_EXPR, NAV_TO_DRAFTS_SCRIPT } from "./_gmailNav";
 import { draftIdFromRows, DRAFT_ROWS_EXPR, type DraftListRow } from "./_draftRows";
 import { markThenClick } from "./_gmailPress";
+import { OPEN_DRAFT_TIMEOUT_MS, openStepBoundMs } from "./_openDraft";
 
 // Mark Gmail's discard control, and ONLY that, for a real click. Every selector
 // names a discard affordance explicitly; there is no positional fallback and no
@@ -114,9 +115,7 @@ function runScript(): void {
 
       const opened = await persistentInteract(
         psId,
-        [],
-        false,
-        pollInPageScript(COMPOSE_OPEN_EXPR, "true", 25000),
+        [{ action: "evaluate", script: pollInPageScript(COMPOSE_OPEN_EXPR, "true", OPEN_DRAFT_TIMEOUT_MS), delay: openStepBoundMs(OPEN_DRAFT_TIMEOUT_MS) }],
       );
       if (!parsePollResult<boolean>(opened?.content).ready) {
         // The draft never opened: it is already gone, or Gmail never got

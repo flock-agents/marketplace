@@ -454,7 +454,7 @@ describe("send_draft", () => {
     f.gmail.set("gm-1", "Something typed in Gmail");
     f.calls.length = 0;
     expect((await send({ id })).ok).toBe(true);
-    expect(f.calls.map((c) => c.functionName)).toEqual(["getDraft", "updateDraft", "getDraft", "sendDraft"]);
+    expect(f.calls.map((c) => c.functionName)).toEqual(["getDraft", "updateDraft", "sendDraft"]);
     expect(f.calls[1]!.params).toEqual({ draftId: "gm-1", body: "Hi Asha, Tuesday works." });
   });
 
@@ -1014,12 +1014,23 @@ describe("redraft over an unconfirmed send (R33)", () => {
     test("the read worked and shows no reply: the hold is cleared and exactly one sendDraft goes", async () => {
       const id = await unknownSend();
       f.thread = [ASHA];
+      f.calls.length = 0;
       const out = await send({ id }, pressCtx("press-token-2"));
       expect(out.ok).toBe(true);
-      expect(sends()).toHaveLength(1);
+      // The draft is opened to be read once: the re-read's own look is the text check too.
+      expect(f.calls.map((c) => c.functionName)).toEqual(["getThread", "getDraft", "sendDraft"]);
       expect(sends()[0]!.pressToken).toBe("press-token-2");
       expect(ledger(id).state).toBe("sent");
       expect(threadHeld()).toBe(false);
+    });
+
+    test("Gmail's draft holds more than the card's text: it is made to hold the card's text before it sends", async () => {
+      const id = await unknownSend();
+      f.thread = [ASHA];
+      f.gmail.set("gm-1", `${f.gmail.get("gm-1")} And bring the slides.`);
+      f.calls.length = 0;
+      expect((await send({ id }, pressCtx("press-token-2"))).ok).toBe(true);
+      expect(f.calls.map((c) => c.functionName)).toEqual(["getThread", "getDraft", "updateDraft", "sendDraft"]);
     });
 
     test("the read fails, the mailbox is busy, or there are no read turns: UNCONFIRMED, no sendDraft, hold kept", async () => {

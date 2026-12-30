@@ -9,6 +9,7 @@
 - Once a reply is saved your assistant tells you right away, without looking in Gmail again.
 - When the draft was deleted in Gmail, Send no longer fails for ever: the reply is written again on a new card, for you to look at and send. If you have answered since, nothing is written.
 - When Gmail does not confirm a send, what Gmail showed is kept in the app's log.
+- Send opens the draft in Gmail fewer times, after an edit and after an unconfirmed send, so it is quicker.
 
 ## 3.4.2
 

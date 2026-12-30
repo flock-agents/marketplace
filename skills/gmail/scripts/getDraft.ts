@@ -13,6 +13,7 @@
 
 import { extractDraftBody as extract, COMPOSE_BODY_SCRAPE } from "./_draftBody";
 import { gmailViewUrl, pollInPageScript, parsePollResult, COMPOSE_OPEN_EXPR } from "./_gmailNav";
+import { OPEN_DRAFT_TIMEOUT_MS, openStepBoundMs } from "./_openDraft";
 import {
   errorJson,
   requireBrowserSession,
@@ -73,7 +74,7 @@ function runScript(): void {
     let result: any;
     try {
       result = await persistentCreate(gmailViewUrl(`#drafts/${draftId}`), [
-        { action: "evaluate", script: pollInPageScript(COMPOSE_OPEN_EXPR, scrapeExpr, 25000) },
+        { action: "evaluate", script: pollInPageScript(COMPOSE_OPEN_EXPR, scrapeExpr, OPEN_DRAFT_TIMEOUT_MS), delay: openStepBoundMs(OPEN_DRAFT_TIMEOUT_MS) },
       ]);
       psId = result?.persistentSessionId || "";
       if (!psId) {

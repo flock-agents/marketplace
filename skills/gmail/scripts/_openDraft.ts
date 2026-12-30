@@ -21,8 +21,10 @@
 
 import { gmailViewUrl, pollInPageScript, parsePollResult } from "./_gmailNav";
 
-/** Same budget as getDraft: a cold Gmail can take ~20s to render a thread. */
-export const OPEN_DRAFT_TIMEOUT_MS = 25000;
+/** How long a draft may take to open. Live 2026-12-30 (cloud): 12-27s, and 25s gave up on drafts about to open. */
+export const OPEN_DRAFT_TIMEOUT_MS = 45000;
+/** The browser's own bound on a step that waits `timeoutMs` in the page: past it, so the page answers first. */
+export const openStepBoundMs = (timeoutMs: number): number => timeoutMs + 5000;
 
 export const DRAFT_NOT_OPEN_WRITTEN = "The draft did not open; nothing was written.";
 export const DRAFT_NOT_OPEN_SENT = "The draft did not open; nothing was sent.";
@@ -195,7 +197,7 @@ export function openDraftRequest(
   return {
     url: gmailViewUrl(`#drafts/${draftId}`, nonce),
     actions: [
-      { action: "evaluate", script: pollInPageScript(`${draftComposeCheckExpr(draftId)}.ok`, resultExpr, timeoutMs) },
+      { action: "evaluate", script: pollInPageScript(`${draftComposeCheckExpr(draftId)}.ok`, resultExpr, timeoutMs), delay: openStepBoundMs(timeoutMs) },
     ],
   };
 }
