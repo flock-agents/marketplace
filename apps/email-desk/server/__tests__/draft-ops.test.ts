@@ -126,7 +126,7 @@ afterEach(() => {
 describe("create_draft", () => {
   test("writes the Gmail reply draft and records it", async () => {
     const out = await create({ threadId: THREAD, body: "Hi Asha, Tuesday works.", why: "Asha asked if you are free." });
-    expect(typeof out.id).toBe("string");
+    expect(out).toEqual({ id: expect.any(String), savedInGmail: true, body: "Hi Asha, Tuesday works." });
     const gm = f.calls.filter((c) => c.functionName === "createReplyDraft");
     expect(gm).toHaveLength(1);
     expect(gm[0].params).toMatchObject({ threadId: THREAD, to: "asha@acme.com", body: "Hi Asha, Tuesday works." });
@@ -372,7 +372,9 @@ describe("create_draft when Gmail still holds a draft on the thread", () => {
 
   test("a draft the person wrote in Gmail is refused and untouched", async () => {
     f.leftInGmail = "My own words";
-    expectLeftAlone(await create({ threadId: THREAD, body: NEW }));
+    const out = await create({ threadId: THREAD, body: NEW });
+    expectLeftAlone(out);
+    expect(out.unsentDraft).toBe("My own words");
     expect(db.query("SELECT COUNT(*) AS n FROM draft_records").get()).toEqual({ n: 0 });
   });
 

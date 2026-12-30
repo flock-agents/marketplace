@@ -14,6 +14,7 @@ import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { markHandedOver, wasHandedOver } from "../routines/seen";
 import { getCursor, setCursor, GMAIL_SOURCE } from "../journal";
 import { recordMailDeleted } from "../mail-data";
+import { getDraft, recordDraft } from "../drafts/records";
 import type { RoutineCtx, ReadTurnResult } from "../platform-ext";
 
 const ACCOUNT = "acct-1";
@@ -30,7 +31,7 @@ function dateFull(minutesAgo: number): string {
 
 interface Msg { from: string; body: string; minutesAgo: number; to?: string[]; cc?: string[] }
 /** A thread as the inbox lists it (its newest message) and as a thread read returns it (`earlier` messages first). */
-interface Mail { threadId: string; from: string; subject: string; body: string; minutesAgo: number; to?: string[]; cc?: string[]; earlier?: Msg[]; participants?: string[] }
+interface Mail { threadId: string; from: string; subject: string; body: string; minutesAgo: number; to?: string[]; cc?: string[]; earlier?: Msg[]; participants?: string[]; /** An unsent draft on it: only a thread read shows it, last, like a sent message. */ draft?: Msg }
 
 interface Fake {
   ctx: RoutineCtx;
@@ -65,7 +66,7 @@ function fake(opts: {
     date: "", dateFull: dateFull(m.minutesAgo), isUnread: true, ...(m.participants ? { participants: m.participants } : {}),
   });
   const msgOf = (m: Msg) => ({ from: m.from, to: m.to ?? [opts.mailbox], cc: m.cc ?? [], date: dateFull(m.minutesAgo), body: m.body, recipientsVerified: true });
-  const threadOf = (m: Mail) => ({ threadId: m.threadId, subject: m.subject, messages: [...(m.earlier ?? []).map(msgOf), msgOf(m)] });
+  const threadOf = (m: Mail) => ({ threadId: m.threadId, subject: m.subject, messages: [...(m.earlier ?? []).map(msgOf), msgOf(m), ...(m.draft ? [msgOf(m.draft)] : [])] });
   const all = () => [...opts.inbox, ...(opts.sent ?? []), ...(Array.isArray(opts.lookback) ? opts.lookback : [])];
   const exec = async (skillId: string, fn: string, params: Record<string, unknown> = {}, o: Record<string, unknown> = {}) => {
     f.calls.push({ fn, params, opts: o });
@@ -81,6 +82,7 @@ function fake(opts: {
       const m = all().find((x) => x.threadId === params.threadId);
       return m ? { ok: true as const, data: threadOf(m) } : { ok: false as const, reason: "not found" };
     }
+    if (fn === "listDraftThreads") return { ok: true as const, data: { threadIds: all().filter((m) => m.draft).map((m) => m.threadId), complete: true } };
     if (fn === "checkEngagedDomains") {
       if (opts.engaged === "fails") return { ok: false as const, reason: "search did not finish" };
       const asked = (params.domains as string[]) ?? [];
@@ -360,6 +362,21 @@ describe("gatherNewMail", () => {
     freshDb();
     const unnamed = await gatherNewMail(fake({ mailbox: "ss@acme.com", inbox: [receipt, blast] }).ctx, ACCOUNT);
     expect(unnamed.kept.map((k) => k.threadId).sort()).toEqual(["t-blast", "t-receipt"]);
+  });
+
+  // Live 2026-12-30: an unsent "Would 4.30 suit you?" became a calendar event, and a draft of our own closed its card.
+  test("an unsent draft is neither learned from nor taken for the person's reply; Gmail's drafts are listed once", async () => {
+    const draft = { from: "Me <me@acme.com>", body: "Would 4.30 suit you?", minutesAgo: 5, to: ["asha@acme.com"] };
+    const waiting: Mail = { ...ASHA, draft };
+    const other: Mail = { ...ASHA, threadId: "t-other", from: "Ravi <ravi@acme.com>", subject: "Friday", draft };
+    const made = recordDraft(db, { accountId: ACCOUNT, threadId: ASHA.threadId, draftId: "gm-1", bodyWritten: "Would 4.30 suit you?" }, BASE - 6 * 60_000);
+    const f = fake({ mailbox: "me@acme.com", inbox: [waiting, other] });
+    const out = await gatherNewMail(f.ctx, ACCOUNT);
+    expect(out.kept).toHaveLength(2);
+    for (const k of out.kept) expect(k.body).not.toContain("4.30");
+    expect(out.kept.find((k) => k.threadId === "t-other")!.draftEligible).toBe(false);
+    expect(getDraft(db, made.id)!.sentAt).toBeNull();
+    expect(f.calls.filter((c) => c.fn === "listDraftThreads")).toHaveLength(1);
   });
 
   test("sent mail is journaled under the turn, never draft-eligible, and handed over once", async () => {

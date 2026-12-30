@@ -39,6 +39,7 @@ import { messageFingerprint } from "../lib/message-fingerprint";
 import { noteHandoverFingerprints, wasHandedOver } from "./seen";
 import { mailDeletedAt } from "../mail-data";
 import { closeIfRepliedInGmail } from "../replied-in-gmail";
+import { draftsInMailbox, setDraftAside } from "../unsent-draft";
 import { rereadThreads } from "./booking-reread";
 
 /** The read turn's consumer name: Flock's lease and its logs say who holds the mailbox. */
@@ -827,6 +828,7 @@ async function gatherUnderTurn(
   }
 
   const ownDraft = db.query("SELECT 1 FROM draft_records WHERE account_id = ? AND thread_id = ?");
+  const hasDraft = draftsInMailbox((fn, params) => gmail(fn, params, THREAD_BATCH_TIMEOUT_MS));
   for (const block of work) {
     let thread = threads.get(block.key);
     if (thread === undefined) {
@@ -845,6 +847,7 @@ async function gatherUnderTurn(
       thread = parsed(one.data);
     }
 
+    thread = (await setDraftAside(thread, block.key, own, hasDraft)).read;
     // The person may have answered it in Gmail itself: the thread's open items close (replied-in-gmail.ts). Never throws.
     await closeIfRepliedInGmail(ctx.platform, accountId, block.key, thread, { own });
 

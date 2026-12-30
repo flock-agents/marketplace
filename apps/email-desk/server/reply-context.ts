@@ -11,9 +11,10 @@ import { getStore } from "./store";
 import { THREAD_BODY_SEPARATOR } from "./lib/thread-format";
 import { MEMORY_FACTS, senderOf, threadFromRead, topicTerms, wroteLastOf, type ContextThread, type WroteLast } from "./lib/reply-context";
 import type { DraftRefusal } from "./drafts/rules";
-import { getDraftForThread } from "./drafts/records";
+import { openDraftForThread } from "./drafts/records";
 import type { OpCtx } from "./ops";
 import { ownAddresses } from "./own-addresses";
+import type { UnsentDraft } from "./unsent-draft";
 import { readThreadInTurn, resolveDeskThread } from "./desk-thread";
 import { voiceStateFor as crawlVoiceState, type VoiceState } from "./voice/crawl";
 import { followUpAddressingOf, newestMessageKey, noteThreadRead, replyAddressingOf } from "./drafts/addressing";
@@ -28,6 +29,8 @@ export interface ReplyContextAnswer {
   voice: string | null;
   voiceState: VoiceState;
   existingDraft: { id: string; body: string } | null;
+  /** A draft Gmail holds on the thread that is not this app's open one: the person's own, or another assistant's. Never sent. */
+  unsentDraft: UnsentDraft | null;
 }
 
 /** The person's voice for one mailbox, as the block a draft is written from; null while there is none. */
@@ -64,24 +67,28 @@ function storedThread(accountId: string, threadId: string): ContextThread | null
 
 export { REPLY_CONTEXT_CONSUMER } from "./desk-thread";
 
+interface LiveRead { thread: ContextThread; read: unknown; unsentDraft: UnsentDraft | null }
+
 /** Gmail's own read of a thread (getThread under the mailbox's read turn); null when it could not be read. A turn that is
  *  refused (busy, paused, not this person's) or a failed read answers null, and the caller uses the stored text: the agent's
  *  call never waits behind the mailbox. */
-async function liveThread(platform: PlatformContext, accountId: string, threadId: string): Promise<{ thread: ContextThread; read: unknown } | null> {
+async function liveThread(platform: PlatformContext, accountId: string, threadId: string): Promise<LiveRead | null> {
   const got = await readThreadInTurn(platform, accountId, threadId);
-  return got.status === "found" ? fromRead(got.read) : null;
+  return got.status === "found" ? fromRead(got.read, got.unsentDraft) : null;
 }
 
-function fromRead(read: unknown): { thread: ContextThread; read: unknown } | null {
+function fromRead(read: unknown, unsentDraft: UnsentDraft | null): LiveRead | null {
   const thread = threadFromRead(read);
-  return thread ? { thread, read } : null;
+  return thread ? { thread, read, unsentDraft } : null;
 }
 
 /** The thread (Gmail's live read, else the journal's), and Gmail's read itself when there was one. */
-async function readThread(ctx: OpCtx, accountId: string, threadId: string, fetched?: unknown): Promise<{ thread: ContextThread | null; read: unknown }> {
+async function readThread(
+  ctx: OpCtx, accountId: string, threadId: string, fetched?: { read?: unknown; unsentDraft?: UnsentDraft | null },
+): Promise<Omit<LiveRead, "thread"> & { thread: ContextThread | null }> {
   // A thread just read on demand (desk-thread.ts) is not read again.
-  const live = (fetched !== undefined ? fromRead(fetched) : null) ?? await liveThread(ctx.platform, accountId, threadId);
-  return live ?? { thread: storedThread(accountId, threadId), read: null };
+  const live = (fetched?.read !== undefined ? fromRead(fetched.read, fetched.unsentDraft ?? null) : null) ?? await liveThread(ctx.platform, accountId, threadId);
+  return live ?? { thread: storedThread(accountId, threadId), read: null, unsentDraft: null };
 }
 
 /** What memory holds on the thread's topic, else on its sender (keyword search needs every term to match, so the topic
@@ -107,7 +114,7 @@ export async function replyContext(
   if ("code" in where) return where;
   const accountId = where.accountId;
 
-  const got = await readThread(ctx, accountId, threadId, where.read);
+  const got = await readThread(ctx, accountId, threadId, where);
   const thread = got.thread ?? { subject: "", messages: [] };
   const own = await ownAddresses(ctx.platform);
   const sender = senderOf(thread.messages, own);
@@ -119,7 +126,7 @@ export async function replyContext(
   const facts = await senderFacts(ctx.platform, thread.subject, sender);
 
   const voice = voiceBlockFor(accountId);
-  const draft = getDraftForThread(getStore(), accountId, threadId);
+  const open = openDraftForThread(getStore(), accountId, threadId);
   return {
     thread,
     wroteLast: wroteLastOf(thread.messages, own),
@@ -127,7 +134,8 @@ export async function replyContext(
     voice,
     // A block is a voice to write with; without one, "learning" only while a crawl is in flight (never "ready").
     voiceState: voice ? "ready" : voiceStateFor(accountId) === "learning" ? "learning" : "none",
-    existingDraft: draft && draft.sentAt === null ? { id: draft.id, body: draft.bodyWritten } : null,
+    existingDraft: open ? { id: open.id, body: open.bodyWritten } : null,
+    unsentDraft: open ? null : got.unsentDraft,
   };
 }
 

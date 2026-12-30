@@ -122,8 +122,11 @@ async function recoverDraftId(platform: PlatformContext, accountId: string, thre
   return draftId ? { draftId, draftMessageId: str(found.data?.draftMessageId) } : null;
 }
 
+/** `savedInGmail`: Gmail's own drafts list showed it after the write, so nobody needs to look again. */
+export interface DraftMade { id: string; savedInGmail: true; body: string }
+
 /** create_draft: the rules, then Gmail's reply draft, then the record, then the card. */
-export async function createDraft(p: Record<string, unknown>, ctx: OpCtx): Promise<{ id: string } | DraftRefusal> {
+export async function createDraft(p: Record<string, unknown>, ctx: OpCtx): Promise<DraftMade | DraftRefusal> {
   const threadId = str(p.threadId);
   const body = typeof p.body === "string" ? p.body : "";
   const bad = bodyRefusal(body, "agent");
@@ -188,14 +191,14 @@ async function writeReplyDraft(
   if (existing === null) return first;
   if (first.ok) log(`[email-desk] Gmail holds a draft on ${threadId} (${str(first.data.existingDraftSeen) || "not said what"})`);
   const leftId = first.ok && first.data.existingDraftOnlyText === true ? leftDraftId(getStore(), accountId, threadId, existing) : null;
-  if (!leftId) return gmailDraftRefusal();
+  if (!leftId) return gmailDraftRefusal(existing);
   const gone = await gmail(platform, "discardDraft", { draftId: leftId }, accountId);
   if (!gone.ok) return gmailRefusal("remove an old draft on this thread", gone.reason);
   const second = await write();
   return existingIn(second) === null ? second : gmailDraftRefusal();
 }
 
-async function writeNewDraft(accountId: string, threadId: string, body: string, why: string | null, ctx: OpCtx): Promise<{ id: string } | DraftRefusal> {
+async function writeNewDraft(accountId: string, threadId: string, body: string, why: string | null, ctx: OpCtx): Promise<DraftMade | DraftRefusal> {
   const db = getStore();
   // A send on this thread whose outcome is unknown holds it (ruling R33), before anything reads a draft as gone and with
   // or without its draft row: one Gmail re-read may prove it went (SENT) or did not (drafting goes on); short of that
@@ -270,7 +273,7 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
     await withdrawDraftCard(ctx.platform, draft.id);
     return gmailDraftRefusal();
   }
-  return { id: draft.id };
+  return { id: draft.id, savedInGmail: true, body: draft.bodyWritten };
 }
 
 /** update_draft: the person's edit (with a press token) or the agent's change (never over the person's). */

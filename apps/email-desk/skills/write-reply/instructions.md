@@ -2,6 +2,8 @@
 
 You have a thread that wants a reply from the person, and what `reply_context` gave you for it. Write the one reply in the person's voice and record it with `create_draft`. If you have not called `reply_context` for this thread yet, call it first, once.
 
+When its `unsentDraft` is not null, Gmail already holds a reply on this thread that was never sent. Write nothing and look nothing up: tell the person now, show them what it says, and ask whether to send it or delete it in Gmail so you can write a new one.
+
 When its `wroteLast` is the person, they have already answered, at the time it gives. Write nothing, unless this is a follow-up (below) or the person asked you for this reply.
 
 ## You never send
@@ -30,7 +32,7 @@ When the person wrote last on the thread and nobody answered (the follow-up rout
 
 ## Record it
 
-Call `create_draft` once with `threadId`, `accountId`, `body` (the reply text only) and `why` (one short line the person sees on the card: what the sender wants). Gmail's reply sets who it goes to and the subject. The answer is `{ id }`: keep the id.
+Call `create_draft` once with `threadId`, `accountId`, `body` (the reply text only) and `why` (one short line the person sees on the card: what the sender wants). Gmail's reply sets who it goes to and the subject. The answer is `{ id, savedInGmail, body }`: keep the id. The draft is in Gmail and on its card already, so do not check it again: tell the person right away.
 
 When `create_draft` refuses, its `error` says what to do:
 
