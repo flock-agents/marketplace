@@ -32,7 +32,7 @@ import { changeDraft, composeDraft, gmail, gmailDraftBody, withThreadTurn, type 
 import { sameDraftText } from "./draft-text";
 import { deleteDraft, forgetLeftDraft, getDraft, keepRecord, lockDraft, markDraftGone, type DraftRecord } from "./records";
 import { DRAFT_SOURCE_PREFIX, publishDraftCard, withdrawDraftCard } from "./card";
-import { gmailHoldsDraft, sinceDraft } from "./gone";
+import { gmailHoldsDraft, answeredAlready } from "./gone";
 import { releaseThreadHold, settleForPress, threadSendInDoubt } from "./send-check";
 
 let log: (line: string) => void = (line) => console.warn(line);
@@ -190,22 +190,25 @@ async function claimAndSend(draft: DraftRecord, ctx: OpCtx, pressToken: string):
 }
 
 /** The draft is gone from Gmail (gone.ts). Unless the thread was answered, the reply is written again. The same text to the
- *  same people as the card shows, with nothing new on the thread, is what the person pressed Send on, so this press sends it.
- *  Anything else goes on a new card
- *  and the old one comes down, so the person sees its text and its people before they send it. */
+ *  same people as the card shows, with nothing new on the thread (sameReply), is what the person pressed Send on, so this
+ *  press sends it. Anything else goes on a new card and the old one comes down, so the person sees its text and its people before they send it. */
 async function replaceGone(draft: DraftRecord, editedBody: string | undefined, ctx: OpCtx, pressToken: string): Promise<{ ok: true; sentAt: string } | SendRefusal> {
   const db = getStore();
-  const since = await sinceDraft(ctx.platform, draft);
-  if (since?.answered) return { error: "Already sent.", code: "SEND_FAILED", status: 502 };
-  if (since === null) return sendFailed("the draft is gone from Gmail, and the email could not be read to write it again");
+  const answered = await answeredAlready(ctx.platform, draft);
+  if (answered) return { error: "Already sent.", code: "SEND_FAILED", status: 502 };
+  if (answered === null) return sendFailed("the draft is gone from Gmail, and the email could not be read to write it again");
   const body = editedBody ?? draft.bodyWritten;
   // The words are the person's when they edited them.
   const theirs = draft.personEdited || body !== draft.bodyWritten;
+  const asItWas = keepRecord(db, draft.id);
   markDraftGone(db, draft.id, body, theirs);
-  // The card shows the text a later press of it would send.
-  if (body !== draft.bodyWritten) await publishDraftCard(ctx.platform, getDraft(db, draft.id)!);
+  // The card shows the text a later press of it would send, or that text is not kept.
+  if (body !== draft.bodyWritten && !(await publishDraftCard(ctx.platform, getDraft(db, draft.id)!))) {
+    asItWas();
+    return sendFailed("the draft is gone from Gmail, and your change could not be put on the card");
+  }
   const putBack = keepRecord(db, draft.id);
-  const made = await composeDraft(draft.accountId, draft.threadId, body, draft.why, ctx, { onlyWithCard: true, ...(since.movedOn ? {} : { cardOf: { draft, theirs } }) });
+  const made = await composeDraft(draft.accountId, draft.threadId, body, draft.why, ctx, { onlyWithCard: true, cardOf: { draft, theirs } });
   if ("error" in made) {
     // The old card stays, and can be pressed again.
     if (!getDraft(db, draft.id)) putBack();

@@ -21,7 +21,7 @@ import { deleteDraft, draftStatus, forgetLeftDraft, getDraft, leftDraftId, lockD
 import { answeredMessage, publishDraftCard, withdrawDraftCard } from "./drafts/card";
 import { opensWithDraftText, sameDraftText } from "./drafts/draft-text";
 import { sendDraft } from "./drafts/send";
-import { addressingForDraft, composedReplyOf, confirmedByWrite, samePeople } from "./drafts/addressing";
+import { addressingForDraft, composedReplyOf, confirmedByWrite, sameReply } from "./drafts/addressing";
 import { gmailHoldsDraft } from "./drafts/gone";
 import { releaseThreadHold, settleUnconfirmedSend, threadSendInDoubt } from "./drafts/send-check";
 import { tryAfterText, voiceStateFor, voiceLearningUntil } from "./voice/crawl";
@@ -227,7 +227,7 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
 
 /** Gmail's reply draft, its record and its card, for a caller inside the thread's turn. A record already on the thread is
  *  replaced only once the new draft is there. `onlyWithCard`: a draft whose card cannot be shown is let go. `cardOf`: the
- *  draft written again; when the new one holds the same text for the same people it goes behind that card, and no card is
+ *  draft written again; when the new one holds the same text for the same people, in answer to the same message, it goes behind that card, and no card is
  *  published. */
 export async function composeDraft(accountId: string, threadId: string, body: string, why: string | null, ctx: OpCtx, opts: { onlyWithCard?: boolean; cardOf?: { draft: DraftRecord; theirs: boolean } } = {}): Promise<DraftMade | DraftRefusal> {
   const db = getStore();
@@ -276,7 +276,7 @@ export async function composeDraft(accountId: string, threadId: string, body: st
     automated,
   });
   if (locked) lockDraft(db, draft.id);
-  if (opts.cardOf && !locked && sameDraftText(body, draft.bodyWritten) && samePeople(opts.cardOf.draft.composedReply, draft.composedReply)) {
+  if (opts.cardOf && !locked && sameDraftText(body, draft.bodyWritten) && sameReply(opts.cardOf.draft.composedReply, draft.composedReply)) {
     const same = putOnCard(db, draft.id, opts.cardOf.draft, opts.cardOf.theirs);
     return { id: same.id, savedInGmail: true, body: same.bodyWritten };
   }
