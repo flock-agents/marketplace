@@ -17,7 +17,7 @@ import {
   bodyRefusal, draftExistsRefusal, gmailDraftRefusal, gmailRefusal, notFoundRefusal, personEditedRefusal, updateRefusal,
   sendUnconfirmedRefusal, voiceLearningRefusal, type DraftAuthor, type DraftRefusal,
 } from "./drafts/rules";
-import { deleteDraft, draftStatus, forgetLeftDraft, getDraft, leftDraftId, lockDraft, openDraftForThread, putOnCard, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
+import { deleteDraft, draftStatus, forgetLeftDraft, getDraft, leftDraftId, lockDraft, markCardUnsure, openDraftForThread, putOnCard, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
 import { answeredMessage, publishDraftCard, withdrawDraftCard } from "./drafts/card";
 import { opensWithDraftText, sameDraftText } from "./drafts/draft-text";
 import { sendDraft } from "./drafts/send";
@@ -334,7 +334,7 @@ export async function changeDraft(id: string, p: Record<string, unknown>, ctx: O
   // The draft is gone from Gmail and waits to be written again: the person's words are kept for that.
   if (by === "person" && !draft.draftId) {
     setDraftBody(db, draft.id, body, { personEdited: true });
-    await publishDraftCard(ctx.platform, getDraft(db, draft.id)!);
+    if (!(await publishDraftCard(ctx.platform, getDraft(db, draft.id)!))) markCardUnsure(db, draft.id);
     return { ok: true };
   }
 

@@ -30,7 +30,7 @@ import type { CardClosedEvent, PlatformContext } from "@flock/app-sdk";
 import { getStore } from "../store";
 import { changeDraft, composeDraft, gmail, gmailDraftBody, withThreadTurn, type OpCtx } from "../ops";
 import { sameDraftText } from "./draft-text";
-import { deleteDraft, forgetLeftDraft, getDraft, keepRecord, lockDraft, markDraftGone, type DraftRecord } from "./records";
+import { deleteDraft, forgetLeftDraft, getDraft, keepRecord, lockDraft, markCardUnsure, markDraftGone, type DraftRecord } from "./records";
 import { DRAFT_SOURCE_PREFIX, publishDraftCard, withdrawDraftCard } from "./card";
 import { gmailHoldsDraft, answeredAlready } from "./gone";
 import { releaseThreadHold, settleForPress, threadSendInDoubt } from "./send-check";
@@ -200,15 +200,11 @@ async function replaceGone(draft: DraftRecord, editedBody: string | undefined, c
   const body = editedBody ?? draft.bodyWritten;
   // The words are the person's when they edited them.
   const theirs = draft.personEdited || body !== draft.bodyWritten;
-  const asItWas = keepRecord(db, draft.id);
   markDraftGone(db, draft.id, body, theirs);
-  // The card shows the text a later press of it would send, or that text is not kept.
-  if (body !== draft.bodyWritten && !(await publishDraftCard(ctx.platform, getDraft(db, draft.id)!))) {
-    asItWas();
-    return sendFailed("the draft is gone from Gmail, and your change could not be put on the card");
-  }
+  // The card shows the text a later press of it would send.
+  if (body !== draft.bodyWritten && !(await publishDraftCard(ctx.platform, getDraft(db, draft.id)!))) markCardUnsure(db, draft.id);
   const putBack = keepRecord(db, draft.id);
-  const made = await composeDraft(draft.accountId, draft.threadId, body, draft.why, ctx, { onlyWithCard: true, cardOf: { draft, theirs } });
+  const made = await composeDraft(draft.accountId, draft.threadId, body, draft.why, ctx, { onlyWithCard: true, cardOf: { draft: getDraft(db, draft.id)!, theirs } });
   if ("error" in made) {
     // The old card stays, and can be pressed again.
     if (!getDraft(db, draft.id)) putBack();

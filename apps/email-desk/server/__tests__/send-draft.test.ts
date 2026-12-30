@@ -270,14 +270,22 @@ describe("send_draft", () => {
       expect(sends()).toHaveLength(0);
     });
 
-    test("an edit the card cannot show is not kept for a later press", async () => {
-      const id = await lost();
+    test("an edit the card may not show is kept, and never goes without a new card", async () => {
       const publish = f.platform.tasks.publish;
-      f.platform.tasks.publish = async () => ({ ok: false, reason: "unreachable" });
-      expect((await send({ id, editedBody: "Hi Asha, make it 3." })).code).toBe("SEND_FAILED");
-      expect(ran()).not.toContain("createReplyDraft");
-      expect(row(id).body_written).toBe("Hi Asha, Tuesday works.");
-      f.platform.tasks.publish = publish;
+      const down = async () => ({ ok: false, reason: "unreachable" });
+      for (const savedFirst of [false, true]) {
+        const id = await lost();
+        if (savedFirst) { f.failNext.createReplyDraft = { reason: "browser busy" }; await send({ id }); }
+        f.platform.tasks.publish = down;
+        if (savedFirst) await ops.update_draft({ id, body: "Hi Asha, make it 3.", by: "person" }, pressCtx() as any);
+        else expect((await send({ id, editedBody: "Hi Asha, make it 3." })).code).toBe("SEND_FAILED");
+        f.platform.tasks.publish = publish; f.gmail.clear();
+        expect(row(id).body_written).toBe("Hi Asha, make it 3.");
+        expect((await send({ id })).code).toBe("NOT_FOUND");
+        expect(newRow().id).not.toBe(id);
+        expect(sends()).toHaveLength(0);
+        db.run("DELETE FROM draft_records");
+      }
     });
 
     test("a Bcc on the rewritten reply, which no card shows: nothing is sent on that press", async () => {
@@ -418,9 +426,7 @@ describe("send_draft", () => {
       const id = await lost();
       f.replyTo = ["asha@acme.com", "boss@acme.com"];
       const publish = f.platform.tasks.publish;
-      // The edit goes on the old card; the new card then cannot be shown.
-      let published = 0;
-      f.platform.tasks.publish = async (t: any) => (published++ === 0 ? publish(t) : { ok: false, reason: "unreachable" });
+      f.platform.tasks.publish = async () => ({ ok: false, reason: "unreachable" });
       f.withdrawn.length = 0;
       expect((await send({ id, editedBody: "Hi Asha, make it 3." })).code).toBe("SEND_FAILED");
       expect(f.withdrawn).not.toContain(`draft:${id}`);
