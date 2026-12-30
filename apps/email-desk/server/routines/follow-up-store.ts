@@ -82,6 +82,12 @@ export function markFollowUpDrafted(accountId: string, threadId: string, draftId
     [draftId, accountId, threadId]);
 }
 
+/** That draft was let go before its card was shown: the follow-up waits for one again, so its fallback TODO still comes. */
+export function undoFollowUpDrafted(accountId: string, threadId: string, draftId: string): void {
+  getStore().run("UPDATE follow_up_state SET status = 'drafting', draft_id = NULL WHERE account_id = ? AND thread_id = ? AND status = 'drafted' AND draft_id = ?",
+    [accountId, threadId, draftId]);
+}
+
 /** Rows still waiting on a draft, with their fallback. */
 export function listAwaitingDrafts(accountId: string): Array<FollowUpRow & { fallback: FollowUpFallback | null }> {
   return (getStore().query("SELECT * FROM follow_up_state WHERE account_id = ? AND status = 'drafting'").all(accountId) as any[]).map((r) => {

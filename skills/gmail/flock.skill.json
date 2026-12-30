@@ -257,7 +257,7 @@
   },
   "name": "Gmail",
   "slug": "gmail",
-  "version": "1.6.15-beta.2",
-  "minFlockVersion": "0.37.5-beta.3",
+  "version": "1.6.15-beta.3",
+  "minFlockVersion": "0.37.5-beta.6",
   "author": "flock"
 }

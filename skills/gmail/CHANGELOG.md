@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.15-beta.3
+
+- `createReplyDraft` no longer types into a draft already on the thread, which joined the two texts into one email. It writes nothing and answers that draft's text as `existingDraftBody`.
+- Needs Flock 0.37.5-beta.6, which comes with the Email Desk that reads this answer.
+
 ## 1.6.15-beta.2
 
 - Opening one email finishes as soon as its text shows.

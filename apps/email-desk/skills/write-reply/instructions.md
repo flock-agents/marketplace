@@ -36,6 +36,7 @@ When `create_draft` refuses, its `error` says what to do:
 
 - `VOICE_LEARNING`: the person's voice is still being learned. Write nothing now. Try again after the time the error gives. If you cannot come back later, leave it; Email Desk offers it again.
 - `DRAFT_EXISTS`: a draft for this thread is already open (the error names its id). Change that draft with `update_draft` instead of writing a new one.
+- `GMAIL_DRAFT`: Gmail already has a draft on this thread that may be the person's own. Leave it. Tell the person, and ask them to send it or delete it in Gmail before you write a new one.
 - `PLACEHOLDER` or `QUALITY`: fix exactly what the error names and call `create_draft` once more.
 - `NOT_DESK_THREAD`: none of the person's mailboxes has this thread. Leave it.
 - `UNKNOWN_ACCOUNT`: `accountId` is not one of the person's mailboxes. Call again with the one from the error that holds this thread.

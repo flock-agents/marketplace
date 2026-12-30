@@ -31,12 +31,17 @@ import {
   parseSettleReply,
   writeBodyActions,
   parseWriteBody,
+  refuseHeldDraftAction,
+  readHeldDraftAction,
+  stoppedAtHeldDraft,
+  parseHeldDraft,
   replyFactsFrom,
   confirmDraftRowActions,
   type ReplyFacts,
 } from "./_replyDraftSteps";
 import {
   errorJson,
+  checkBrowserFetchError,
   requireBrowserSession,
   validateId,
   urlencode,
@@ -274,6 +279,21 @@ function runScript(): void {
     const probe = probeSummary(threadOpen.probe);
     let facts: ReplyFacts = {};
 
+    // Evidence trail (2026-09-24): whether the probe even settled and how many unread ids it saw,
+    // whether THIS thread was among them, and what the restore click reported (or why it was
+    // skipped) — server-side logs this per call so a live "still ends up read" report can be
+    // diagnosed without re-running anything. Never replayed from the thread cache (getThread /
+    // getThreads write their own copies there; createReplyDraft's result is never cached).
+    const unreadDiagNow = (): UnreadDiag => ({
+      probeReady: probe.ready,
+      probeIds: probe.count,
+      wasUnread: threadWasUnread,
+      ...(markResult !== undefined ? { markResult } : {}),
+      ...(markCands !== undefined ? { markCands } : {}),
+      ...(markConfirm !== undefined ? { markConfirm } : {}),
+      ...(markWaitedMs !== undefined ? { markWaitedMs } : {}),
+    });
+
     try {
       // R13(b): the thread was already opened above (marking it read) by the time we get here,
       // whichever way this turns out. Shared by every exit that leaves the thread open-and-read —
@@ -393,7 +413,25 @@ function runScript(): void {
       // set by Gmail's Reply all) and the newest message's id, sender and time, so the caller
       // need not read the whole thread again to say who the reply reaches. Read only; a half
       // that cannot be read whole is left out and the caller reads the thread as before.
-      const written = parseWriteBody((await persistentInteract(persistentId, writeBodyActions(bodyActions, waitForDraftSavedScript(12000))))?.content);
+      const write = await persistentInteractRaw(persistentId, [refuseHeldDraftAction, ...writeBodyActions(bodyActions, waitForDraftSavedScript(12000))]);
+      if (stoppedAtHeldDraft(write)) {
+        // Gmail reopened a draft already on this thread. It may be the person's own writing, so nothing is typed
+        // or changed: the caller gets its text and decides.
+        const held = parseHeldDraft((await persistentInteract(persistentId, [readHeldDraftAction]))?.content);
+        restoredUnread = await restoreUnreadIfNeeded();
+        console.log(JSON.stringify({
+          draftId: null,
+          threadId,
+          existingDraftBody: extractDraftBody(held.html),
+          existingDraftOnlyText: held.onlyText,
+          restoredUnread,
+          unreadDiag: unreadDiagNow(),
+          reason: "Gmail already holds a draft on this thread, so nothing was typed or changed.",
+        }));
+        return;
+      }
+      checkBrowserFetchError(write.httpCode, write.body, "BROWSER_ERROR", "Persistent session interaction");
+      const written = parseWriteBody(write.body?.content);
       autosaveSeen = written.autosaveSeen;
       const bodyAsSaved = written.html ? extractDraftBody(written.html) : "";
       facts = replyFactsFrom(written.facts);
@@ -447,21 +485,6 @@ function runScript(): void {
     invalidateCachedThread(threadId, "createReplyDraft");
     if (draftId) rememberDraftThread(draftId, threadId);
 
-    // Evidence trail (2026-09-24): whether the probe even settled and how many unread ids it saw,
-    // whether THIS thread was among them, and what the restore click reported (or why it was
-    // skipped) — server-side logs this per call so a live "still ends up read" report can be
-    // diagnosed without re-running anything. Never replayed from the thread cache (getThread /
-    // getThreads write their own copies there; createReplyDraft's result is never cached).
-    const unreadDiag: UnreadDiag = {
-      probeReady: probe.ready,
-      probeIds: probe.count,
-      wasUnread: threadWasUnread,
-      ...(markResult !== undefined ? { markResult } : {}),
-      ...(markCands !== undefined ? { markCands } : {}),
-      ...(markConfirm !== undefined ? { markConfirm } : {}),
-      ...(markWaitedMs !== undefined ? { markWaitedMs } : {}),
-    };
-
     if (!draftId) {
       // A usable failure, never a lie: the draft may have been composed but
       // its row hasn't shown up in #drafts yet — the caller must be able to
@@ -474,7 +497,7 @@ function runScript(): void {
         replyMode: openMode,
         autosaveConfirmed: autosaveSeen,
         restoredUnread,
-        unreadDiag,
+        unreadDiag: unreadDiagNow(),
         reason: autosaveSeen === false
           ? "Gmail never showed its 'Draft saved' confirmation, and no row appeared in #drafts within 5 attempts (1s apart): the reply was probably not saved."
           : "Draft was composed but its row did not appear in #drafts within 3 attempts (2s apart): it may still be indexing.",
@@ -492,7 +515,7 @@ function runScript(): void {
       bodyAsSaved: savedBody,
       replyMode: openMode,
       restoredUnread,
-      unreadDiag,
+      unreadDiag: unreadDiagNow(),
       ...facts,
     }));
   })();
