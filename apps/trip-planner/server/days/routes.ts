@@ -18,7 +18,7 @@ import { checkAt, ticketNote, travelMinutes } from "./move";
 /** The earliest a drop between cards starts (review). */
 const EARLIEST = 7 * 60;
 const givesWay = (x: { status?: string | null; booked?: string | null; booking_at?: string | null }) => x.status === "suggested" && !x.booked && !(x as { booking_at?: string | null }).booking_at;
-import { toMin, fromMin } from "./time";
+import { toMin, fromMin, endMin } from "./time";
 import { firstPlace, fitBestTimes, ideasFor, placeMustDos, placeWaiting, respaceDays, type Geocode } from "./ideas";
 import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivity, type ActivityRow } from "./data";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
@@ -188,7 +188,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     if (byCard) {
       const ref = find(String(body.after ?? body.before));
       if (!ref?.start || ref.day !== body.day) return c.json(no("That card is not on that day.", 409).body, 409);
-      const refEnd = ref.end ? toMin(ref.end) : toMin(ref.start) + (ref.duration_min ?? 90);
+      const refEnd = endMin(ref);
       // Never before 07:00 from a drop, unless the card it follows already starts that early (review): held at 07:00, where the
       // checks then decide.
       const early = body.after && toMin(ref.start) < EARLIEST ? 0 : EARLIEST;
@@ -221,7 +221,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
       const all = activityRows(kit);
       for (const x of itemsOn(all, body.day)) {
         if (x.id === a.id || !givesWay(x) || (x.stop_id && x.stop_id !== d.stop.id)) continue;
-        const xs = toMin(x.start!), xe = x.end ? toMin(x.end) : xs + (x.duration_min ?? 90);
+        const xs = toMin(x.start!), xe = endMin(x);
         if (!(xs < e0 && xe > s0)) continue;
         const stopId = x.stop_id ?? d.stop.id;
         const at = firstPlace(kit, x, stopId, activityRows(kit).filter((y) => y.id !== x.id));

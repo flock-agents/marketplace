@@ -121,7 +121,9 @@ describe("free time never covers something still going on", () => {
   });
 
   it("a plan that runs past midnight leaves no free time after it", () => {
-    expect(free([{ start: "21:30", end: "01:00" }])).toEqual(["09:00-21:30"]);
+    expect(free([{ start: "20:00", end: "01:00" }])).toEqual(["09:00-20:00"]);
+    expect(free([{ start: "19:00", end: "00:00" }])).toEqual(["09:00-19:00"]);
+    expect(free([{ start: "18:00", end: "02:00" }, { start: "19:00", end: "19:15" }])).toEqual(["09:00-18:00"]);
   });
 
   it("plans one after another, and an early one, keep their free time as before", () => {
@@ -161,6 +163,17 @@ describe("travel lines between things that have a place", () => {
 });
 
 describe("a tight change between two things the person placed", () => {
+  it("after a short thing inside a longer one, the way is measured from the short one's own end; still tight while the longer one runs", () => {
+    const rows = [{ id: "ams", type: "stop", seq: 0, place: "Amsterdam", nights: 2 }] as any;
+    const at = (start: string) => dayLines({ stopId: "ams", rows, tripStart: "2026-11-03", tripEnd: "2026-11-05", activities: [
+      { id: "a", name: "Function", day: "2026-11-04", start: "12:30", end: "16:30", lat: 52.36, lng: 4.88 },
+      { id: "b", name: "Check-in", day: "2026-11-04", start: "13:00", end: "13:15", lat: 52.3, lng: 4.7 },
+      { id: "c", name: "Tea", day: "2026-11-04", start, end: "18:00", lat: 52.36, lng: 4.88 },
+    ] as any }).filter((l) => l.type === "move").at(-1) as { text: string };
+    expect(at("16:40").text).not.toContain("tight");
+    expect(at("15:30").text).toContain("tight");
+  });
+
   it("keeps them where they are and says the way between is tight", () => {
     const rows = [
       row({ id: "s", type: "start", seq: 1, depart_at: "2026-11-03" }),

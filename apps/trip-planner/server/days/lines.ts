@@ -1,6 +1,6 @@
 import { kmBetween, type Point } from "../search/travel";
 import type { RouteRow } from "../route/types";
-import { toMin, fromMin } from "./time";
+import { toMin, fromMin, endMin } from "./time";
 import { stopDates } from "../route/nights";
 
 /** The kit's DayPlanItem shape (Flock's UI kit, which the server cannot import). */
@@ -95,14 +95,14 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
     // the route, by its day.
     const own = (x: DayActivity) => (x.stop_id && list.some((r) => r.type === "stop" && r.id === x.stop_id) ? x.stop_id : null);
     for (const a of inp.activities.filter((x) => x.day === d && x.start && (!own(x) || own(x) === inp.stopId))) {
-      const s = toMin(a.start!), e = a.end ? toMin(a.end) : s + (a.duration_min ?? 90);
+      const s = toMin(a.start!), e = endMin(a);
       events.push({ at: s, end: e, point: a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : undefined,
-        line: { type: "activity", id: a.id, time: a.start!, end: fromMin(e), title: a.name, ...(a.kind && { kind: a.kind }), ...(a.photo && { image: a.photo }), ...(a.why && { caption: a.why }), ...(a.lat != null && a.lng != null && { lat: a.lat, lng: a.lng }), state: a.status === "suggested" ? "suggested" : "set", ...(a.booked && { booked: a.booked }) } });
+        line: { type: "activity", id: a.id, time: a.start!, end: a.end || fromMin(e), title: a.name, ...(a.kind && { kind: a.kind }), ...(a.photo && { image: a.photo }), ...(a.why && { caption: a.why }), ...(a.lat != null && a.lng != null && { lat: a.lat, lng: a.lng }), state: a.status === "suggested" ? "suggested" : "set", ...(a.booked && { booked: a.booked }) } });
     }
     events.sort((x, y) => x.at - y.at);
     let prevEnd: number | null = first ? null : DAY_START;
-    // How far anything so far has run: a short thing inside a longer one, or one that ends past midnight, never pulls it back.
-    let ranUntil = 0;
+    // How far anything so far has run: a short thing inside a longer one never pulls it back. `lastEnd`: the last thing's own end.
+    let ranUntil = 0, lastEnd = 0;
     // The last thing with a place: the day starts at the stay (the arrival day at the arrival); a thing with no place breaks
     // the chain, so a line is drawn only between two things that both have one.
     let prevPt: Point | null = first ? null : stayPt;
@@ -115,11 +115,12 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
       if (ev.point && prevPt) {
         // The person's own things may sit closer than the way between takes: said, never moved.
         const t = travelLine(prevPt, ev.point);
-        const tight = lastAct && ev.line.type === "activity" && prevEnd != null && prevEnd + t.minutes > ev.at;
+        const tight = lastAct && ev.line.type === "activity" && (lastEnd + t.minutes > ev.at || ranUntil > ev.at);
         out.push({ type: "move", id: id("move"), text: tight ? `${t.text} · tight` : t.text });
       }
       out.push(ev.line);
-      ranUntil = Math.max(ranUntil, ev.at, ev.end ?? ev.at);
+      lastEnd = ev.end ?? ev.at;
+      ranUntil = Math.max(ranUntil, lastEnd);
       prevEnd = ranUntil;
       prevPt = ev.point ?? null;
       lastAct = ev.line.type === "activity";
