@@ -156,20 +156,21 @@ export function confirmedByWrite(candidate: DraftAddressing, written: unknown, o
 
 /** Who Gmail put on the reply it composed (createReplyDraft's `reply`, gmail 1.6.8+): what the card shows. It proves nothing
  *  to a standing rule; that is ReplyAddressing's. */
-export interface ComposedReply { to: string[]; cc: string[] }
+export interface ComposedReply { to: string[]; cc: string[]; bcc?: string[] }
 
 /** Null when the write could not read its own compose (an older skill). */
 export function composedReplyOf(written: unknown): ComposedReply | null {
-  const reply = (written as { reply?: { to?: unknown; cc?: unknown } } | null)?.reply;
+  const reply = (written as { reply?: { to?: unknown; cc?: unknown; bcc?: unknown } } | null)?.reply;
   const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(address).filter((a): a is string => !!a) : []);
   const to = list(reply?.to);
-  return to.length > 0 ? { to, cc: list(reply?.cc) } : null;
+  const bcc = list(reply?.bcc);
+  return to.length > 0 ? { to, cc: list(reply?.cc), ...(bcc.length > 0 ? { bcc } : {}) } : null;
 }
 
-/** The very same people on both replies, To and Cc alike. False when either is not known. */
+/** The very same people on both replies, To and Cc alike. False when either is not known, or has a Bcc (no card shows one). */
 export function samePeople(a: ComposedReply | null, b: ComposedReply | null): boolean {
   const key = (list: string[]): string => [...new Set(list.map((who) => who.toLowerCase()))].sort().join(",");
-  return !!a && !!b && key(a.to) === key(b.to) && key(a.cc) === key(b.cc);
+  return !!a && !!b && !a.bcc && !b.bcc && key(a.to) === key(b.to) && key(a.cc) === key(b.cc);
 }
 
 /** Tests: forget every read, and set the clock (null: the real one). */

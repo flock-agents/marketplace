@@ -22,6 +22,7 @@ import { answeredMessage, publishDraftCard, withdrawDraftCard } from "./drafts/c
 import { opensWithDraftText, sameDraftText } from "./drafts/draft-text";
 import { sendDraft } from "./drafts/send";
 import { addressingForDraft, composedReplyOf, confirmedByWrite, samePeople } from "./drafts/addressing";
+import { gmailHoldsDraft } from "./drafts/gone";
 import { releaseThreadHold, settleUnconfirmedSend, threadSendInDoubt } from "./drafts/send-check";
 import { tryAfterText, voiceStateFor, voiceLearningUntil } from "./voice/crawl";
 import { processTimezone } from "./lib/local-day";
@@ -144,7 +145,7 @@ export async function createDraft(p: Record<string, unknown>, ctx: OpCtx): Promi
   return withThreadTurn(accountId, threadId, () => writeNewDraft(accountId, threadId, body, str(p.why) || null, ctx));
 }
 
-type GmailDraftRef = Pick<DraftRecord, "draftId" | "accountId">;
+type GmailDraftRef = Pick<DraftRecord, "draftId" | "accountId" | "threadId">;
 type DraftRead = { ok: true; body: string | null; gone: boolean } | { ok: false; reason: string };
 
 /** One getDraft. `gone` only on Gmail's explicit DRAFT_NOT_FOUND; a body of null without it is a blank read. */
@@ -159,14 +160,15 @@ async function readDraftOnce(platform: PlatformContext, draft: GmailDraftRef): P
 /**
  * Gmail's text for a draft the person never edited (ruling R31): the body; null only when Gmail no longer holds it; or the
  * failure when Gmail could not be asked (a timeout, a read error), which is never "gone". getDraft.ts answers a body of
- * null both for a draft that no longer exists and for a compose that did not open in time, so one blank read is not
- * enough: the draft is gone on Gmail's explicit DRAFT_NOT_FOUND, or on two blank reads in a row. Callers never ask this
+ * null both for a draft that no longer exists and for a compose that did not open, so blank reads are not enough: the
+ * draft is gone on Gmail's explicit DRAFT_NOT_FOUND, or on two blank reads when Gmail's own list of drafts does not have it either. Callers never ask this
  * of a person-edited draft: such a draft is never replaced or dropped on a read.
  */
 export async function gmailDraftBody(platform: PlatformContext, draft: GmailDraftRef): Promise<{ ok: true; body: string | null } | { ok: false; reason: string }> {
   let read = await readDraftOnce(platform, draft);
   if (read.ok && read.body === null && !read.gone) read = await readDraftOnce(platform, draft);
   if (!read.ok) return read;
+  if (read.body === null && !read.gone && (await gmailHoldsDraft(platform, draft)) !== false) return { ok: false, reason: "Gmail did not show the draft" };
   return { ok: true, body: read.body };
 }
 
@@ -248,7 +250,7 @@ export async function composeDraft(accountId: string, threadId: string, body: st
     if (!written.ok && (written.notRun || /nothing was typed/i.test(written.reason))) return gmailRefusal("save the draft", why);
     ids = await recoverDraftId(ctx.platform, accountId, threadId);
     if (!ids) return gmailRefusal("save the draft", why);
-    const held = await gmailDraftBody(ctx.platform, { draftId: ids.draftId, accountId });
+    const held = await gmailDraftBody(ctx.platform, { draftId: ids.draftId, accountId, threadId });
     if (!held.ok || held.body === null) return gmailRefusal("save the draft", why);
     if (!opensWithDraftText(body, held.body)) {
       return leftDraftId(db, accountId, threadId, held.body) ? gmailRefusal("save the draft", why) : gmailDraftRefusal();

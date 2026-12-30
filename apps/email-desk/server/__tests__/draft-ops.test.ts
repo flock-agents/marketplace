@@ -164,7 +164,7 @@ describe("create_draft", () => {
   });
 
   // Ruling R31: a slow or failed read of the open draft is GMAIL_FAILED and never "gone"; only an explicit not-found, or
-  // two blank reads in a row of a draft the person never edited, is gone. A person-edited draft is never replaced.
+  // two blank reads in a row of a draft the person never edited that Gmail's list does not have either, is gone. A person-edited draft is never replaced.
   const untouched = (first: { id: string }, before: { published: number }) => {
     expect(row(first.id)).toMatchObject({ draft_id: "gm-1", body_written: "Hi Asha, Tuesday works.", sent_at: null });
     expect(f.withdrawn).toHaveLength(0);
@@ -208,13 +208,22 @@ describe("create_draft", () => {
     untouched(first, before);
   });
 
-  test("not found (two blank reads): the open draft is replaced by one new Gmail draft", async () => {
+  test("two blank reads while Gmail's list still has the draft: GMAIL_FAILED, nothing cleared", async () => {
+    const first = await create({ threadId: THREAD, body: "Hi Asha, Tuesday works." });
+    const before = { published: f.published.length };
+    f.gmail.set("gm-found", "Hi Asha, Tuesday works.");
+    f.getDraftQueue.push("blank", "blank");
+    expect((await create({ threadId: THREAD, body: "Hi Asha, see you then." })).code).toBe("GMAIL_FAILED");
+    untouched(first, before);
+  });
+
+  test("not found (two blank reads, not on Gmail's list): the open draft is replaced by one new Gmail draft", async () => {
     const first = await create({ threadId: THREAD, body: "Hi Asha, Tuesday works." });
     f.gmail.delete("gm-1");
     f.calls.length = 0;
     const again = await create({ threadId: THREAD, body: "Hi Asha, see you then." });
     expect(again.id).toBeTruthy();
-    expect(f.calls.map((c) => c.functionName)).toEqual(["getDraft", "getDraft", "createReplyDraft"]);
+    expect(f.calls.map((c) => c.functionName)).toEqual(["getDraft", "getDraft", "findDraftForThread", "createReplyDraft"]);
     expect(row(first.id)).toBeNull();
     expect(f.withdrawn).toEqual([`draft:${first.id}`]);
   });
@@ -465,7 +474,7 @@ describe("create_draft when Gmail still holds a draft on the thread", () => {
     await expect(decline()).rejects.toThrow("browser busy");
     f.getDraftQueue.push("blank", "blank"); f.calls.length = 0;
     await expect(decline()).rejects.toThrow("did not show");
-    expect(ran()).toEqual(["getDraft", "getDraft"]);
+    expect(ran()).toEqual(["getDraft", "getDraft", "findDraftForThread"]);
   });
 
   test("a failed write over our own old draft says try again, not that it is the person's", async () => {

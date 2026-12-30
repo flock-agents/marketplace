@@ -43,6 +43,7 @@ interface Fake {
   turns: Array<{ consumer: string; released: boolean }>;
   /** Gmail's drafts list can be read; false: the look fails, as on an unknown function. */
   listsDrafts: boolean;
+  replyBcc: string[];
   /** Set: Gmail's Reply reopens a draft on the thread; true: the next write lands but is reported as failed. */
   landsUnseen: boolean | null;
   /** Who the reply Gmail composes goes to. */
@@ -52,7 +53,7 @@ interface Fake {
 function fake(): Fake {
   const f: Fake = {
     platform: null, calls: [], published: [], withdrawn: [], gmail: new Map(), failNext: {}, sendGate: null,
-    thread: [], turn: "ok", turns: [], listsDrafts: false, landsUnseen: null, replyTo: ["asha@acme.com"],
+    thread: [], turn: "ok", turns: [], listsDrafts: false, landsUnseen: null, replyTo: ["asha@acme.com"], replyBcc: [],
   };
   let n = 0;
   f.platform = {
@@ -89,7 +90,7 @@ function fake(): Fake {
         if (req.functionName === "createReplyDraft") {
           const draftId = `gm-${++n}`;
           f.gmail.set(draftId, String(p.body));
-          return { ok: true, data: { draftId, draftMessageId: `msg-${n}`, threadId: p.threadId, bodyAsSaved: String(p.body), reply: { to: f.replyTo, cc: [], bcc: [] } } };
+          return { ok: true, data: { draftId, draftMessageId: `msg-${n}`, threadId: p.threadId, bodyAsSaved: String(p.body), reply: { to: f.replyTo, cc: [], bcc: f.replyBcc } } };
         }
         if (req.functionName === "findDraftForThread" && f.listsDrafts) return { ok: true, data: { threadId: p.threadId, draftId: [...f.gmail.keys()][0] ?? null, draftMessageId: f.gmail.size ? "m-1" : "" } };
         if (req.functionName === "updateDraft") {
@@ -241,6 +242,35 @@ describe("send_draft", () => {
         expect(sends()).toHaveLength(0);
         db.run("DELETE FROM draft_records"); f.replyTo = ["asha@acme.com"];
       }
+    });
+
+    test("someone wrote on the thread since, or at a time that cannot be read: nothing is sent on that press", async () => {
+      for (const date of ["1 Jan 2099, 10:00", "not a date"]) {
+        const id = await lost();
+        f.thread = [THEIRS, { ...THEIRS, date, body: "Never mind, it is cancelled." }];
+        expect((await send({ id })).code).toBe("NOT_FOUND");
+        expect(newRow().id).not.toBe(id);
+        expect(sends()).toHaveLength(0);
+        db.run("DELETE FROM draft_records");
+      }
+    });
+
+    test("a Bcc on the rewritten reply, which no card shows: nothing is sent on that press", async () => {
+      const id = await lost();
+      f.replyBcc = ["archive@acme.com"];
+      expect((await send({ id })).code).toBe("NOT_FOUND");
+      expect(sends()).toHaveLength(0);
+    });
+
+    test("an edit whose rewrite failed is on the card, so a later press sends what it shows", async () => {
+      const id = await lost();
+      f.published.length = 0;
+      f.failNext.createReplyDraft = { reason: "browser busy" };
+      await send({ id, editedBody: "Hi Asha, make it 3." });
+      expect(cards()).toEqual([`draft:${id}`]);
+      expect(JSON.stringify(f.published[0])).toContain("Hi Asha, make it 3.");
+      expect((await send({ id }, pressCtx("press-token-2"))).ok).toBe(true);
+      expect(row(id).body_written).toBe("Hi Asha, make it 3.");
     });
 
     test("people the card never knew: nothing is sent on that press", async () => {
@@ -958,6 +988,7 @@ describe("redraft over an unconfirmed send (R33)", () => {
     expect((await updateAgain(id)).ok).toBe(true); // proves unsent, clears the unknown
     expect(ledger(id)).toBeNull();
     f.gmail.delete("gm-1"); // the person then deletes the draft in Gmail
+    f.listsDrafts = true;
     f.calls.length = 0;
     const out = await createAgain();
     expect(typeof out.id).toBe("string");
