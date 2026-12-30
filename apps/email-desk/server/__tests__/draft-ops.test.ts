@@ -417,6 +417,25 @@ describe("create_draft when Gmail still holds a draft on the thread", () => {
     }
   });
 
+  test("words the person added under a draft taken up after a failed write are shown on the card and safe from the agent", async () => {
+    const held = `${NEW}\n\nAlso bring the signed lease.`;
+    f.failNext.createReplyDraft = { reason: "timeout" };
+    f.gmail.set("gm-found", held);
+    const out = await create({ threadId: THREAD, body: NEW });
+    expect(f.published.at(-1).context.card.blocks.at(-1).body).toBe(held);
+    expect((await update({ id: out.id, body: "Replaced by agent text." })).code).toBe("PERSON_EDITED");
+    expect((await discard({ id: out.id })).code).toBe("PERSON_EDITED");
+    expect(f.gmail.get("gm-found")).toBe(held);
+  });
+
+  test("a write that says nothing was typed takes up no draft, even one with the same words", async () => {
+    f.failNext.createReplyDraft = { reason: "BROWSER_ERROR: The thread did not open in Gmail. Nothing was typed and no draft was written." };
+    f.gmail.set("gm-found", NEW);
+    expect((await create({ threadId: THREAD, body: NEW })).code).toBe("GMAIL_FAILED");
+    expect(ran()).toEqual(["createReplyDraft"]);
+    expect(f.published).toHaveLength(0);
+  });
+
   test("the person's draft that only starts with the same word is not ours", async () => {
     f.failNext.createReplyDraft = { reason: "timeout" };
     f.gmail.set("gm-found", "Yes, my own words");

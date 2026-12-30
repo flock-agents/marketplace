@@ -19,7 +19,7 @@ import {
 } from "./drafts/rules";
 import { deleteDraft, draftStatus, forgetLeftDraft, getDraft, leftDraftId, lockDraft, openDraftForThread, recordDraft, setDraftBody, type DraftRecord } from "./drafts/records";
 import { answeredMessage, publishDraftCard, withdrawDraftCard } from "./drafts/card";
-import { opensWithDraftText } from "./drafts/draft-text";
+import { opensWithDraftText, sameDraftText } from "./drafts/draft-text";
 import { sendDraft } from "./drafts/send";
 import { addressingForDraft, composedReplyOf, confirmedByWrite } from "./drafts/addressing";
 import { releaseThreadHold, settleUnconfirmedSend, threadSendInDoubt } from "./drafts/send-check";
@@ -223,10 +223,13 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
   let ids: { draftId: string; draftMessageId: string } | null = null;
   if (written.ok && str(written.data?.draftId)) ids = { draftId: str(written.data.draftId), draftMessageId: str(written.data.draftMessageId) };
   // A write that timed out, or saved without showing its id, may still have landed: ask Gmail before a retry writes a second.
-  // The thread's draft is ours only when it holds the text just written: any other may be the person's.
+  // The thread's draft is taken up only when it opens with the text just written: any other may be the person's. Unless it is
+  // exactly what the write read back, something in it may still be theirs, so it is locked against the agent.
+  let locked = false;
   let saved = written.ok ? str(written.data?.bodyAsSaved) : "";
   if (!ids) {
     const why = written.ok ? str(written.data?.reason) || "the draft did not show up in Gmail" : written.reason;
+    if (!written.ok && (written.notRun || /nothing was typed/i.test(written.reason))) return gmailRefusal("save the draft", why);
     ids = await recoverDraftId(ctx.platform, accountId, threadId);
     if (!ids) return gmailRefusal("save the draft", why);
     const held = await gmailDraftBody(ctx.platform, { draftId: ids.draftId, accountId });
@@ -234,6 +237,7 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
     if (!opensWithDraftText(body, held.body)) {
       return leftDraftId(db, accountId, threadId, held.body) ? gmailRefusal("save the draft", why) : gmailDraftRefusal();
     }
+    locked = !saved || !sameDraftText(saved, held.body);
     saved = held.body;
   }
 
@@ -253,6 +257,7 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
     // mail rule sends only such a draft; one the person asked for in chat is theirs to send.
     automated,
   });
+  if (locked) lockDraft(db, draft.id);
   if (followUp) markFollowUpDrafted(accountId, threadId, draft.id);
   await publishDraftCard(ctx.platform, draft);
   return { id: draft.id };
