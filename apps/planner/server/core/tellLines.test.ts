@@ -33,6 +33,12 @@ describe("tell's lines", () => {
 
   // Owner, 21 Dec 2026: no plan_update; the Butler calls update_plan itself with the family's request in their words and the dated
   // meals it names, and the planner changes only those.
+  test("what tell and update_plan say of themselves fits the 2,000 characters Flock gives an agent, its own words included", () => {
+    const m = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8"));
+    for (const o of m.agentInterface.operations as { name: string; description: string; use?: string }[])
+      if (["tell", "update_plan"].includes(o.name)) expect(`Meal Planner (app 0123456789abcdef). ${o.description} Use it: ${o.use ?? ""}`.length).toBeLessThanOrEqual(1980);
+  });
+
   test("update_plan takes the family's request and the dated meals it names; nothing about plan_update is left", () => {
     const m = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8"));
     const ops = m.agentInterface.operations as { name: string; description: string; use: string; input: { properties: Record<string, { description: string }> } }[];
