@@ -220,6 +220,20 @@ export const COMPOSE_OPEN_EXPR = `(function(){
             document.querySelector('[role="textbox"][aria-label*="Message"]'));
 })()`;
 
+/** How long Gmail must sit on the plain drafts list before a draft asked for by id counts as gone. */
+export const DRAFT_GONE_AFTER_MS = 4000;
+
+/**
+ * "The draft asked for by `#drafts/<id>` opened, or is not coming": Gmail drops an id it does not hold and stays on the
+ * plain `#drafts` list. The caller asks COMPOSE_OPEN_EXPR which of the two it was.
+ */
+export const DRAFT_OPEN_OR_GONE_EXPR = `(function(){
+  if (${COMPOSE_OPEN_EXPR}) return true;
+  if (!/^#drafts\\/?$/.test(location.hash) || !${LIST_SETTLED_EXPR}) { window.__flockDraftsListSince = 0; return false; }
+  if (!window.__flockDraftsListSince) window.__flockDraftsListSince = Date.now();
+  return Date.now() - window.__flockDraftsListSince >= ${DRAFT_GONE_AFTER_MS};
+})()`;
+
 /**
  * Read `{ ready, waitedMs, result }` back out of a pollInPageScript response
  * without throwing on anything — a lookup that cannot parse its own reply must

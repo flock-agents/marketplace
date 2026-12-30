@@ -43,16 +43,23 @@ interface Fake {
   turns: Array<{ consumer: string; released: boolean }>;
   /** Gmail's drafts list can be read; false: the look fails, as on an unknown function. */
   listsDrafts: boolean;
+  replyBcc: string[];
   /** Set: Gmail's Reply reopens a draft on the thread; true: the next write lands but is reported as failed. */
   landsUnseen: boolean | null;
   /** Who the reply Gmail composes goes to. */
   replyTo: string[];
 }
 
+/** What createReplyDraft says of the thread's newest message; a thread the test never set holds Asha's one. */
+const newestOf = (thread: Array<{ from: string; date: string }> | null) => {
+  const m = thread?.at(-1) ?? { from: "Asha Rao <asha@acme.com>", date: "Mon, 23 Nov 2026, 09:00" };
+  return { id: "", from: m.from, date: m.date };
+};
+
 function fake(): Fake {
   const f: Fake = {
     platform: null, calls: [], published: [], withdrawn: [], gmail: new Map(), failNext: {}, sendGate: null,
-    thread: [], turn: "ok", turns: [], listsDrafts: false, landsUnseen: null, replyTo: ["asha@acme.com"],
+    thread: [], turn: "ok", turns: [], listsDrafts: false, landsUnseen: null, replyTo: ["asha@acme.com"], replyBcc: [],
   };
   let n = 0;
   f.platform = {
@@ -89,7 +96,7 @@ function fake(): Fake {
         if (req.functionName === "createReplyDraft") {
           const draftId = `gm-${++n}`;
           f.gmail.set(draftId, String(p.body));
-          return { ok: true, data: { draftId, draftMessageId: `msg-${n}`, threadId: p.threadId, bodyAsSaved: String(p.body), reply: { to: f.replyTo, cc: [], bcc: [] } } };
+          return { ok: true, data: { draftId, draftMessageId: `msg-${n}`, threadId: p.threadId, bodyAsSaved: String(p.body), newestMessage: newestOf(f.thread), reply: { to: f.replyTo, cc: [], bcc: f.replyBcc } } };
         }
         if (req.functionName === "findDraftForThread" && f.listsDrafts) return { ok: true, data: { threadId: p.threadId, draftId: [...f.gmail.keys()][0] ?? null, draftMessageId: f.gmail.size ? "m-1" : "" } };
         if (req.functionName === "updateDraft") {
@@ -201,7 +208,112 @@ describe("send_draft", () => {
     const cards = () => f.published.map((c) => c.sourceRef);
     const newRow = () => db.query("SELECT * FROM draft_records WHERE thread_id = ?").get(THREAD) as any;
 
-    test("nothing is sent on that press: a new card shows the reply and who it goes to, and its Send sends it", async () => {
+    test("the same text to the same people: written again and sent on that press, on the same card, once", async () => {
+      const id = await lost();
+      f.published.length = 0; f.withdrawn.length = 0;
+      expect((await send({ id })).ok).toBe(true);
+      expect(ran()).toEqual(["getDraft", "findDraftForThread", "getThread", "createReplyDraft", "sendDraft"]);
+      expect(sends()[0]).toMatchObject({ params: { draftId: newRow().draft_id }, pressToken: "press-token-1", sideEffect: true });
+      expect(row(id)).toMatchObject({ sent_by: "person", person_edited: 0 });
+      expect(ledger(id).state).toBe("sent");
+      expect(cards()).toEqual([]);
+      expect(f.withdrawn).toEqual([]);
+      expect((await send({ id }, pressCtx("press-token-2"))).ok).toBe(true);
+      expect(sends()).toHaveLength(1);
+    });
+
+    test("the person's edit is what is written again and sent", async () => {
+      const id = await lost();
+      expect((await send({ id, editedBody: "Hi Asha, make it 3." })).ok).toBe(true);
+      expect(f.calls.find((c) => c.functionName === "createReplyDraft")!.params.body).toBe("Hi Asha, make it 3.");
+      expect(row(id)).toMatchObject({ body_written: "Hi Asha, make it 3.", person_edited: 1 });
+      expect(sends()).toHaveLength(1);
+    });
+
+    test("a send of the rewritten draft that is not confirmed holds the same card, and never goes twice", async () => {
+      const id = await lost();
+      f.failNext.sendDraft = { reason: "timeout" };
+      expect((await send({ id })).error).toContain("Couldn't confirm the send");
+      expect(ledger(id).state).toBe("in_flight");
+      f.thread = null;
+      expect((await send({ id }, pressCtx("press-token-2"))).error).toContain("Couldn't confirm the send");
+      expect(sends()).toHaveLength(1);
+    });
+
+    test("other people on the rewritten reply, one fewer included: nothing is sent on that press", async () => {
+      for (const to of [["asha@acme.com", "boss@acme.com"], ["someone@acme.com"]]) {
+        const id = await lost();
+        f.replyTo = to;
+        expect((await send({ id })).code).toBe("NOT_FOUND");
+        expect(sends()).toHaveLength(0);
+        db.run("DELETE FROM draft_records"); f.replyTo = ["asha@acme.com"];
+      }
+    });
+
+    test("someone wrote on the thread since, or at a time that cannot be read: nothing is sent on that press", async () => {
+      for (const date of ["1 Jan 2099, 10:00", "not a date"]) {
+        const id = await lost();
+        f.thread = [THEIRS, { ...THEIRS, date, body: "Never mind, it is cancelled." }];
+        expect((await send({ id })).code).toBe("NOT_FOUND");
+        expect(newRow().id).not.toBe(id);
+        expect(sends()).toHaveLength(0);
+        db.run("DELETE FROM draft_records");
+      }
+    });
+
+    test("a newer mail is seen though the card was edited after it came", async () => {
+      const id = await create();
+      f.thread = [THEIRS, { ...THEIRS, date: "Mon, 23 Nov 2026, 10:00", body: "Never mind, it is cancelled." }];
+      expect(await ops.update_draft({ id, body: "Hi Asha, make it 3.", by: "person" }, pressCtx() as any)).toEqual({ ok: true });
+      f.gmail.clear(); f.listsDrafts = true;
+      expect((await send({ id })).code).toBe("NOT_FOUND");
+      expect(sends()).toHaveLength(0);
+    });
+
+    test("an edit the card may not show is kept, and never goes without a new card", async () => {
+      const publish = f.platform.tasks.publish;
+      const down = async () => ({ ok: false, reason: "unreachable" });
+      for (const savedFirst of [false, true]) {
+        const id = await lost();
+        if (savedFirst) { f.failNext.createReplyDraft = { reason: "browser busy" }; await send({ id }); }
+        f.platform.tasks.publish = down;
+        if (savedFirst) await ops.update_draft({ id, body: "Hi Asha, make it 3.", by: "person" }, pressCtx() as any);
+        else expect((await send({ id, editedBody: "Hi Asha, make it 3." })).code).toBe("SEND_FAILED");
+        f.platform.tasks.publish = publish; f.gmail.clear();
+        expect(row(id).body_written).toBe("Hi Asha, make it 3.");
+        expect((await send({ id })).code).toBe("NOT_FOUND");
+        expect(newRow().id).not.toBe(id);
+        expect(sends()).toHaveLength(0);
+        db.run("DELETE FROM draft_records");
+      }
+    });
+
+    test("a Bcc on the rewritten reply, which no card shows: nothing is sent on that press", async () => {
+      const id = await lost();
+      f.replyBcc = ["archive@acme.com"];
+      expect((await send({ id })).code).toBe("NOT_FOUND");
+      expect(sends()).toHaveLength(0);
+    });
+
+    test("an edit whose rewrite failed is on the card, so a later press sends what it shows", async () => {
+      const id = await lost();
+      f.published.length = 0;
+      f.failNext.createReplyDraft = { reason: "browser busy" };
+      await send({ id, editedBody: "Hi Asha, make it 3." });
+      expect(cards()).toEqual([`draft:${id}`]);
+      expect(JSON.stringify(f.published[0])).toContain("Hi Asha, make it 3.");
+      expect((await send({ id }, pressCtx("press-token-2"))).ok).toBe(true);
+      expect(row(id).body_written).toBe("Hi Asha, make it 3.");
+    });
+
+    test("people the card never knew: nothing is sent on that press", async () => {
+      const id = await lost();
+      db.run("UPDATE draft_records SET composed_reply = NULL WHERE id = ?", [id]);
+      expect((await send({ id })).code).toBe("NOT_FOUND");
+      expect(sends()).toHaveLength(0);
+    });
+
+    test("for other people, a new card shows the reply and who it goes to, and its Send sends it", async () => {
       const id = await lost();
       f.replyTo = ["asha@acme.com", "boss@acme.com"]; f.published.length = 0;
       expect((await send({ id })).code).toBe("NOT_FOUND");
@@ -219,6 +331,7 @@ describe("send_draft", () => {
 
     test("the person's edit is on the new card, and stays theirs", async () => {
       const id = await lost();
+      f.replyTo = ["asha@acme.com", "boss@acme.com"];
       expect((await send({ id, editedBody: "Hi Asha, make it 3." })).code).toBe("NOT_FOUND");
       expect(newRow()).toMatchObject({ body_written: "Hi Asha, make it 3.", person_edited: 1 });
       expect(sends()).toHaveLength(0);
@@ -261,17 +374,16 @@ describe("send_draft", () => {
       }
     });
 
-    test("a rewrite reported as failed never lets the old card send, even when it landed; the next press makes the card", async () => {
+    test("a rewrite reported as failed sends nothing; the next press writes it again and sends it", async () => {
       const id = await lost();
       f.failNext.createReplyDraft = { reason: "browser busy" };
       expect((await send({ id })).code).toBe("SEND_FAILED");
       expect(row(id).draft_id).toBe("");
-      expect((await send({ id })).code).toBe("NOT_FOUND");
-      expect(sends()).toHaveLength(0);
-      expect(newRow().id).not.toBe(id);
+      expect((await send({ id })).ok).toBe(true);
+      expect(sends()).toHaveLength(1);
     });
 
-    test("a rewrite that landed though it was reported as failed is not taken for an answer; the next press makes one clean draft", async () => {
+    test("a rewrite that landed though it was reported as failed is not taken for an answer; the next press sends one clean draft", async () => {
       for (const editedBody of [undefined, "Hi Asha, make it 3."]) {
         const id = await lost();
         f.landsUnseen = true;
@@ -279,10 +391,11 @@ describe("send_draft", () => {
         const words = editedBody ?? "Hi Asha, Tuesday works.";
         expect(row(id)).toMatchObject({ draft_id: "", body_written: words, person_edited: editedBody ? 1 : 0 });
         f.listsDrafts = true;
-        expect((await send({ id })).code).toBe("NOT_FOUND");
-        expect([...f.gmail.values()]).toEqual([words]);
+        const before = sends().length;
+        expect((await send({ id })).ok).toBe(true);
+        expect([...f.gmail.values()]).toEqual([]);
         expect(newRow()).toMatchObject({ body_written: words, person_edited: editedBody ? 1 : 0 });
-        expect(sends()).toHaveLength(0);
+        expect(sends()).toHaveLength(before + 1);
         db.run("DELETE FROM draft_records"); f.landsUnseen = null;
       }
     });
@@ -311,6 +424,7 @@ describe("send_draft", () => {
 
     test("when the new card cannot be shown, the old one stays with the person's words", async () => {
       const id = await lost();
+      f.replyTo = ["asha@acme.com", "boss@acme.com"];
       const publish = f.platform.tasks.publish;
       f.platform.tasks.publish = async () => ({ ok: false, reason: "unreachable" });
       f.withdrawn.length = 0;
@@ -907,6 +1021,7 @@ describe("redraft over an unconfirmed send (R33)", () => {
     expect((await updateAgain(id)).ok).toBe(true); // proves unsent, clears the unknown
     expect(ledger(id)).toBeNull();
     f.gmail.delete("gm-1"); // the person then deletes the draft in Gmail
+    f.listsDrafts = true;
     f.calls.length = 0;
     const out = await createAgain();
     expect(typeof out.id).toBe("string");

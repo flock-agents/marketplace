@@ -25,7 +25,7 @@ import {
 } from "../../_shared/_google_helpers";
 import { invalidateCachedThreadForDraft } from "./_threadCache";
 import { openDraftRequest, parseOpenedDraft, draftNotOpenMessage, findDraftCompose, hashNamesOtherId, DRAFT_NOT_OPEN_SENT } from "./_openDraft";
-import { findComposeSend, findGmailNotice, markGmailTarget, isOnScreen } from "./_gmailPress";
+import { findComposeSend, findGmailNotice, markGmailTarget, isOnScreen, isInWindow } from "./_gmailPress";
 import { clickTarget } from "../../_shared/_realInput";
 
 // Task 28 (live 2026-10-02 23:39, 35626): `sendBtn.click()` reported "Draft sent
@@ -76,18 +76,18 @@ export function judgeSendOutcome(o: SendObservation): { sent: boolean; how: "not
 }
 
 /**
- * Is Gmail's undo window still open? A notice ON SCREEN offering Undo (its text,
+ * Is Gmail's undo window still open? A notice IN THE WINDOW offering Undo (its text,
  * or the `#link_undo` control) or one still saying "Sending…" -> open. Gmail
  * hides the notice when the window closes and keeps it, Undo and all, in the
  * page (live 2026-12-30: a sent reply was reported unconfirmed). Self-contained:
- * the in-page wrapper passes isOnScreen's source.
+ * the in-page wrapper passes the visibility check.
  */
-export function undoWindowOpen(doc: Document, onScreen: (el: Element) => boolean = isOnScreen): boolean {
-  if (Array.from(doc.querySelectorAll('#link_undo, [id^="link_undo"]')).some((el) => onScreen(el))) return true;
+export function undoWindowOpen(doc: Document, visible: (el: Element) => boolean = isInWindow): boolean {
+  if (Array.from(doc.querySelectorAll('#link_undo, [id^="link_undo"]')).some((el) => visible(el))) return true;
   const nodes = doc.querySelectorAll('[role="alert"], .bAq');
   for (let i = 0; i < nodes.length; i++) {
     const n: any = nodes[i];
-    if (!onScreen(n)) continue;
+    if (!visible(n)) continue;
     const text = String((typeof n.innerText === "string" && n.innerText) || n.textContent || "");
     if (/\bundo\b|sending/i.test(text)) return true;
   }
@@ -167,6 +167,8 @@ export function sendConfirmScript(
   if (step.opened !== true || step.marked !== true) return JSON.stringify({ ready: false, waitedMs: 0, result: step });
   var judge = ${judgeSendOutcome.toString()};
   var onScreen = ${isOnScreen.toString()};
+  var inWindow = ${isInWindow.toString()};
+  var visible = function (el) { return inWindow(el, onScreen); };
   var undoOpen = ${undoWindowOpen.toString()};
   var pastUndo = ${sentPastUndoWindow.toString()};
   var find = ${findDraftCompose.toString()};
@@ -198,7 +200,7 @@ export function sendConfirmScript(
     // Undo window: stay until no Undo / "Sending…" for undoSettleMs, capped.
     var undoDeadline = Date.now() + ${Math.max(0, Math.floor(undoCapMs))}, clearSince = 0, closed = false;
     for (;;) {
-      if (undoOpen(document, onScreen)) clearSince = 0;
+      if (undoOpen(document, visible)) clearSince = 0;
       else if (!clearSince) clearSince = Date.now();
       if (clearSince && Date.now() - clearSince >= ${Math.max(0, Math.floor(undoSettleMs))}) { closed = true; break; }
       if (Date.now() >= undoDeadline) break;

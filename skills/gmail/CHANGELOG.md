@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.15-beta.10
+
+- Send no longer waits on the Undo notice Gmail has moved out of the window, so it finishes sooner.
+- A draft that was deleted is noticed as soon as Gmail settles on the drafts list, not after the whole wait.
+
 ## 1.6.15-beta.9
 
 - A sent reply is reported as sent. Gmail keeps its hidden "Message sent, Undo" notice in the page, which was taken for an Undo still open, so a mail that had gone was called unconfirmed. Send is also up to 30 seconds quicker.

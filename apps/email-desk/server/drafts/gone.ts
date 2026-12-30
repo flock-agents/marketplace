@@ -1,7 +1,6 @@
-// The person pressed Send and Gmail no longer holds the draft: deleted there, or sent from there. Such a press never sends
-// (live 2026-12-30: the card answered "Not sent. Try again in a moment." for ever). When the reply surely has not gone, it is
-// written again on a card of its own, which shows its text and who it reaches; that card's Send is the approval. This file only
-// says which of the two it is.
+// The person pressed Send and Gmail no longer holds the draft: deleted there, or sent from there. When the reply surely has not
+// gone, it is written again and sent on that press if it is the same text to the same people (send.ts replaceGone), else shown
+// on a card of its own. This file only says which of the two it is.
 import type { PlatformContext } from "@flock/app-sdk";
 import { gmail } from "../ops";
 import { isOwnMessage } from "../lib/own-message";
@@ -12,7 +11,7 @@ import { opensWithDraftText } from "./draft-text";
 import type { DraftRecord } from "./records";
 
 /** Does Gmail hold a draft on the thread? Null when it could not say: a slow page is not a missing draft. */
-export async function gmailHoldsDraft(platform: PlatformContext, draft: DraftRecord): Promise<boolean | null> {
+export async function gmailHoldsDraft(platform: PlatformContext, draft: Pick<DraftRecord, "accountId" | "threadId">): Promise<boolean | null> {
   const found = await gmail<{ draftId?: unknown }>(platform, "findDraftForThread", { threadId: draft.threadId }, draft.accountId);
   return found.ok && found.data && "draftId" in found.data ? !!found.data.draftId : null;
 }
