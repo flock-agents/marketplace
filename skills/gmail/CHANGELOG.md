@@ -1,47 +1,15 @@
 # Changelog
 
-## 1.6.15-beta.10
+## 1.6.15
 
-- Send no longer waits on the Undo notice Gmail has moved out of the window, so it finishes sooner.
-- A draft that was deleted is noticed as soon as Gmail settles on the drafts list, not after the whole wait.
+Needs Flock 0.37.5: the scripts use its page-reading helpers, and it waits long enough for a slow Gmail.
 
-## 1.6.15-beta.9
-
-- A sent reply is reported as sent. Gmail keeps its hidden "Message sent, Undo" notice in the page, which was taken for an Undo still open, so a mail that had gone was called unconfirmed. Send is also up to 30 seconds quicker.
-
-## 1.6.15-beta.8
-
-- A draft may take up to 45 seconds to open, not 25: a slow Gmail was given up on just before the draft showed, so a reply could not be read, changed or sent.
-
-## 1.6.15-beta.7
-
-- Send waits up to 30 seconds for Gmail to confirm before the page is closed, not 10: closing it sooner can cancel a send that is still going out.
-
-## 1.6.15-beta.6
-
-- Gmail's own hint in an empty reply box ("Press / for Help me write") is no longer taken for a draft: Gmail makes it unselectable, and nothing a person writes there is.
-
-## 1.6.15-beta.5
-
-- A reply is typed into the reply's own box, never into Gmail's "Suggested reply" box, which stands above it for a moment after Reply is pressed. That mix-up joined two texts, refused empty replies and lost drafts.
-- A reply that did not land in the box is said to be not saved.
-
-## 1.6.15-beta.4
-
-- An empty reply is no longer taken for a draft: only what a person can see in the reply box counts, not Gmail's hidden fields and text. The answer also names what was seen there (`existingDraftSeen`), never the text.
-
-## 1.6.15-beta.3
-
-- `createReplyDraft` no longer types into a draft already on the thread, which joined the two texts into one email. It writes nothing and answers that draft's text as `existingDraftBody`.
-- Needs Flock 0.37.5-beta.6, which comes with the Email Desk that reads this answer.
-
-## 1.6.15-beta.2
-
+- A reply is typed into the reply's own empty box: never into a draft already on the thread (its text is answered as `existingDraftBody`), nor Gmail's "Suggested reply" box. Gmail's own hint and hidden text there are no longer taken for a draft, and a reply that did not land is said to be not saved.
+- A draft gets up to 45 seconds to open wherever it is read, changed, sent or discarded.
+- Send waits up to 30 seconds for Gmail to confirm before the page is closed, and a mail that went is no longer called unconfirmed because of Gmail's leftover Undo notice.
 - Opening one email finishes as soon as its text shows.
 - Searching the inbox never returns emails from before the search, and an inbox that did not load is reported as such, not as empty.
 - Marking an email as read is checked, and says so when it could not be confirmed.
-
-Needs Flock 0.37.5-beta.3: the scripts use its page-reading helpers.
 
 ## 1.6.14
 
