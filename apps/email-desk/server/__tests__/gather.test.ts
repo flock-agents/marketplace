@@ -6,7 +6,7 @@ import { join } from "path";
 import { openStore, _setStoreForTesting } from "../store";
 import {
   gatherNewMail, gatherWaitingOutBusy, BUSY_RETRY_MS, HARVEST_CONSUMER, EARLIER_MESSAGE_MARK, LIST_PARAMS, BOOKING_LOOKBACK,
-  bookingLookbackQuery, pendingLookbackThreads, LOOKBACK_THREAD_LIFE_MS, type GatherResult,
+  bookingLookbackQuery, pendingLookbackThreads, LOOKBACK_THREAD_LIFE_MS, THREAD_BATCH_SIZE, type GatherResult,
 } from "../routines/gather";
 import { runMemoryExtraction, runFirstRead, runBookingLookback, bookingLookbackDone } from "../routines/memory-extraction";
 import { prepareBookingReread, bookingRereadDone, rereadThreads, bookingRereadKey, REREAD_ROUND } from "../routines/booking-reread";
@@ -14,6 +14,7 @@ import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { markHandedOver, wasHandedOver } from "../routines/seen";
 import { getCursor, setCursor, GMAIL_SOURCE } from "../journal";
 import { recordMailDeleted } from "../mail-data";
+import { getDraft, recordDraft } from "../drafts/records";
 import type { RoutineCtx, ReadTurnResult } from "../platform-ext";
 
 const ACCOUNT = "acct-1";
@@ -30,7 +31,7 @@ function dateFull(minutesAgo: number): string {
 
 interface Msg { from: string; body: string; minutesAgo: number; to?: string[]; cc?: string[] }
 /** A thread as the inbox lists it (its newest message) and as a thread read returns it (`earlier` messages first). */
-interface Mail { threadId: string; from: string; subject: string; body: string; minutesAgo: number; to?: string[]; cc?: string[]; earlier?: Msg[]; participants?: string[] }
+interface Mail { threadId: string; from: string; subject: string; body: string; minutesAgo: number; to?: string[]; cc?: string[]; earlier?: Msg[]; participants?: string[]; /** An unsent draft on it: only a thread read shows it, last, like a sent message. */ draft?: Msg; /** A reply the person sent after that draft. */ sentAfterDraft?: Msg }
 
 interface Fake {
   ctx: RoutineCtx;
@@ -45,13 +46,15 @@ function fake(opts: {
   turn?: ReadTurnResult;
   throwOn?: string;
   /** A Gmail function that answers this refusal instead. */
-  refuseOn?: { fn: string; result: Record<string, unknown> };
+  refuseOn?: { fn: string; result: Record<string, unknown>; /** Refuse only from this call of `fn` on (1 = the first). */ from?: number };
   /** Threads the person started: listed by in:sent, read like any thread. */
   sent?: Mail[];
   label?: string | null;
   platformExtra?: Record<string, unknown>;
   /** What the in:sent lookup (checkEngagedDomains) finds engaged; "fails": the lookup could not run. Default: none. */
   engaged?: string[] | "fails";
+  /** Threads a getThreads batch does not bring back. */
+  batchLeavesOut?: string[];
   /** Domains whose lookup fails (the call that asks about one of them answers an error). */
   engagedFailsFor?: string[];
   /** What the booking lookback's search finds (any searchEmails that is not in:sent); "fails": the search did not finish. */
@@ -63,22 +66,24 @@ function fake(opts: {
     date: "", dateFull: dateFull(m.minutesAgo), isUnread: true, ...(m.participants ? { participants: m.participants } : {}),
   });
   const msgOf = (m: Msg) => ({ from: m.from, to: m.to ?? [opts.mailbox], cc: m.cc ?? [], date: dateFull(m.minutesAgo), body: m.body, recipientsVerified: true });
-  const threadOf = (m: Mail) => ({ threadId: m.threadId, subject: m.subject, messages: [...(m.earlier ?? []).map(msgOf), msgOf(m)] });
+  const threadOf = (m: Mail) => ({ threadId: m.threadId, subject: m.subject, messages: [...(m.earlier ?? []).map(msgOf), msgOf(m), ...(m.draft ? [msgOf(m.draft)] : []), ...(m.sentAfterDraft ? [msgOf(m.sentAfterDraft)] : [])] });
   const all = () => [...opts.inbox, ...(opts.sent ?? []), ...(Array.isArray(opts.lookback) ? opts.lookback : [])];
   const exec = async (skillId: string, fn: string, params: Record<string, unknown> = {}, o: Record<string, unknown> = {}) => {
     f.calls.push({ fn, params, opts: o });
     if (skillId !== "gmail") return { ok: false as const, reason: "unknown skill" };
     if (opts.throwOn === fn) throw new Error(`${fn} blew up`);
-    if (opts.refuseOn?.fn === fn) return { ok: false as const, ...opts.refuseOn.result } as { ok: false; reason: string };
+    if (opts.refuseOn?.fn === fn && f.calls.filter((c) => c.fn === fn).length >= (opts.refuseOn.from ?? 1)) return { ok: false as const, ...opts.refuseOn.result } as { ok: false; reason: string };
     if (fn === "listInbox") return { ok: true as const, data: opts.inbox.map(rowOf) };
     if (fn === "getThreads") {
       const ids = (params.threadIds as string[]) ?? [];
-      return { ok: true as const, data: { threads: all().filter((m) => ids.includes(m.threadId)).map(threadOf) } };
+      return { ok: true as const, data: { threads: all().filter((m) => ids.includes(m.threadId) && !opts.batchLeavesOut?.includes(m.threadId)).map(threadOf) } };
     }
     if (fn === "getThread") {
       const m = all().find((x) => x.threadId === params.threadId);
       return m ? { ok: true as const, data: threadOf(m) } : { ok: false as const, reason: "not found" };
     }
+    if (fn === "listDraftThreads") return { ok: true as const, data: { threadIds: all().filter((m) => m.draft).map((m) => m.threadId), complete: true } };
+    if (fn === "findDraftForThread") return { ok: true as const, data: { draftId: params.threadId, draftMessageId: all().find((m) => m.threadId === params.threadId)?.sentAfterDraft ? "" : "m-draft" } };
     if (fn === "checkEngagedDomains") {
       if (opts.engaged === "fails") return { ok: false as const, reason: "search did not finish" };
       const asked = (params.domains as string[]) ?? [];
@@ -210,6 +215,27 @@ describe("gatherNewMail", () => {
     expect(r.deferred).toBeGreaterThan(0);
   });
 
+  test.each([["guard_busy", "busy"], ["turn_mismatch", "turn_mismatch"]])("a stop part way (%s) keeps the threads already read and leaves the rest pending", async (code, stopped) => {
+    const inbox = Array.from({ length: THREAD_BATCH_SIZE + 2 }, (_, i): Mail => ({ ...ASHA, threadId: `t-part-${i}`, minutesAgo: 10 + i }));
+    const f = fake({ mailbox: "me@acme.com", inbox, refuseOn: { fn: "getThreads", from: 2, result: { reason: code, code } } });
+    const r = await gatherNewMail(f.ctx, ACCOUNT);
+    expect(r.kept.map((k) => k.threadId).sort()).toEqual(inbox.slice(0, THREAD_BATCH_SIZE).map((m) => m.threadId));
+    expect(r.stopped).toBe(stopped);
+    expect(r.deferred).toBe(2);
+    // Nothing more is asked of a mailbox that stopped.
+    expect(f.calls.filter((c) => c.fn === "getThread")).toEqual([]);
+    expect(stateOf(`t-part-${THREAD_BATCH_SIZE}`)?.state).toBe("pending");
+  });
+
+  test("a stop while reading a thread its batch left out keeps the later threads already read", async () => {
+    const inbox = [0, 1, 2].map((i): Mail => ({ ...ASHA, threadId: `t-late-${i}`, minutesAgo: 10 + i }));
+    const f = fake({ mailbox: "me@acme.com", inbox, batchLeavesOut: ["t-late-0"], refuseOn: { fn: "getThread", result: { reason: "turn_mismatch", code: "turn_mismatch" } } });
+    const r = await gatherNewMail(f.ctx, ACCOUNT);
+    expect(r.kept.map((k) => k.threadId).sort()).toEqual(["t-late-1", "t-late-2"]);
+    expect(r.stopped).toBe("turn_mismatch");
+    expect(r.deferred).toBe(1);
+  });
+
   test("threads over the run's cap are left pending and counted (overCap)", async () => {
     const BEN: Mail = { ...ASHA, threadId: "t-ben", from: "Ben Ito <ben@acme.com>", subject: "Wednesday call", body: "Can we talk on Wednesday?", minutesAgo: 20 };
     const f = fake({ mailbox: "me@acme.com", inbox: [ASHA, BEN] });
@@ -337,6 +363,27 @@ describe("gatherNewMail", () => {
     freshDb();
     const unnamed = await gatherNewMail(fake({ mailbox: "ss@acme.com", inbox: [receipt, blast] }).ctx, ACCOUNT);
     expect(unnamed.kept.map((k) => k.threadId).sort()).toEqual(["t-blast", "t-receipt"]);
+  });
+
+  // Live 2026-12-30: an unsent "Would 4.30 suit you?" became a calendar event, and a draft of our own closed its card.
+  test("an unsent draft is neither learned from nor taken for the person's reply; Gmail's drafts are listed once", async () => {
+    const draft = { from: "Me <me@acme.com>", body: "Would 4.30 suit you?", minutesAgo: 5, to: ["asha@acme.com"] };
+    const waiting: Mail = { ...ASHA, draft };
+    const other: Mail = { ...ASHA, threadId: "t-other", from: "Ravi <ravi@acme.com>", subject: "Friday", draft };
+    const made = recordDraft(db, { accountId: ACCOUNT, threadId: ASHA.threadId, draftId: "gm-1", bodyWritten: "Would 4.30 suit you?" }, BASE - 6 * 60_000);
+    const f = fake({ mailbox: "me@acme.com", inbox: [waiting, other] });
+    const out = await gatherNewMail(f.ctx, ACCOUNT);
+    expect(out.kept).toHaveLength(2);
+    for (const k of out.kept) expect(k.body).not.toContain("4.30");
+    expect(out.kept.find((k) => k.threadId === "t-other")!.draftEligible).toBe(false);
+    expect(getDraft(db, made.id)!.sentAt).toBeNull();
+    expect(f.calls.filter((c) => c.fn === "listDraftThreads")).toHaveLength(1);
+  });
+
+  test("a reply sent after an older draft is learned from", async () => {
+    const own = (body: string, minutesAgo: number) => ({ from: "Me <me@acme.com>", body, minutesAgo, to: ["asha@acme.com"] });
+    const out = await gatherNewMail(fake({ mailbox: "me@acme.com", inbox: [{ ...ASHA, draft: own("Maybe later", 9), sentAfterDraft: own("Yes, 1 pm works", 5) }] }).ctx, ACCOUNT);
+    expect(out.kept[0]!.body).toContain("Yes, 1 pm works");
   });
 
   test("sent mail is journaled under the turn, never draft-eligible, and handed over once", async () => {
@@ -582,9 +629,12 @@ describe("the booking lookback", () => {
     expect(r.kept.filter((k) => k.threadId.startsWith("t-book-"))).toHaveLength(40);
     // The run's own cap still reads its newest inbox thread.
     expect(r.kept.some((k) => k.threadId === "t-asha")).toBe(true);
-    // The lookback's read is its own batches, of at most 20 each.
-    const batches = f.calls.filter((c) => c.fn === "getThreads");
-    expect(batches.map((c) => (c.params.threadIds as string[]).length)).toEqual([1, 20, 20]);
+    // Short reads, the inbox's thread first, each thread asked for once.
+    const batches = f.calls.filter((c) => c.fn === "getThreads").map((c) => c.params.threadIds as string[]);
+    expect(batches.every((ids) => ids.length <= THREAD_BATCH_SIZE)).toBe(true);
+    expect(batches[0]![0]).toBe("t-asha");
+    expect(new Set(batches.flat()).size).toBe(41);
+    expect(batches.flat()).toHaveLength(41);
   });
 
   test("ticket mails come through when Gmail ranks CI noise first: newest-first over 50 rows, tickets of any kind", async () => {

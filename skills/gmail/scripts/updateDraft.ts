@@ -282,11 +282,9 @@ export function persistedMatches(bodyHtml: string, requested: string): { match: 
   return { match, read };
 }
 
-/** Reopen attempts after the edit was committed, the pause between them (Gmail's save can trail) and
- *  each reopen's budget. Sized to keep the whole call inside the manifest's 90s updateDraft timeout. */
+/** Reopen attempts after the edit was committed, the pause between them (Gmail's save can trail). */
 export const PERSIST_CHECK_ATTEMPTS = 2;
 export const PERSIST_CHECK_DELAY_MS = 3000;
-const PERSIST_REOPEN_TIMEOUT_MS = 15000;
 const DRAFTS_NAV_TIMEOUT_MS = 10000;
 
 /** Parse a persistentInteract evaluate result (a JSON string or an object). Never throws. */
@@ -404,7 +402,7 @@ async function reopenUntilPersisted(persistentId: string, draftId: string, bodyT
   for (let i = 0; i < PERSIST_CHECK_ATTEMPTS; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, PERSIST_CHECK_DELAY_MS));
     try {
-      const open = updateDraftOpenRequest(draftId, `persist-${Date.now()}-${i}`, PERSIST_REOPEN_TIMEOUT_MS);
+      const open = updateDraftOpenRequest(draftId, `persist-${Date.now()}-${i}`);
       const res = await persistentInteract(persistentId, open.actions, false, undefined, open.url);
       const opened = parseOpenedDraft<{ bodyHtml?: string }>(res?.content);
       const html = opened.opened && typeof opened.result?.bodyHtml === "string" ? opened.result.bodyHtml : null;

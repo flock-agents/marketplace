@@ -131,6 +131,17 @@ function createSchema(db: Database): void {
       PRIMARY KEY (account_id, thread_id)
     );
 
+    -- The text of a draft this app wrote and then let go of (discarded, expired, read as gone), which Gmail may still
+    -- hold. A draft Gmail shows on the thread later is replaced only when it is exactly this one (drafts/records.ts).
+    CREATE TABLE IF NOT EXISTS left_drafts (
+      account_id TEXT NOT NULL,
+      thread_id  TEXT NOT NULL,
+      draft_id   TEXT NOT NULL,
+      body       TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (account_id, thread_id)
+    );
+
     -- Comprehension ledger: per-item, per-consumer processing state over the journal.
     CREATE TABLE IF NOT EXISTS ingest_comprehension (
       source_id  TEXT    NOT NULL,

@@ -25,7 +25,7 @@ import {
 } from "../../_shared/_google_helpers";
 import { invalidateCachedThreadForDraft } from "./_threadCache";
 import { openDraftRequest, parseOpenedDraft, draftNotOpenMessage, findDraftCompose, hashNamesOtherId, DRAFT_NOT_OPEN_SENT } from "./_openDraft";
-import { findComposeSend, findGmailNotice, markGmailTarget, isOnScreen } from "./_gmailPress";
+import { findComposeSend, findGmailNotice, markGmailTarget, isOnScreen, isInWindow } from "./_gmailPress";
 import { clickTarget } from "../../_shared/_realInput";
 
 // Task 28 (live 2026-10-02 23:39, 35626): `sendBtn.click()` reported "Draft sent
@@ -41,8 +41,8 @@ const SEND_TARGET = "send";
 const STEP_KEY = "__flockSendStep";
 const EDITOR_KEY = "__flockSendEditor";
 
-/** How long the confirmation step waits for Gmail after the press. */
-export const SEND_CONFIRM_TIMEOUT_MS = 10000;
+/** How long the confirmation step waits for Gmail after the press. The page closes after it, which can cancel a send Gmail is still making. */
+export const SEND_CONFIRM_TIMEOUT_MS = 30000;
 /** With the editor gone, how much longer to wait for Gmail's "Message sent" before accepting the editor-gone signal. */
 export const SEND_GONE_GRACE_MS = 3000;
 /**
@@ -76,18 +76,31 @@ export function judgeSendOutcome(o: SendObservation): { sent: boolean; how: "not
 }
 
 /**
- * Is Gmail's undo window still open? A notice offering Undo (its text, or the
- * `#link_undo` control) or one still saying "Sending…" -> open. Self-contained.
+ * Is Gmail's undo window still open? A notice IN THE WINDOW offering Undo (its text,
+ * or the `#link_undo` control) or one still saying "Sending…" -> open. Gmail
+ * hides the notice when the window closes and keeps it, Undo and all, in the
+ * page (live 2026-12-30: a sent reply was reported unconfirmed). Self-contained:
+ * the in-page wrapper passes the visibility check.
  */
-export function undoWindowOpen(doc: Document): boolean {
-  if (doc.querySelector('#link_undo, [id^="link_undo"]')) return true;
+export function undoWindowOpen(doc: Document, visible: (el: Element) => boolean = isInWindow): boolean {
+  if (Array.from(doc.querySelectorAll('#link_undo, [id^="link_undo"]')).some((el) => visible(el))) return true;
   const nodes = doc.querySelectorAll('[role="alert"], .bAq');
   for (let i = 0; i < nodes.length; i++) {
     const n: any = nodes[i];
+    if (!visible(n)) continue;
     const text = String((typeof n.innerText === "string" && n.innerText) || n.textContent || "");
     if (/\bundo\b|sending/i.test(text)) return true;
   }
   return false;
+}
+
+/**
+ * At the cap with Undo still showing: did it go all the same? Gmail's longest
+ * undo window is 30s and SEND_UNDO_CAP_MS is past it, so "Message sent" with
+ * the compose gone and nothing "Sending…" is a sent mail. Self-contained.
+ */
+export function sentPastUndoWindow(o: SendObservation & { sending: boolean }): boolean {
+  return /message sent/i.test(o.notice) && !o.sending && !o.editorPresent && o.composes === 0;
 }
 
 /** The caller-facing failure when Gmail never confirmed, naming what the page showed. */
@@ -131,8 +144,8 @@ function markSendBody(): string {
  * result and, only when it marked Send (so the click pressed it), poll for
  * Gmail's confirmation (judgeSendOutcome; editor-gone must last goneGraceMs),
  * then keep the page open until the undo window closes (undoWindowOpen false
- * for SEND_UNDO_SETTLE_MS), capped at undoCapMs. Hitting the cap is NOT sent
- * (`confirm: "undo-open"`). Returns the pollInPageScript shape
+ * for SEND_UNDO_SETTLE_MS), capped at undoCapMs. Hitting the cap is sent only by
+ * sentPastUndoWindow, else NOT sent (`confirm: "undo-open"`). Returns the pollInPageScript shape
  * `{ ready, waitedMs, result }` so parseOpenedDraft reads it; `result` is step
  * 1's result plus `pressed`, `ok`, `confirm`, `notice`, `editorPresent`, `composes`.
  * Never presses anything.
@@ -153,7 +166,11 @@ export function sendConfirmScript(
   if (!step) return JSON.stringify({ ready: false, waitedMs: 0, result: { opened: true, pressed: true, ok: false, confirm: 'none', notice: 'page changed before confirmation', editorPresent: !!editor && document.contains(editor) } });
   if (step.opened !== true || step.marked !== true) return JSON.stringify({ ready: false, waitedMs: 0, result: step });
   var judge = ${judgeSendOutcome.toString()};
+  var onScreen = ${isOnScreen.toString()};
+  var inWindow = ${isInWindow.toString()};
+  var visible = function (el) { return inWindow(el, onScreen); };
   var undoOpen = ${undoWindowOpen.toString()};
+  var pastUndo = ${sentPastUndoWindow.toString()};
   var find = ${findDraftCompose.toString()};
   var hashRule = ${hashNamesOtherId.toString()};
   var notice = ${findGmailNotice.toString()};
@@ -183,14 +200,14 @@ export function sendConfirmScript(
     // Undo window: stay until no Undo / "Sending…" for undoSettleMs, capped.
     var undoDeadline = Date.now() + ${Math.max(0, Math.floor(undoCapMs))}, clearSince = 0, closed = false;
     for (;;) {
-      if (undoOpen(document)) clearSince = 0;
+      if (undoOpen(document, visible)) clearSince = 0;
       else if (!clearSince) clearSince = Date.now();
       if (clearSince && Date.now() - clearSince >= ${Math.max(0, Math.floor(undoSettleMs))}) { closed = true; break; }
       if (Date.now() >= undoDeadline) break;
       await sleep(250);
     }
-    if (!closed) { ok = false; how = 'undo-open'; }
     obs = observe();
+    if (!closed && !pastUndo({ notice: obs.notice, editorPresent: obs.editorPresent, composes: obs.composes, sending: !!notice(document, /sending/i) })) { ok = false; how = 'undo-open'; }
   }
   var out = {};
   for (var k in step) out[k] = step[k];
@@ -224,10 +241,10 @@ export function sendDraftRequest(
     pressActions: [
       // Not optional: a Send that vanished since it was marked fails the request (never a silent no-op).
       clickTarget(SEND_TARGET),
-      // The evaluate bound covers confirm (10s) + grace (3s) + undo cap (35s) with room; it is one
+      // The evaluate bound covers confirm (30s, its grace included) + undo cap (35s) with room; it is one
       // step of one request, so no hold idle clock runs while it waits (the per-operation lock
-      // holds the page for the whole request). The manifest gives sendDraft 120s overall.
-      { action: "evaluate", script: sendConfirmScript(draftId, confirmTimeoutMs, goneGraceMs, undoCapMs, undoSettleMs), delay: 60000 },
+      // holds the page for the whole request). The manifest gives sendDraft 150s overall.
+      { action: "evaluate", script: sendConfirmScript(draftId, confirmTimeoutMs, goneGraceMs, undoCapMs, undoSettleMs), delay: 80000 },
     ],
   };
 }
@@ -249,8 +266,8 @@ function runScript(): void {
     let content: unknown;
     try {
       // holdLock: open+mark and press+confirm are two requests on one page; the hold spans the
-      // manifest's 120s for sendDraft (open poll 25s + confirm and undo window up to ~50s).
-      const sessionResult = await persistentCreate(req.url, req.actions, { holdLock: true, holdMaxMs: 120000 });
+      // manifest's 150s for sendDraft (open poll 45s + press, confirm and undo window up to ~70s).
+      const sessionResult = await persistentCreate(req.url, req.actions, { holdLock: true, holdMaxMs: 150000 });
       psId = sessionResult?.persistentSessionId || "";
       if (!psId) {
         errorJson("SESSION_ERROR", "Failed to create persistent session for draft");

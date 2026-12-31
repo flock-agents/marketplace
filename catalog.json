@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-30T08:22:59Z",
+  "updatedAt": "2026-12-31T10:21:17Z",
   "items": [
     {
       "slug": "linear",
@@ -126,8 +126,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "templates/family-butler",
-      "latestVersion": "1.13.4",
-      "latestTag": "family-butler-v1.13.4",
+      "latestVersion": "1.13.5",
+      "latestTag": "family-butler-v1.13.5",
       "minFlockVersion": "0.25.0",
       "onboardingCard": {
         "id": "household",
@@ -140,12 +140,11 @@
           "zepto",
           "swiggy-instamart",
           "zomato-blinkit",
-          "bigbasket",
-          "google-calendar"
+          "bigbasket"
         ]
       },
       "publishedAt": "2026-08-11T17:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-31T10:21:17Z"
     },
     {
       "slug": "gmail",
@@ -163,11 +162,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/gmail",
-      "latestVersion": "1.6.14",
-      "latestTag": "gmail-v1.6.14",
-      "minFlockVersion": "0.37.2",
+      "latestVersion": "1.6.15",
+      "latestTag": "gmail-v1.6.15",
+      "minFlockVersion": "0.37.5",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-29T07:38:55Z"
+      "updatedAt": "2026-12-31T10:21:17Z"
     },
     {
       "slug": "google-calendar",
@@ -433,9 +432,9 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.4.2",
-      "latestTag": "email-desk-v3.4.2",
-      "minFlockVersion": "0.37.1",
+      "latestVersion": "3.4.3",
+      "latestTag": "email-desk-v3.4.3",
+      "minFlockVersion": "0.37.5",
       "personalAssistant": {
         "always": true,
         "useCase": "email",
@@ -444,7 +443,7 @@
         ]
       },
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-29T07:38:55Z",
+      "updatedAt": "2026-12-31T10:21:17Z",
       "onboardingCard": {
         "id": "email",
         "label": "Stay on top of email",
@@ -462,7 +461,7 @@
       "critical": true,
       "usage": "app",
       "name": "Private Calendar",
-      "description": "Reads your Google Calendar into your calendar in Flock and sends a prep note before meetings. Nothing is written back to Google",
+      "description": "Reads your Google Calendar into your calendar in Flock, where Flock prepares you for what is coming. Nothing is written back to Google",
       "about": "Reads your Google Calendar into your calendar in Flock, where Flock prepares you for what is coming.",
       "audience": "personal",
       "author": "flock",
@@ -475,8 +474,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/calendar-desk",
-      "latestVersion": "3.2.0",
-      "latestTag": "calendar-desk-v3.2.0",
+      "latestVersion": "3.2.1",
+      "latestTag": "calendar-desk-v3.2.1",
       "minFlockVersion": "0.37.1",
       "personalAssistant": {
         "always": true,
@@ -493,7 +492,7 @@
         "order": 30
       },
       "publishedAt": "2026-10-03T00:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-31T10:21:17Z"
     },
     {
       "slug": "slack-assistant",
@@ -732,11 +731,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.14.0",
-      "latestTag": "trip-planner-v0.14.0",
+      "latestVersion": "0.14.1",
+      "latestTag": "trip-planner-v0.14.1",
       "minFlockVersion": "0.37.1",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-25T13:58:39Z"
+      "updatedAt": "2026-12-31T10:21:17Z"
     },
     {
       "slug": "money",

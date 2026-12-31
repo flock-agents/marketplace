@@ -22,14 +22,136 @@
 import { composeFrom } from "../../_shared/_gmail-sender";
 import { pollInPageScript, DRAFTS_VIEW_READY_EXPR, NAV_TO_DRAFTS_SCRIPT } from "./_gmailNav";
 import { DRAFT_ROWS_EXPR } from "./_draftRows";
-import { COMPOSE_BODY_SCRAPE } from "./_draftBody";
-import { markThenClick } from "./_gmailPress";
+import { MARK_JS, clickTarget } from "../../_shared/_realInput";
+import { isOnScreen, markThenClick } from "./_gmailPress";
 import { SAVE_AND_CLOSE_ACTIONS } from "./_composeSave";
 
 /** The thread's reply controls: present only once the thread view has rendered. */
 export const REPLY_CONTROL_SELECTOR = `[aria-label="Reply"],[aria-label="Reply all"],.T-I-JW[data-tooltip="Reply"]`;
 /** The inline reply's editor. */
 export const REPLY_EDITOR_SELECTOR = `div[aria-label*="Message"][contenteditable=true]`;
+
+/**
+ * In-page: the reply's own editor, or null while it is not on screen. For a second or two after Reply is pressed,
+ * Gmail's "Suggested reply" box stands above the real one (seen live 2026-12-30), so the first message box on the
+ * page may be Gmail's own text, not the reply. The reply's is the one alone in a compose with a recipient line.
+ */
+export const REPLY_BOX_EXPR = `(function(){
+  var boxes = Array.prototype.slice.call(document.querySelectorAll(${JSON.stringify(REPLY_EDITOR_SELECTOR)})).filter(${isOnScreen.toString()});
+  return boxes.filter(function (box) {
+    var compose = box.parentElement;
+    while (compose && !compose.querySelector('[name="to"]')) compose = compose.parentElement;
+    return !!compose && !compose.querySelector('h2.hP') && boxes.every(function (other) { return other === box || !compose.contains(other); });
+  })[0] || null;
+})()`;
+
+/**
+ * In-page function `(el, box) => boolean`: is this element of the reply box Gmail's own, not something a person wrote?
+ * What a person writes there can be selected; Gmail makes its own hint in an empty box ("Press / for Help me write",
+ * live 2026-12-30) unselectable, so that is what tells them apart, in any language.
+ */
+const GMAILS_OWN_FN = `function (el, box) {
+  var unselectable = function (e) { return getComputedStyle(e).getPropertyValue('user-select') === 'none'; };
+  // In a box that is unselectable itself it tells nothing apart: everything counts as a person's.
+  if (unselectable(box)) return false;
+  for (; el && el !== box; el = el.parentElement) if (unselectable(el)) return true;
+  return false;
+}`;
+
+/** In-page: the reply box's HTML without what is Gmail's own in it. */
+const WRITTEN_HTML_EXPR = `(function(){
+  var box = ${REPLY_BOX_EXPR}, copy = box.cloneNode(true), gmailsOwn = ${GMAILS_OWN_FN};
+  var copies = copy.querySelectorAll('*');
+  Array.prototype.forEach.call(box.querySelectorAll('*'), function (el, i) { if (gmailsOwn(el, box)) copies[i].remove(); });
+  return copy.innerHTML;
+})()`;
+
+/** Gmail reopened a draft already on the thread: its HTML, whether it is nothing but plain words, and what showed it
+ *  (never its text): "words:<count> in <where>", "image", "attachment". */
+export interface HeldDraft { html: string; onlyText: boolean; seen: string }
+
+/**
+ * In-page: the draft the reply editor already holds, or null for an empty reply. Gmail's Reply reopens a draft
+ * left on the thread, and typing there joins the two texts (live 2026-12-29). Only what a person can SEE in the
+ * box counts: an empty reply has hidden fields and hidden text of Gmail's own (live 2026-12-30: an empty reply was
+ * refused as a draft). Gmail's signature, its writing hint and the quoted mail (the block right after its "On ... wrote:" line) are
+ * not the draft's words; any other block, and an answer between the quoted lines, are. `onlyText` is false for
+ * anything its plain text would not show (an image, an attachment, formatting, a named link), for any quoted or
+ * indented block (an answer typed inside one cannot be told from it), and when the compose around the editor cannot
+ * be found.
+ */
+export const HELD_DRAFT_EXPR = `(function(){
+  var onScreen = ${isOnScreen.toString()};
+  var editor = ${REPLY_BOX_EXPR};
+  if (!editor) return null;
+  var NOT_OWN = '.gmail_attr + blockquote, .gmail_attr, .gmail_signature, .gmail_signature_prefix, [data-smartmail="gmail_signature"]';
+  var gmailsOwn = ${GMAILS_OWN_FN};
+  var written = function (el) { var x = el.closest(NOT_OWN); return !(x && editor.contains(x)); };
+  var own = function (el) { return written(el) && onScreen(el); };
+  // The words' own box: their parent may have none while they show (display:contents, height:0).
+  var shown = function (n) {
+    var r = document.createRange(); r.selectNodeContents(n);
+    var box = r.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && getComputedStyle(n.parentElement).visibility !== 'hidden';
+  };
+  var pathOf = function (el) {
+    var path = [];
+    for (; el && el !== editor; el = el.parentElement) path.unshift(el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).slice(0, 40) : ''));
+    return path.slice(-4).join('>') || 'editor';
+  };
+  var squash = function (s) { return String(s || '').replace(/[\\s\\u200b-\\u200f\\u2060\\ufeff]+/g, ''); };
+  var count = 0, where = '';
+  var texts = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  for (var n = texts.nextNode(); n; n = texts.nextNode()) {
+    var w = squash(n.data);
+    // A line of two dashes alone is the mark above a signature.
+    if (!w || w === '--' || !written(n.parentElement) || gmailsOwn(n.parentElement, editor) || !shown(n)) continue;
+    count += w.length;
+    if (!where) where = pathOf(n.parentElement);
+  }
+  var all = function (sel, root) { return Array.prototype.slice.call(root.querySelectorAll(sel)); };
+  var image = all('img', editor).some(own);
+  var compose = editor.parentElement;
+  while (compose && !compose.querySelector('[name="to"]')) compose = compose.parentElement;
+  var attached = !!compose && all('.dL .vI, [aria-label^="Attachment:"]', compose).some(function (el) { return onScreen(el) && squash(el.textContent); });
+  if (!count && !image && !attached) return null;
+  var named = all('a[href]', editor).some(function (a) { return own(a) && a.getAttribute('href').indexOf(squash(a.textContent)) < 0; });
+  var rich = image || all('b, strong, i, em, u, ul, ol', editor).some(own) || !!editor.querySelector('blockquote');
+  var seen = [count ? 'words:' + count + ' in ' + where : '', image ? 'image' : '', attached ? 'attachment' : ''].filter(Boolean).join(', ');
+  return { html: editor.innerHTML, onlyText: !!compose && !attached && !named && !rich, seen: seen };
+})()`;
+
+const HELD_DRAFT_MARKER = "FLOCK_DRAFT_HELD";
+const REPLY_BOX_TARGET = "reply-box";
+/**
+ * Lead the typing's own action list: find the reply's box, throw when it holds a draft (or is gone), so nothing after
+ * runs, and click into that very box.
+ */
+export const enterEmptyReplyBoxActions = [
+  { action: "evaluate", script: `(function(){
+  ${MARK_JS}
+  if (!flockMark(${JSON.stringify(REPLY_BOX_TARGET)}, ${REPLY_BOX_EXPR})) throw new Error("The reply box is not on screen. Nothing was typed.");
+  if (${HELD_DRAFT_EXPR}) throw new Error(${JSON.stringify(HELD_DRAFT_MARKER)});
+  return true;
+})()` },
+  clickTarget(REPLY_BOX_TARGET),
+];
+export const readHeldDraftAction = { action: "evaluate", script: `JSON.stringify(${HELD_DRAFT_EXPR})` };
+
+/** Did the write stop at a held draft? */
+export function stoppedAtHeldDraft(step: { httpCode: number; body: any }): boolean {
+  return step.httpCode >= 400 && String(step.body?.message ?? step.body?.error ?? "").includes(HELD_DRAFT_MARKER);
+}
+
+/** readHeldDraftAction's answer. An unreadable one is a draft with no known text: never the caller's own. */
+export function parseHeldDraft(content: unknown): HeldDraft {
+  try {
+    const v = JSON.parse(typeof content === "string" ? content : "null");
+    return { html: typeof v?.html === "string" ? v.html : "", onlyText: v?.onlyText === true, seen: typeof v?.seen === "string" ? v.seen : "" };
+  } catch {
+    return { html: "", onlyText: false, seen: "" };
+  }
+}
 
 const PROBE_KEY = "__flockUnreadProbe";
 /** Set in the page once the thread view is proven to be ours; every later step checks it. */
@@ -115,7 +237,7 @@ export function parseOpenThread(content: unknown): { probe: string | null; open:
  * the settle script's own JSON, `editor` whether the reply editor is on screen.
  */
 export function settleReplyActions(settleReplyModeScript: string, menuMissed: boolean, editorWaitMs = 15_000) {
-  const editorUp = `!!document.querySelector(${JSON.stringify(REPLY_EDITOR_SELECTOR)})`;
+  const editorUp = `!!${REPLY_BOX_EXPR}`;
   // Stop waiting at once when the settle step refused: there is no editor coming.
   const doneExpr = `(function(){ var s = {}; try { s = JSON.parse(window.${STEP_RESULT_KEY} || "{}"); } catch (e) {} return s.ok !== true || ${editorUp}; })()`;
   return [
@@ -141,9 +263,7 @@ export function parseSettleReply(content: unknown): { settle: Record<string, any
  * sender and a date: a compose has neither). Read only; nothing is clicked or expanded.
  */
 export const REPLY_FACTS_EXPR = `(function(){
-  var editor = document.querySelector('div[aria-label="Message Body"][contenteditable="true"]') ||
-               document.querySelector('.Am.Al.editable') ||
-               document.querySelector('[role="textbox"][aria-label*="Message"]');
+  var editor = ${REPLY_BOX_EXPR};
   var root = null;
   for (var n = editor ? editor.parentElement : null; n && n !== document.body; n = n.parentElement) {
     if (n.querySelector('[name="to"]')) { root = n; break; }
@@ -182,7 +302,7 @@ export const REPLY_FACTS_EXPR = `(function(){
 /**
  * Step 3: type the body, wait for Gmail's own "Draft saved", then read back what Gmail holds and the
  * reply's facts, in one call. Answers `{ saved, html, facts }` (`saved`: the wait script's JSON or null;
- * `html`: the compose body as COMPOSE_BODY_SCRAPE reads it; `facts`: REPLY_FACTS_EXPR's object or null).
+ * `html`: the reply box's own, without Gmail's writing hint; `facts`: REPLY_FACTS_EXPR's object or null).
  */
 export function writeBodyActions(bodyActions: any[], waitForSavedScript: string) {
   return [
@@ -190,7 +310,7 @@ export function writeBodyActions(bodyActions: any[], waitForSavedScript: string)
     { action: "evaluate", script: `(async () => { window.${SAVED_KEY} = await ${waitForSavedScript}; return window.${SAVED_KEY}; })()` },
     {
       action: "evaluate",
-      script: `JSON.stringify({ saved: window.${SAVED_KEY} || null, html: (function(){ try { return ${COMPOSE_BODY_SCRAPE}; } catch (e) { return ''; } })(), facts: (function(){ try { return ${REPLY_FACTS_EXPR}; } catch (e) { return null; } })() })`,
+      script: `JSON.stringify({ saved: window.${SAVED_KEY} || null, html: (function(){ try { return ${WRITTEN_HTML_EXPR}; } catch (e) { return ''; } })(), facts: (function(){ try { return ${REPLY_FACTS_EXPR}; } catch (e) { return null; } })() })`,
     },
   ];
 }

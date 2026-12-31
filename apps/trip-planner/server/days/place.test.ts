@@ -16,6 +16,15 @@ describe("placements", () => {
     expect(p[0].start >= "15:00" && p[0].end <= "17:00").toBe(true);
     expect(p.length).toBeLessThanOrEqual(3);
   });
+  it("offers a place that closes after midnight during its evening", () => {
+    const got = placements(act({ id: "b", name: "Bar", duration_min: 120, opening: { wed: ["18:00", "02:00"] } }), DAY, "evening", [], null).filter((x) => x.day === DAY);
+    expect(got[0]).toMatchObject({ start: "18:00", end: "20:00" });
+  });
+  it("never offers a time during a plan that runs past midnight", () => {
+    const party = act({ id: "p", name: "Party", start: "20:00", end: "01:00", status: "kept" });
+    const got = placements(act({ id: "n", name: "Walk", duration_min: 90 }), DAY, "evening", [party], null).filter((x) => x.day === DAY);
+    expect(got.every((x) => x.end <= "20:00")).toBe(true);
+  });
   it("offers 'Instead of {title}' and the next free part of another day when the slot is taken", () => {
     const items = [act({ id: "a", name: "Canal boat tour", start: "09:00", end: "12:30", status: "suggested" }), act({ id: "k", name: "Kept thing", start: "13:00", end: "14:00", status: "kept" })];
     const p = placements(act({ id: "n", name: "Museum", duration_min: 120, opening: { wed: ["09:00", "18:00"], thu: ["09:00", "18:00"] } }), DAY, "morning", items, null, [{ day: "2026-11-05", items: [] }]);

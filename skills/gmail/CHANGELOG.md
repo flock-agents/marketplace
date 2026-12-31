@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.15
+
+Needs Flock 0.37.5: the scripts use its page-reading helpers, and it waits long enough for a slow Gmail.
+
+- A reply is typed into the reply's own empty box: never into a draft already on the thread (its text is answered as `existingDraftBody`), nor Gmail's "Suggested reply" box. Gmail's own hint and hidden text there are no longer taken for a draft, and a reply that did not land is said to be not saved.
+- A draft gets up to 45 seconds to open wherever it is read, changed, sent or discarded.
+- Send waits up to 30 seconds for Gmail to confirm before the page is closed, and a mail that went is no longer called unconfirmed because of Gmail's leftover Undo notice.
+- Opening one email finishes as soon as its text shows.
+- Searching the inbox never returns emails from before the search, and an inbox that did not load is reported as such, not as empty.
+- Marking an email as read is checked, and says so when it could not be confirmed.
+
 ## 1.6.14
 
 Needs Flock 0.37.2: Flock checks a send made in a routine or an event run.

@@ -28,10 +28,29 @@
 //     sent, and never sent again either (Review Focus 1).
 import type { CardClosedEvent, PlatformContext } from "@flock/app-sdk";
 import { getStore } from "../store";
-import { changeDraft, gmail, withThreadTurn, type OpCtx } from "../ops";
-import { deleteDraft, getDraft, type DraftRecord } from "./records";
-import { DRAFT_SOURCE_PREFIX, withdrawDraftCard } from "./card";
+import { changeDraft, composeDraft, gmail, gmailDraftBody, withThreadTurn, type OpCtx } from "../ops";
+import { sameDraftText } from "./draft-text";
+import { deleteDraft, forgetLeftDraft, getDraft, keepRecord, lockDraft, markCardUnsure, markDraftGone, type DraftRecord } from "./records";
+import { DRAFT_SOURCE_PREFIX, publishDraftCard, withdrawDraftCard } from "./card";
+import { gmailHoldsDraft, answeredAlready } from "./gone";
 import { releaseThreadHold, settleForPress, threadSendInDoubt } from "./send-check";
+
+let log: (line: string) => void = (line) => console.warn(line);
+/** Tests: silence (or capture) the send's warnings; null restores console.warn. */
+export function _setLogForTesting(fn: ((line: string) => void) | null): void {
+  log = fn ?? ((line) => console.warn(line));
+}
+
+/** Why a send is unconfirmed, for the app's log. Only the skill's own fixed words and counts (its sendDraft.ts): a page's
+ *  title or notice can carry a subject or a name, so a notice it does not know is only "other". */
+function logUnconfirmed(id: string, reason: string): void {
+  const how = reason.includes("Send was pressed") ? "pressed, no confirmation"
+    : reason.includes("Pressing Send did not complete") ? "the press did not complete" : "no answer from the skill";
+  const notice = reason.includes("notice=")
+    ? ["none", "Message sent", "Sending", "page changed before confirmation"].find((n) => reason.includes(`notice=${n}`)) ?? "other" : "unknown";
+  const page = reason.match(/\b(?:editorPresent=(?:true|false)|composes=\d+)/g) ?? [];
+  log(`[send] ${id} not confirmed: ${[how, `notice=${notice}`, ...page].join(", ")}`);
+}
 
 export type SendRefusal =
   | { error: string; code: "NO_APPROVAL"; status: number }
@@ -91,6 +110,8 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
   // R34, R35). The person's press reads the thread first: their reply there proves it went (nothing is sent); the read
   // working and showing none clears the hold and the press sends; a failed, busy or unclear read sends nothing.
   let held = before;
+  // Gmail's text for the draft when this press has just read it: opening a draft takes 10 to 30 seconds, so once is enough.
+  let shown: DraftRead | undefined;
   if (threadSendInDoubt(draft.accountId, draft.threadId)) {
     const seen = await settleForPress(ctx.platform, draft.accountId, draft.threadId, key, draft.draftId);
     if (seen.kind === "own") {
@@ -103,13 +124,17 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
     if (seen.kind === "other") return { error: "Already sent.", code: "SEND_FAILED", status: 502 };
     if (seen.kind === "unknown") return unconfirmed();
     held = readLedger(key);
+    if (seen.body !== undefined) shown = { ok: true, body: seen.body };
   }
   // Its own earlier definite failure: send again only while Gmail still holds the draft.
   if (held) {
-    const shown = await readGmailDraft(ctx.platform, draft);
+    shown ??= await readGmailDraft(ctx.platform, draft);
     if (!shown.ok) return sendFailed(`could not check the draft in Gmail (${shown.reason})`);
     if (shown.body === null) return sendFailed(MAY_HAVE_GONE_OUT);
   }
+
+  // Found gone by an earlier press, whose new draft did not come through.
+  if (!draft.draftId) return replaceGone(draft, editedBody, ctx, pressToken);
 
   // The person's edit on the card is saved as theirs first (their press token makes it theirs, ruling R5), then sent.
   if (editedBody !== undefined && editedBody !== draft.bodyWritten) {
@@ -120,17 +145,27 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
         const now = getDraft(db, id);
         return { ok: true, sentAt: new Date(now?.sentAt ?? Date.now()).toISOString() };
       }
+      if (edited.code === "GMAIL_FAILED" && (await gmailHoldsDraft(ctx.platform, draft)) === false) return replaceGone(draft, editedBody, ctx, pressToken);
       return sendFailed(edited.error, edited.code === "GMAIL_FAILED" ? 502 : 400);
     }
     draft = getDraft(db, id);
     if (!draft) return notFound();
+    // Gmail's updateDraft answers ok only for text it read back from a fresh open, which the record now holds.
+    shown = { ok: true, body: draft.bodyWritten };
   }
 
   // Gmail's draft must hold the text the record (and so the card) holds. A failure here sent nothing and leaves no ledger
   // row, so the next press is a plain first send.
-  const synced = await syncDraftText(ctx.platform, draft);
+  const synced = await syncDraftText(ctx.platform, draft, shown);
+  if (synced === "gone") return replaceGone(draft, editedBody, ctx, pressToken);
   if (synced !== "ok") return sendFailed(synced.reason);
+  return claimAndSend(draft, ctx, pressToken);
+}
 
+/** Gmail's draft holds the card's text: claim the send, and ask Gmail to send it. */
+async function claimAndSend(draft: DraftRecord, ctx: OpCtx, pressToken: string): Promise<{ ok: true; sentAt: string } | SendRefusal> {
+  const db = getStore();
+  const key = sendLedgerKey(draft.id);
   // Claim the send (in_flight) just before Gmail is asked to send; a failed row is taken back here. Nothing is awaited
   // between this write and sendDraft.
   const now = Date.now();
@@ -147,8 +182,38 @@ async function sendInTurn(id: string, editedBody: string | undefined, ctx: OpCtx
   if (sent.ok) return recordSent(draft, key);
   // Only a failure known to come before Send was pressed is definite (R31). Anything else may have gone out: no answer in
   // time, a skill_timeout, "Send was pressed but Gmail did not confirm", a crash. The row stays in_flight (R30).
-  if (!stoppedBeforePress(sent)) return unconfirmed();
+  if (!stoppedBeforePress(sent)) {
+    logUnconfirmed(draft.id, sent.reason);
+    return unconfirmed();
+  }
   return fail(key, sent.reason || "Gmail did not send it");
+}
+
+/** The draft is gone from Gmail (gone.ts). Unless the thread was answered, the reply is written again. The same text to the
+ *  same people as the card shows, with nothing new on the thread (sameReply), is what the person pressed Send on, so this
+ *  press sends it. Anything else goes on a new card and the old one comes down, so the person sees its text and its people before they send it. */
+async function replaceGone(draft: DraftRecord, editedBody: string | undefined, ctx: OpCtx, pressToken: string): Promise<{ ok: true; sentAt: string } | SendRefusal> {
+  const db = getStore();
+  const answered = await answeredAlready(ctx.platform, draft);
+  if (answered) return { error: "Already sent.", code: "SEND_FAILED", status: 502 };
+  if (answered === null) return sendFailed("the draft is gone from Gmail, and the email could not be read to write it again");
+  const body = editedBody ?? draft.bodyWritten;
+  // The words are the person's when they edited them.
+  const theirs = draft.personEdited || body !== draft.bodyWritten;
+  markDraftGone(db, draft.id, body, theirs);
+  // The card shows the text a later press of it would send.
+  if (body !== draft.bodyWritten && !(await publishDraftCard(ctx.platform, getDraft(db, draft.id)!))) markCardUnsure(db, draft.id);
+  const putBack = keepRecord(db, draft.id);
+  const made = await composeDraft(draft.accountId, draft.threadId, body, draft.why, ctx, { onlyWithCard: true, cardOf: { draft: getDraft(db, draft.id)!, theirs } });
+  if ("error" in made) {
+    // The old card stays, and can be pressed again.
+    if (!getDraft(db, draft.id)) putBack();
+    return sendFailed(made.error);
+  }
+  if (made.id === draft.id) return claimAndSend(getDraft(db, draft.id)!, ctx, pressToken);
+  if (theirs) lockDraft(db, made.id);
+  await withdrawDraftCard(ctx.platform, draft.id);
+  return notFound();
 }
 
 /**
@@ -190,30 +255,6 @@ export function recordSent(draft: DraftRecord, key: string, at = Date.now()): { 
 
 // ---- The approved text (approved-draft.ts) --------------------------------------------------------------------------
 
-/**
- * Same text as far as a draft goes: line endings, trailing spaces, surrounding blank lines and blank-line runs aside
- * (Gmail reads a typed blank line back as two newlines), plus the reply attribution line ("On …, … wrote:") Gmail can
- * leave after the body.
- */
-export function sameDraftText(approved: string, held: string): boolean {
-  const a = normalizeDraftText(approved);
-  const h = normalizeDraftText(held);
-  if (a === h) return true;
-  return h.startsWith(`${a}\n`) && ATTRIBUTION_LINE.test(h.slice(a.length + 1));
-}
-
-const ATTRIBUTION_LINE = /^On [^\n]*wrote:$/;
-
-function normalizeDraftText(text: string): string {
-  return text
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((line) => line.replace(/\s+$/, ""))
-    .join("\n")
-    .replace(/\n{2,}/g, "\n\n")
-    .trim();
-}
-
 type DraftRead = { ok: true; body: string | null } | { ok: false; reason: string };
 
 /** Gmail's text for the draft; body null when Gmail showed none (gone, or its compose did not open in time: never proof
@@ -226,15 +267,21 @@ async function readGmailDraft(platform: PlatformContext, draft: DraftRecord): Pr
 
 const NO_DRAFT_SHOWN = "Gmail did not show the draft. Try again, or dismiss this card if you deleted it in Gmail.";
 
-/** Make Gmail's draft hold the record's text: a read, and a write plus a read-back only when it differs. */
-async function syncDraftText(platform: PlatformContext, draft: DraftRecord): Promise<"ok" | { reason: string }> {
-  const before = await readGmailDraft(platform, draft);
-  if (before.ok && before.body === null) return { reason: NO_DRAFT_SHOWN };
-  if (before.ok && sameDraftText(draft.bodyWritten, before.body!)) return "ok";
+/** Make Gmail's draft hold the record's text: a read, and a write (which reads back) only when it differs. "gone": the draft
+ *  did not show, and Gmail's drafts list does not have it. `shown`: the read, when this press has already made it. */
+async function syncDraftText(platform: PlatformContext, draft: DraftRecord, shown?: DraftRead): Promise<"ok" | "gone" | { reason: string }> {
+  const before = shown ?? await readGmailDraft(platform, draft);
+  if (before.ok && before.body !== null && sameDraftText(draft.bodyWritten, before.body)) return "ok";
+  if (!before.ok || before.body === null) {
+    if ((await gmailHoldsDraft(platform, draft)) === false) return "gone";
+    if (before.ok) return { reason: NO_DRAFT_SHOWN };
+  }
 
-  const write = await gmail(platform, "updateDraft", { draftId: draft.draftId, body: draft.bodyWritten }, draft.accountId);
+  const write = await gmail<{ bodyAsSaved?: unknown }>(platform, "updateDraft", { draftId: draft.draftId, body: draft.bodyWritten }, draft.accountId);
   if (!write.ok) return { reason: `Gmail could not take the draft's text (${write.reason})` };
-  const after = await readGmailDraft(platform, draft);
+  // What updateDraft read back from a fresh open, else a read of our own.
+  const saved = write.data?.bodyAsSaved;
+  const after: DraftRead = typeof saved === "string" ? { ok: true, body: saved } : await readGmailDraft(platform, draft);
   if (!after.ok) return { reason: `could not check Gmail holds the draft's text (${after.reason})` };
   if (after.body === null) return { reason: NO_DRAFT_SHOWN };
   if (!sameDraftText(draft.bodyWritten, after.body)) return { reason: "Gmail's draft still differs from the card's text" };
@@ -266,7 +313,7 @@ export async function handleCardClosed(event: CardClosedEvent, ctx: { platform: 
       const draft = getDraft(db, id);
       if (!draft || draft.sentAt !== null) return;
       db.transaction(() => {
-        putPendingDiscard(id, { accountId: draft.accountId, threadId: draft.threadId, draftId: draft.draftId });
+        putPendingDiscard(id, { accountId: draft.accountId, threadId: draft.threadId, draftId: draft.draftId, body: draft.bodyWritten });
         deleteDraft(db, id);
         // The person's no says it did not go: the thread's hold is released (R34).
         releaseThreadHold(draft.accountId, draft.threadId);
@@ -274,7 +321,7 @@ export async function handleCardClosed(event: CardClosedEvent, ctx: { platform: 
     });
     await withdrawDraftCard(ctx.platform, id);
   }
-  await retryPendingDiscard(ctx.platform, id);
+  await retryPendingDiscard(ctx.platform, id, !found);
 }
 
 /** An expired card's draft: left in Gmail (the source's rule), its row deleted so the thread is not muted. */
@@ -287,7 +334,8 @@ async function closeExpired(id: string): Promise<void> {
   });
 }
 
-interface PendingDiscard { accountId: string; threadId: string; draftId: string }
+/** `body`: the declined text, so a later attempt never discards what the person wrote over it since (absent on an old row). */
+interface PendingDiscard { accountId: string; threadId: string; draftId: string; body?: string }
 const pendingKey = (id: string): string => `gmail-discard:${id}`;
 
 function putPendingDiscard(id: string, p: PendingDiscard): void {
@@ -298,8 +346,9 @@ function putPendingDiscard(id: string, p: PendingDiscard): void {
 }
 
 /** Gmail's discard of a declined draft whose row is already gone. Done, already gone, or replaced by a newer draft of ours
- *  on the thread (Gmail's reply draft id is reused): the pending discard is dropped. Any other failure throws. */
-async function retryPendingDiscard(platform: PlatformContext, id: string): Promise<void> {
+ *  on the thread (Gmail's reply draft id is reused), or changed by the person since they declined it (read on a `later`
+ *  attempt): the pending discard is dropped. Any other failure throws. */
+async function retryPendingDiscard(platform: PlatformContext, id: string, later: boolean): Promise<void> {
   const db = getStore();
   const row = db.query("SELECT value FROM app_meta WHERE key = ?").get(pendingKey(id)) as { value: string } | null;
   if (!row) return;
@@ -311,8 +360,15 @@ async function retryPendingDiscard(platform: PlatformContext, id: string): Promi
     const newer = db.query("SELECT 1 FROM draft_records WHERE account_id = ? AND thread_id = ? AND draft_id = ? AND sent_at IS NULL")
       .get(p!.accountId, p!.threadId, p!.draftId);
     if (newer) { drop(); return; }
+    if (later && p!.body !== undefined) {
+      const now = await gmailDraftBody(platform, p!);
+      if (!now.ok) throw new Error(`Gmail could not show draft ${id}: ${now.reason}`);
+      if (now.body === null) throw new Error(`Gmail did not show draft ${id}`);
+      if (!sameDraftText(p!.body, now.body)) { drop(); return; }
+    }
     const gone = await gmail(platform, "discardDraft", { draftId: p!.draftId }, p!.accountId);
     if (!gone.ok && gone.code !== "DRAFT_NOT_FOUND") throw new Error(`Gmail could not discard draft ${id}: ${gone.reason}`);
+    if (gone.ok) forgetLeftDraft(db, p!.accountId, p!.threadId);
     drop();
   });
 }

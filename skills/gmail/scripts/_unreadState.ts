@@ -25,7 +25,12 @@ export function unreadProbeQuery(): string {
  * the two never drift apart.
  */
 export function unreadIdsExpr(): string {
-  return `JSON.stringify(Array.from(document.querySelectorAll('tr.zA.zE')).reduce(function (acc, r) {
+  return rowIdsExpr("tr.zA.zE");
+}
+
+/** In-page: every id form the mail rows matching `rows` carry (unreadIdsExpr's reasons), as one JSON array. */
+function rowIdsExpr(rows: string): string {
+  return `JSON.stringify(Array.from(document.querySelectorAll('${rows}')).reduce(function (acc, r) {
     var legacyEl = r.querySelector('[data-legacy-thread-id]');
     var legacyId = legacyEl ? legacyEl.getAttribute('data-legacy-thread-id') || '' : '';
     if (legacyId) acc.push(legacyId);
@@ -58,6 +63,27 @@ export function unreadIdsFrom(content: unknown): Set<string> {
     return new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0));
   } catch {
     return new Set();
+  }
+}
+
+/** Finds the thread on the list whatever its state, by its subject. */
+export function subjectQuery(subject: string): string {
+  return `subject:"${subject.replace(/"/g, " ").trim()}"`;
+}
+
+/** In-page: the ids of every row listed, and of the unread ones. */
+export function readStateExpr(): string {
+  return `JSON.stringify({ listed: ${rowIdsExpr("tr.zA")}, unread: ${unreadIdsExpr()} })`;
+}
+
+/** How Gmail's own list shows `threadId`. "unknown": it is not on it, or the answer can't be read; never taken for read. */
+export function readStateOf(result: string | null, threadId: string): "read" | "unread" | "unknown" {
+  try {
+    const { listed, unread } = JSON.parse(result ?? "");
+    if (!JSON.parse(listed).includes(threadId)) return "unknown";
+    return JSON.parse(unread).includes(threadId) ? "unread" : "read";
+  } catch {
+    return "unknown";
   }
 }
 

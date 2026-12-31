@@ -15,6 +15,8 @@ import { threadText } from "./routines/gather";
 import { gmailRefusal, notInMailboxRefusal, unknownAccountRefusal, type DraftRefusal } from "./drafts/rules";
 import type { ReadTurnResult } from "./platform-ext";
 import { closeIfRepliedInGmail } from "./replied-in-gmail";
+import { draftOnThread, mayEndInDraft, setDraftAside, type UnsentDraft } from "./unsent-draft";
+import { ownAddresses } from "./own-addresses";
 
 /** One thread read's timeout (gather's THREAD_TIMEOUT_MS): a read, not the write budget of a draft. */
 const READ_TIMEOUT_MS = 90_000;
@@ -34,7 +36,7 @@ export function deskThreadAccount(threadId: string, accountId: string): string |
 }
 
 export type ThreadRead =
-  | { status: "found"; read: any }
+  | { status: "found"; read: any; unsentDraft: UnsentDraft | null }
   | { status: "missing" }
   | { status: "failed"; reason: string };
 
@@ -51,19 +53,27 @@ export async function readThreadInTurn(platform: PlatformContext, accountId: str
   } catch (e: any) { return { status: "failed", reason: String(e?.message ?? e) }; }
   if (!turn.ok) return { status: "failed", reason: turn.reason || "the mailbox is busy" };
   try {
-    const r = await platform.connectors.exec<unknown>({
-      skillId: "gmail", functionName: "getThread", params: { threadId }, accountHint: accountId,
-      timeoutMs: READ_TIMEOUT_MS, turnId: turn.data.turnId,
+    const ask = (functionName: string, params: Record<string, unknown>) => platform.connectors.exec<unknown>({
+      skillId: "gmail", functionName, params, accountHint: accountId, timeoutMs: READ_TIMEOUT_MS, turnId: turn.data.turnId,
     });
+    const r = await ask("getThread", { threadId });
     if (!r.ok) {
       if (/NOT_FOUND/i.test(String((r as { code?: unknown }).code ?? ""))) return { status: "missing" };
       return { status: "failed", reason: (r as { message?: string }).message ?? r.reason };
     }
-    const read: any = typeof r.data === "string" ? safeParse(r.data) : r.data;
-    if (!hasMessages(read)) return { status: "missing" };
+    let raw: any = typeof r.data === "string" ? safeParse(r.data) : r.data;
+    if (!hasMessages(raw)) return { status: "missing" };
+    const own = await ownAddresses(platform);
+    // The connector remembers a read for a while: a draft begun or deleted since would be judged on the wrong message.
+    if (mayEndInDraft(raw, own)) {
+      const again = await ask("getThread", { threadId, bypassCache: true });
+      const fresh: any = again.ok ? (typeof again.data === "string" ? safeParse(again.data) : again.data) : null;
+      if (hasMessages(fresh)) raw = fresh;
+    }
+    const { read, draft: unsentDraft } = await setDraftAside(raw, threadId, own, draftOnThread(ask));
     // The person may have answered it in Gmail itself: the thread's open items close (replied-in-gmail.ts). Never throws.
     await closeIfRepliedInGmail(platform, accountId, threadId, read);
-    return { status: "found", read };
+    return { status: "found", read, unsentDraft };
   } catch (e: any) {
     return { status: "failed", reason: String(e?.message ?? e) };
   } finally {
@@ -113,7 +123,7 @@ function keepThread(accountId: string, threadId: string, read: any, own: OwnAddr
  */
 export async function resolveDeskThread(
   platform: PlatformContext, threadId: string, named: string,
-): Promise<{ accountId: string; read?: unknown } | DraftRefusal> {
+): Promise<{ accountId: string; read?: unknown; unsentDraft?: UnsentDraft | null } | DraftRefusal> {
   if (!threadId) return notInMailboxRefusal();
   const known = deskThreadAccount(threadId, named);
   if (known) return { accountId: known };
@@ -129,7 +139,7 @@ export async function resolveDeskThread(
     const got = await readThreadInTurn(platform, a.accountId, threadId);
     if (got.status === "found") {
       keepThread(a.accountId, threadId, got.read, ownAddressSet(accounts.map((x) => x.email)));
-      return { accountId: a.accountId, read: got.read };
+      return { accountId: a.accountId, read: got.read, unsentDraft: got.unsentDraft };
     }
     if (got.status === "failed") failed ??= got.reason;
   }

@@ -43,6 +43,8 @@ let getThreadTurnIds: Array<string | undefined>;
 /** Set: Gmail answers getThread per mailbox and thread (`account|thread`); a pair it lacks reads as no such thread. */
 let gmailByThread: Map<string, any> | null;
 let turnsAsked: string[];
+/** The thread's draft id in Gmail, null for none; undefined: the look fails. */
+let gmailDraft: string | null | undefined;
 /** What createReplyDraft read from its own compose (gmail 1.6.8+); undefined: an older skill that returns none. */
 let writeFacts: Record<string, unknown> | undefined;
 
@@ -65,6 +67,7 @@ function platform(): any {
           }
           return { ok: true, data: gmailThread };
         }
+        if (req.functionName === "findDraftForThread" && gmailDraft !== undefined) return { ok: true, data: { threadId: req.params.threadId, draftId: gmailDraft, draftMessageId: gmailDraft ? "m-9" : "" } };
         if (req.functionName === "createReplyDraft") return { ok: true, data: { draftId: "gm-1", draftMessageId: "m-1", bodyAsSaved: String(req.params.body), replyMode: "reply", ...(writeFacts ?? {}) } };
         // Gmail still holds the draft it wrote.
         if (req.functionName === "getDraft") return { ok: true, data: { draftId: req.params.draftId, body: "held" } };
@@ -99,6 +102,7 @@ beforeEach(() => {
   _setStoreForTesting(db);
   _setLogForTesting(() => {});
   _setOpsLogForTesting(() => {});
+  gmailDraft = undefined;
   calls = []; memoryQueries = []; published = [];
   gmailFails = false; turnAnswer = null; released = []; getThreadTurnIds = []; gmailByThread = null; turnsAsked = []; writeFacts = undefined;
   gmailThread = {
@@ -169,6 +173,29 @@ describe("reply_context", () => {
     expect((await call("reply_context", { threadId: T1 })).json.wroteLast).toEqual({ who: "the person", when: "Mon, 23 Nov 2026, 10:15" });
     accountsAnswer = { ok: false, reason: "unreachable" } as never;
     expect((await call("reply_context", { threadId: T1 })).json.wroteLast).toBeNull();
+  });
+
+  test("an unsent draft in Gmail is reported as one, in one call, and never as the person's reply", async () => {
+    gmailThread = { subject: "Coffee", messages: [
+      { from: "Asha Rao <asha@acme.com>", to: ["a1@x.com"], date: "Mon, 23 Nov 2026, 09:00", body: "Coffee on Monday?" },
+      { from: `Me <${accountsAnswer.data.accounts[0].email}>`, to: ["asha@acme.com"], date: "Mon, 23 Nov 2026, 09:02", body: "Would 4.30 suit you?" }] };
+    gmailDraft = "gm-9";
+    const { json } = await call("reply_context", { threadId: T1 });
+    expect(json.unsentDraft).toEqual({ body: "Would 4.30 suit you?" });
+    expect(json.wroteLast.who).toBe("someone else");
+    expect(json.thread.messages).toHaveLength(1);
+    expect(calls.map((c) => c.functionName)).toEqual(["getThread", "getThread", "findDraftForThread"]);
+  });
+
+  test("the person's sent reply still reads as theirs, on a fresh read: a remembered one may show a draft they deleted", async () => {
+    gmailThread = { subject: "Coffee", messages: [
+      { from: "Asha Rao <asha@acme.com>", to: ["a1@x.com"], date: "Mon, 23 Nov 2026, 09:00", body: "Coffee on Monday?" },
+      { from: `Me <${accountsAnswer.data.accounts[0].email}>`, to: ["asha@acme.com"], date: "Mon, 23 Nov 2026, 09:02", body: "Yes." }] };
+    gmailDraft = null;
+    const { json } = await call("reply_context", { threadId: T1 });
+    expect(json.unsentDraft).toBeNull();
+    expect(json.wroteLast.who).toBe("the person");
+    expect(calls.map((c) => c.functionName)).toEqual(["getThread", "getThread", "findDraftForThread"]);
   });
 
   test("wroteLast: someone who calls themselves \"me\" is someone else", async () => {

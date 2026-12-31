@@ -160,6 +160,9 @@ Returns `{ draftId, threadId, bodyAsSaved, replyMode }`.
   with `draft_exists_use_update` and writes nothing.
 - A draft the owner deleted in Gmail, or that you discarded, no longer counts:
   the next `createReplyDraft` writes a new one.
+- `{ draftId: null, existingDraftBody }` means Gmail already holds a draft on this
+  thread and NOTHING was written. It may be the person's own: show them its text and
+  ask what to do with it. Never change or discard it unasked.
 - A reply always goes to everyone on the thread (Reply all). If Gmail's Reply
   all cannot be opened, the call fails with `draft_not_reply_all` and nothing
   is written. Tell the user; never retry it as a new message with `createDraft`.
@@ -207,7 +210,7 @@ Find the draft for a thread when its id was not captured. Params: `{ threadId: s
 Every thread that has a draft right now, without opening any conversation. Params: `{}` → `{ threadIds, complete, pages, reason }`. `complete: false` means the list could not be read to the end, do not treat a missing thread as having no draft.
 
 ### markRead
-Mark a message as read. Params: `{ messageId: string }`
+Mark a message as read. Params: `{ messageId: string }` → `{ ok, confirmed, message, subject }`. `confirmed: false` means Gmail's list could not be checked: do not say it is marked as read for certain.
 
 ### markUnread
 Mark a message as unread. Params: `{ messageId: string }`

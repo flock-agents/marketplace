@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.4.3
+
+- New mail is read a few threads at a time, so something you ask for from your Gmail no longer waits behind a long read. If Gmail stops part way, what was already read is kept.
+- A reply is no longer added to the end of an older draft still sitting in Gmail. An old draft Email Desk wrote is replaced; one you wrote or changed is left alone, and your assistant asks you about it.
+- Needs Flock 0.37.5.
+- A reply you started but never sent is no longer taken for one you sent: your assistant tells you at once that it is there, it is not learned from as if you had sent it, and a fresh draft no longer closes its own card.
+- Once a reply is saved your assistant tells you right away, without looking in Gmail again.
+- When the draft was deleted in Gmail, Send still sends: the reply is written again and goes on the same press. If it would reach other people than the card shows, or someone has written since, it waits on a new card for you to look at. If you have answered since, nothing is written.
+- When Gmail does not confirm a send, what Gmail showed is kept in the app's log.
+- Send opens the draft in Gmail fewer times, after an edit and after an unconfirmed send, so it is quicker.
+
 ## 3.4.2
 
 - Your assistant can name a mailbox by its address as well as its id when it reads a thread or writes a draft, so preparing a reply works the first time.

@@ -93,12 +93,12 @@
       "reason": "Drives a real browser DOM to write a message: 8-30s+ per call and growing with the content written. A timeout shorter than the write turns one intent into two drafts, because the caller sees a timeout on a write that actually landed."
     },
     "sendDraft": {
-      "timeoutMs": 120000,
-      "reason": "Opens the draft (up to 25s on a cold Gmail), presses Send, waits up to 13s for Gmail to confirm, then keeps the page open until Gmail's Undo Send window closes (up to 35s): closing the page inside that window can cancel the send. A kill mid-wait is worse than slow: the caller would be told nothing was confirmed after the mail went out."
+      "timeoutMs": 150000,
+      "reason": "Opens the draft (up to 45s on a slow Gmail), presses Send, waits up to 30s for Gmail to confirm, then keeps the page open until Gmail's Undo Send window closes (up to 35s): closing the page inside that window can cancel the send. A kill mid-wait is worse than slow: the caller would be told nothing was confirmed after the mail went out."
     },
     "updateDraft": {
-      "timeoutMs": 90000,
-      "reason": "Drives a real browser DOM to write a message: 8-30s+ per call and growing with the content written. A timeout shorter than the write turns one intent into two drafts, because the caller sees a timeout on a write that actually landed."
+      "timeoutMs": 150000,
+      "reason": "Opens the draft (up to 45s on a slow Gmail), types, waits for the save, then opens it again to prove Gmail kept the text (up to twice). A timeout shorter than the write reports a failure for text that was saved."
     },
     "replyToMessage": {
       "timeoutMs": 90000,
@@ -113,12 +113,20 @@
       "reason": "Opens the thread, then downloads each attachment it asks for (up to 10) through the signed-in page; a large file alone can take a minute."
     },
     "getEmail": {
-      "timeoutMs": 90000,
+      "timeoutMs": 120000,
       "reason": "A browser read that outlives a 30s kill: killed mid-flight it keeps holding the mailbox's single-flight guard, so the agent's next read is refused busy and it drafts from snippets (2026-09-23)."
     },
     "searchEmails": {
-      "timeoutMs": 90000,
+      "timeoutMs": 120000,
       "reason": "A browser read that outlives a 30s kill: killed mid-flight it keeps holding the mailbox's single-flight guard, so the agent's next read is refused busy and it drafts from snippets (2026-09-23)."
+    },
+    "listInbox": {
+      "timeoutMs": 120000,
+      "reason": "Loads the whole Gmail app and waits for its rows: on a slow connection the load and the wait each take up to 30s (a search's results up to 50s), and a kill before the wait ends hides which it was, an empty inbox or one that never showed."
+    },
+    "markRead": {
+      "timeoutMs": 150000,
+      "reason": "Two Gmail loads: the thread, opened long enough for Gmail to send the change, then a list that shows it as read."
     },
     "checkEngagedDomains": {
       "timeoutMs": 90000,
@@ -249,7 +257,7 @@
   },
   "name": "Gmail",
   "slug": "gmail",
-  "version": "1.6.14",
-  "minFlockVersion": "0.37.2",
+  "version": "1.6.15",
+  "minFlockVersion": "0.37.5",
   "author": "flock"
 }

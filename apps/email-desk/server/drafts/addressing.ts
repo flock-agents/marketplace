@@ -156,14 +156,28 @@ export function confirmedByWrite(candidate: DraftAddressing, written: unknown, o
 
 /** Who Gmail put on the reply it composed (createReplyDraft's `reply`, gmail 1.6.8+): what the card shows. It proves nothing
  *  to a standing rule; that is ReplyAddressing's. */
-export interface ComposedReply { to: string[]; cc: string[] }
+export interface ComposedReply {
+  to: string[]; cc: string[]; bcc?: string[];
+  /** The message it answers, the thread's newest then (its id, sender and minute). Absent when the write did not say. */
+  answers?: string;
+}
 
 /** Null when the write could not read its own compose (an older skill). */
 export function composedReplyOf(written: unknown): ComposedReply | null {
-  const reply = (written as { reply?: { to?: unknown; cc?: unknown } } | null)?.reply;
+  const { reply, newestMessage } = (written ?? {}) as { reply?: { to?: unknown; cc?: unknown; bcc?: unknown }; newestMessage?: { id?: unknown; from?: unknown; date?: unknown } };
   const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(address).filter((a): a is string => !!a) : []);
   const to = list(reply?.to);
-  return to.length > 0 ? { to, cc: list(reply?.cc) } : null;
+  const bcc = list(reply?.bcc);
+  const newest = messageKey(newestMessage);
+  const answers = newest ? `${typeof newestMessage?.id === "string" ? newestMessage.id : ""}|${newest}` : "";
+  return to.length > 0 ? { to, cc: list(reply?.cc), ...(bcc.length > 0 ? { bcc } : {}), ...(answers ? { answers } : {}) } : null;
+}
+
+/** The same reply written twice: the very same people, To and Cc alike, answering the same message, so nobody has written since.
+ *  False when either is not known, or has a Bcc (no card shows one). Both sides are Gmail's own words, so no clock is read. */
+export function sameReply(a: ComposedReply | null, b: ComposedReply | null): boolean {
+  const key = (list: string[]): string => [...new Set(list.map((who) => who.toLowerCase()))].sort().join(",");
+  return !!a && !!b && !a.bcc && !b.bcc && !!a.answers && a.answers === b.answers && key(a.to) === key(b.to) && key(a.cc) === key(b.cc);
 }
 
 /** Tests: forget every read, and set the clock (null: the real one). */

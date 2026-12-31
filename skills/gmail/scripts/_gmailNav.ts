@@ -95,6 +95,9 @@ const EMPTY_FOLDER_RE_SOURCE = "don't have any saved drafts|no saved drafts|No c
 /** Gmail's own "this search found nothing" copy, every phrasing seen live (see searchViewReadyExpr). */
 const EMPTY_SEARCH_RE_SOURCE = "No exact matches|No matches|No messages matched|didn't match any|no results found|no results";
 
+/** Gmail's own "this inbox is empty" copy: the whole inbox's, or its open tab's. */
+const EMPTY_INBOX_RE_SOURCE = "tab is empty|inbox is empty|No new mail|No conversations";
+
 /**
  * "A VISIBLE div[role=main] shows this copy." Gmail keeps several mains, earlier views' hidden,
  * and a hidden one's "No matches" is not this view's answer (same pattern as _draftList.ts
@@ -106,6 +109,9 @@ function visibleMainSaysExpr(reSource: string): string {
     return b.width > 0 && b.height > 0 && /${reSource}/i.test(m.innerText || '');
   })`;
 }
+
+/** "The inbox on screen says itself that it is empty." */
+export const INBOX_SAYS_EMPTY_EXPR = visibleMainSaysExpr(EMPTY_INBOX_RE_SOURCE);
 
 /**
  * "The mail list has finished rendering" — either it has rows, or Gmail is
@@ -212,6 +218,20 @@ export const COMPOSE_OPEN_EXPR = `(function(){
   return !!(document.querySelector('div[aria-label="Message Body"][contenteditable="true"]') ||
             document.querySelector('.Am.Al.editable') ||
             document.querySelector('[role="textbox"][aria-label*="Message"]'));
+})()`;
+
+/** How long Gmail must sit on the plain drafts list before a draft asked for by id counts as gone. */
+export const DRAFT_GONE_AFTER_MS = 4000;
+
+/**
+ * "The draft asked for by `#drafts/<id>` opened, or is not coming": Gmail drops an id it does not hold and stays on the
+ * plain `#drafts` list. The caller asks COMPOSE_OPEN_EXPR which of the two it was.
+ */
+export const DRAFT_OPEN_OR_GONE_EXPR = `(function(){
+  if (${COMPOSE_OPEN_EXPR}) return true;
+  if (!/^#drafts\\/?$/.test(location.hash) || !${LIST_SETTLED_EXPR}) { window.__flockDraftsListSince = 0; return false; }
+  if (!window.__flockDraftsListSince) window.__flockDraftsListSince = Date.now();
+  return Date.now() - window.__flockDraftsListSince >= ${DRAFT_GONE_AFTER_MS};
 })()`;
 
 /**

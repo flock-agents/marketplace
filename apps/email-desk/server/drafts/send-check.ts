@@ -82,8 +82,8 @@ export async function settleUnconfirmedSend(platform: PlatformContext, accountId
  *  unknown. Proven-unsent rows are cleared, proven-sent ones recorded and their cards withdrawn. */
 async function settlePending(
   platform: PlatformContext, accountId: string, threadId: string, ownKey = "", ownGmailDraftId = "",
-): Promise<{ sent: boolean; ownSentAt: number | null; unknown: boolean }> {
-  const out = { sent: false, ownSentAt: null as number | null, unknown: false };
+): Promise<{ sent: boolean; ownSentAt: number | null; unknown: boolean; ownBody?: string }> {
+  const out = { sent: false, ownSentAt: null as number | null, unknown: false, ownBody: undefined as string | undefined };
   for (const p of pendingSends(accountId, threadId)) {
     const seen = await reread(platform, p);
     if (seen.kind === "sent") {
@@ -93,6 +93,7 @@ async function settlePending(
       if (p.key === ownKey || (!!ownGmailDraftId && p.gmailDraftId === ownGmailDraftId)) out.ownSentAt = seen.at;
     } else if (seen.kind === "unsent") {
       getStore().run("DELETE FROM send_ledger WHERE idempotency_key = ? AND state = 'in_flight'", [p.key]);
+      if (ownGmailDraftId && p.gmailDraftId === ownGmailDraftId) out.ownBody = seen.body;
     } else {
       out.unknown = true;
     }
@@ -104,15 +105,16 @@ async function settlePending(
  * The person's press of Send on a thread with a send in doubt (ruling R34, R35): one re-read of the thread first, whatever
  * row holds it (the draft's own key or an imported one). `own`: this draft's own send is proven sent (recorded, card
  * withdrawn). `other`: another send of the thread is. `clear`: the read worked and no send went out (the holds are
- * cleared), so the press may send. `unknown`: anything else, the press sends nothing.
+ * cleared), so the press may send; `body` is what Gmail's draft was just seen to hold, when it is this draft's.
+ * `unknown`: anything else, the press sends nothing.
  */
 export async function settleForPress(
   platform: PlatformContext, accountId: string, threadId: string, ownKey: string, ownGmailDraftId = "",
-): Promise<{ kind: "own"; at: number } | { kind: "other" } | { kind: "clear" } | { kind: "unknown" }> {
+): Promise<{ kind: "own"; at: number } | { kind: "other" } | { kind: "clear"; body?: string } | { kind: "unknown" }> {
   const r = await settlePending(platform, accountId, threadId, ownKey, ownGmailDraftId);
   if (r.ownSentAt !== null) return { kind: "own", at: r.ownSentAt };
   if (r.sent) return { kind: "other" };
-  return r.unknown ? { kind: "unknown" } : { kind: "clear" };
+  return r.unknown ? { kind: "unknown" } : { kind: "clear", body: r.ownBody };
 }
 
 /** The person's own discard of the draft releases the thread's hold (ruling R34): its in_flight rows are deleted, so a
@@ -130,7 +132,7 @@ function markSent(p: PendingSend, at: number): void {
     [JSON.stringify({ sentAt: new Date(at).toISOString() }), Date.now(), p.key]);
 }
 
-type Seen = { kind: "sent"; at: number } | { kind: "unsent" } | { kind: "unknown" };
+type Seen = { kind: "sent"; at: number } | { kind: "unsent"; body: string } | { kind: "unknown" };
 const UNKNOWN: Seen = { kind: "unknown" };
 
 async function reread(platform: PlatformContext, draft: PendingSend): Promise<Seen> {
@@ -171,7 +173,7 @@ async function reread(platform: PlatformContext, draft: PendingSend): Promise<Se
     // getDraft shows whatever compose is open on the thread, so a new draft the person began after a real send would read
     // as "still there". Unsent only when Gmail still holds the very text that was being sent.
     const held = await read("getDraft", { draftId: draft.gmailDraftId });
-    return held && typeof held.body === "string" && sameSentText(sentText, held.body) ? { kind: "unsent" } : UNKNOWN;
+    return held && typeof held.body === "string" && sameSentText(sentText, held.body) ? { kind: "unsent", body: held.body } : UNKNOWN;
   } catch {
     return UNKNOWN;
   } finally {

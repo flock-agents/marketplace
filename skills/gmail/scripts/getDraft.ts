@@ -12,7 +12,8 @@
 // importing this module for its pure export never touches the browser.
 
 import { extractDraftBody as extract, COMPOSE_BODY_SCRAPE } from "./_draftBody";
-import { gmailViewUrl, pollInPageScript, parsePollResult, COMPOSE_OPEN_EXPR } from "./_gmailNav";
+import { gmailViewUrl, pollInPageScript, parsePollResult, COMPOSE_OPEN_EXPR, DRAFT_OPEN_OR_GONE_EXPR } from "./_gmailNav";
+import { OPEN_DRAFT_TIMEOUT_MS, openStepBoundMs } from "./_openDraft";
 import {
   errorJson,
   requireBrowserSession,
@@ -53,7 +54,7 @@ function runScript(): void {
     // createReplyDraft.ts); fall back to any thread id element present on
     // the page for a standalone (non-reply) draft.
     const threadEl = document.querySelector('[data-legacy-thread-id]');
-    return { bodyHtml: bodyHtml, threadId: threadEl ? threadEl.getAttribute('data-legacy-thread-id') : '' };
+    return { open: ${COMPOSE_OPEN_EXPR}, bodyHtml: bodyHtml, threadId: threadEl ? threadEl.getAttribute('data-legacy-thread-id') : '' };
   })()`;
 
   (async () => {
@@ -73,7 +74,7 @@ function runScript(): void {
     let result: any;
     try {
       result = await persistentCreate(gmailViewUrl(`#drafts/${draftId}`), [
-        { action: "evaluate", script: pollInPageScript(COMPOSE_OPEN_EXPR, scrapeExpr, 25000) },
+        { action: "evaluate", script: pollInPageScript(DRAFT_OPEN_OR_GONE_EXPR, scrapeExpr, OPEN_DRAFT_TIMEOUT_MS), delay: openStepBoundMs(OPEN_DRAFT_TIMEOUT_MS) },
       ]);
       psId = result?.persistentSessionId || "";
       if (!psId) {
@@ -82,18 +83,17 @@ function runScript(): void {
     } finally {
       if (psId) await persistentClose(psId).catch(() => {});
     }
-    const { ready, result: parsed } = parsePollResult<{ bodyHtml?: string; threadId?: string }>(result?.content);
+    const { result: parsed } = parsePollResult<{ open?: boolean; bodyHtml?: string; threadId?: string }>(result?.content);
 
     // body MUST be null, never "", when the draft's compose never opened.
     // draftStatus (draft-records.ts) reads null as "missing" and any string as
     // something to compare -- so returning "" for a draft we could not read
     // reports it as OWNER-EDITED, which is what made the owner-edit guard
     // refuse to touch drafts nobody had touched. A draft that no longer exists
-    // lands on the drafts list with no compose open, which is exactly the
-    // ready:false case, and "missing" is the honest answer for it.
+    // lands on the drafts list with no compose open, and "missing" is the honest answer for it.
     console.log(JSON.stringify({
       draftId,
-      body: ready ? extract(parsed?.bodyHtml || "") : null,
+      body: parsed?.open === true ? extract(parsed?.bodyHtml || "") : null,
       threadId: parsed?.threadId || draftId,
     }));
   })();

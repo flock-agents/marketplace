@@ -2,7 +2,7 @@
   "name": "Butler",
   "slug": "family-butler",
   "description": "The family's shared assistant: plans trips and outings, keeps the Family Calendar, meals, groceries, lists and reminders, in the family group or a direct chat",
-  "version": "1.13.4",
+  "version": "1.13.5",
   "author": "flock",
   "icon": "icon.svg",
   "bird": "bird:penguin;color=night;head=tophat;face=monocle",
@@ -64,11 +64,6 @@
       "skillId": "todos",
       "preSelected": true,
       "description": "Group reminders: \"remind us\" in the family group becomes a group TODO that pings the group"
-    },
-    {
-      "skillId": "google-sheets",
-      "preSelected": true,
-      "description": "Track household expenses and grocery lists"
     },
     {
       "skillId": "bigbasket",

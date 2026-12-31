@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1
+
+- **Moving a plan never changes how long it is.** One that ends past midnight was cut short; both keep their length now, and the time editor shows the end it will have. A plan that takes a whole day can be moved.
+- **Free time never covers something still going on,** a long plan with a short one inside it or one that ends past midnight included.
+- **Places that close after midnight work.** A bar open 18:00 to 02:00 refused every time and was never suggested.
+- **A departure during a booked late evening is flagged.**
+- **The way to a moved plan is measured from the plan that ended last.**
+
 ## 0.14.0
 
 - **No "Watch flights and trains" routine.** Flock looks flights and waitlisted trains up itself, for every booking it knows of, so the routine goes away on the update. One that was switched off here is done by Flock. "Trip news" stays.
