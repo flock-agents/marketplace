@@ -2,9 +2,9 @@
   "id": "google-drive",
   "name": "Google Drive",
   "slug": "google-drive",
-  "description": "List, search, read, and download files in Google Drive",
-  "version": "1.0.2",
-  "minFlockVersion": "0.18.1",
+  "description": "List, search, read, download, upload and organise files in Google Drive",
+  "version": "1.1.1-beta.1",
+  "minFlockVersion": "0.37.6-beta.1",
   "author": "flock",
   "category": "integration",
   "scope": "per-agent",
@@ -16,40 +16,42 @@
   "enabled": true,
   "requires": [
     {
-      "type": "browser_session",
+      "type": "google",
       "service": "google",
-      "description": "Browse, read, and download files",
-      "recommended": true,
-      "rationale": "A saved Google browser session is the reliable path: no per-scope OAuth app review, and one session covers all Google skills."
-    },
-    {
-      "type": "account",
-      "service": "google",
-      "optional": true,
-      "available": false,
-      "unavailableReason": "Setup needed",
-      "description": "Sign in with your Google account (not yet available)"
+      "description": "Browse, read, download, upload and organise files",
+      "recommended": true
     }
   ],
-  "auth": {
-    "type": "browser_session",
-    "session_name": "google",
-    "setup_instructions": "Log in to your Google account via the browser session manager to access Drive."
-  },
   "security": {
     "allowedFunctions": [
       "searchFiles",
       "listFiles",
       "getFile",
-      "downloadFile"
+      "downloadFile",
+      "createFolder",
+      "uploadFile",
+      "renameFile",
+      "moveFile",
+      "trashFile"
     ],
     "functionEffects": {
       "searchFiles": "read",
       "listFiles": "read",
       "getFile": "read",
-      "downloadFile": "read"
+      "downloadFile": "read",
+      "createFolder": "write",
+      "uploadFile": "write",
+      "renameFile": "write",
+      "moveFile": "write",
+      "trashFile": "write"
     },
-    "functionCategories": {}
+    "functionCategories": {
+      "createFolder": "commit",
+      "uploadFile": "commit",
+      "renameFile": "commit",
+      "moveFile": "commit",
+      "trashFile": "destructive"
+    }
   },
   "network": {
     "endpoints": [

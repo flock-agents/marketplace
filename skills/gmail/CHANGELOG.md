@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.17-beta.1
+
+Needs Flock 0.37.6-beta.1.
+
+- Works through Google's own sign-in: connect Google for Gmail once, on Google's page. Every function then runs on Google's API, by Flock itself.
+- The instructions are shorter and follow what the functions now do.
+
 ## 1.6.15
 
 Needs Flock 0.37.5: the scripts use its page-reading helpers, and it waits long enough for a slow Gmail.

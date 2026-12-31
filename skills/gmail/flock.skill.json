@@ -9,23 +9,14 @@
   "paramSchema": [],
   "requiresInstance": true,
   "enabled": true,
-  "requiresAny": true,
   "requires": [
     {
-      "type": "browser_session",
+      "type": "google",
       "service": "google",
-      "description": "Read, send, and organize emails via browser session",
-      "recommended": true,
-      "rationale": "Uses your existing Google login, with no app passwords or extra setup needed."
+      "description": "Read, send, and organize emails",
+      "recommended": true
     }
   ],
-  "auth": {
-    "type": "browser_session",
-    "browser": {
-      "sessionName": "google",
-      "setup_instructions": "Log in to Gmail via the dashboard browser session."
-    }
-  },
   "security": {
     "allowedFunctions": [
       "applyLabel",
@@ -84,74 +75,9 @@
     }
   },
   "functions": {
-    "createDraft": {
-      "timeoutMs": 90000,
-      "reason": "Drives a real browser DOM to write a message: 8-30s+ per call and growing with the content written. A timeout shorter than the write turns one intent into two drafts, because the caller sees a timeout on a write that actually landed."
-    },
-    "createReplyDraft": {
-      "timeoutMs": 90000,
-      "reason": "Drives a real browser DOM to write a message: 8-30s+ per call and growing with the content written. A timeout shorter than the write turns one intent into two drafts, because the caller sees a timeout on a write that actually landed."
-    },
-    "sendDraft": {
-      "timeoutMs": 150000,
-      "reason": "Opens the draft (up to 45s on a slow Gmail), presses Send, waits up to 30s for Gmail to confirm, then keeps the page open until Gmail's Undo Send window closes (up to 35s): closing the page inside that window can cancel the send. A kill mid-wait is worse than slow: the caller would be told nothing was confirmed after the mail went out."
-    },
-    "updateDraft": {
-      "timeoutMs": 150000,
-      "reason": "Opens the draft (up to 45s on a slow Gmail), types, waits for the save, then opens it again to prove Gmail kept the text (up to twice). A timeout shorter than the write reports a failure for text that was saved."
-    },
-    "replyToMessage": {
-      "timeoutMs": 90000,
-      "reason": "Drives a real browser DOM to write a message: 8-30s+ per call and growing with the content written. A timeout shorter than the write turns one intent into two drafts, because the caller sees a timeout on a write that actually landed."
-    },
-    "getThread": {
-      "timeoutMs": 90000,
-      "reason": "Expands EVERY message in the thread before scraping, so cost scales with thread length - and a long many-participant thread is exactly the one whose per-message Cc lines drafting needs for reply-all."
-    },
-    "downloadAttachment": {
-      "timeoutMs": 150000,
-      "reason": "Opens the thread, then downloads each attachment it asks for (up to 10) through the signed-in page; a large file alone can take a minute."
-    },
-    "getEmail": {
-      "timeoutMs": 120000,
-      "reason": "A browser read that outlives a 30s kill: killed mid-flight it keeps holding the mailbox's single-flight guard, so the agent's next read is refused busy and it drafts from snippets (2026-09-23)."
-    },
-    "searchEmails": {
-      "timeoutMs": 120000,
-      "reason": "A browser read that outlives a 30s kill: killed mid-flight it keeps holding the mailbox's single-flight guard, so the agent's next read is refused busy and it drafts from snippets (2026-09-23)."
-    },
-    "listInbox": {
-      "timeoutMs": 120000,
-      "reason": "Loads the whole Gmail app and waits for its rows: on a slow connection the load and the wait each take up to 30s (a search's results up to 50s), and a kill before the wait ends hides which it was, an empty inbox or one that never showed."
-    },
-    "markRead": {
-      "timeoutMs": 150000,
-      "reason": "Two Gmail loads: the thread, opened long enough for Gmail to send the change, then a list that shows it as read."
-    },
-    "checkEngagedDomains": {
-      "timeoutMs": 90000,
-      "reason": "Runs ONE Gmail search per unknown domain, sequentially, so cost scales with the batch. engaged-domains.ts caps it at MAX_LOOKUPS_PER_PASS and sizes that cap against this timeout: raising the cap without raising this buys nothing."
-    },
-    "discardDraft": {
-      "timeoutMs": 90000,
-      "reason": "Operations on one browser session are serialized, so this call's latency includes waiting for whoever else holds the mailbox. Four concurrent callers at ~10s each put the ones at the back past 30s (2026-09-09)."
-    },
-    "findDraftForThread": {
-      "timeoutMs": 90000,
-      "reason": "Operations on one browser session are serialized, so this call's latency includes waiting for whoever else holds the mailbox. Four concurrent callers at ~10s each put the ones at the back past 30s (2026-09-09)."
-    },
-    "getDraft": {
-      "timeoutMs": 90000,
-      "reason": "Operations on one browser session are serialized, so this call's latency includes waiting for whoever else holds the mailbox. Four concurrent callers at ~10s each put the ones at the back past 30s (2026-09-09)."
-    },
-    "listDraftThreads": {
-      "timeoutMs": 90000,
-      "reason": "Walks every page of #drafts (up to MAX_DRAFT_PAGES) on one held browser session, so it needs the same budget as findDraftForThread; its latency also includes waiting for whoever else holds the mailbox (2026-09-24)."
-    },
     "getThreads": {
-      "timeoutMs": 330000,
       "maxResultBytes": 1048576,
-      "reason": "A BATCH read: opens MANY threads in one held session, so one call legitimately runs minutes. Its result is DATA for its caller, not agent context - ten threads of JSON pass the 100KB context cap and the truncation is silent, which discarded 153s of reads as 'an empty page' (voice crawl, 2026-09-20)."
+      "reason": "Reads up to 25 whole conversations at once, for the app that asked and not for an agent to read. A smaller limit would cut the answer short without a word."
     }
   },
   "network": {
@@ -159,14 +85,6 @@
       {
         "hostname": "www.googleapis.com",
         "purpose": "Gmail API",
-        "methods": [
-          "GET",
-          "POST"
-        ]
-      },
-      {
-        "hostname": "mail.google.com",
-        "purpose": "Gmail Web UI (browser session)",
         "methods": [
           "GET",
           "POST"
@@ -189,23 +107,6 @@
       "params": {
         "maxResults": 25
       }
-    },
-    "resolve": {
-      "flag": "senderUnresolved",
-      "functionName": "getThreads",
-      "idsParam": "threadIds",
-      "idFrom": "id",
-      "freshAfterParam": "freshAfter",
-      "params": {
-        "view": "print",
-        "maxBodyChars": 1,
-        "timeoutMs": 75000
-      },
-      "maxPerPass": 5,
-      "maxCallMs": 105000,
-      "transform": "newestMessageFrom",
-      "into": "from",
-      "reason": "F-SELF (2026-10-04): a read inbox row with several participants and no unread chip cannot say who wrote its newest message, and listInbox's chip guess journaled someone else's mail as the owner's own (dropped as a self-send). Such a row is read from its thread (print view, one held session) and its newest message's From is stored instead; at most maxPerPass reads per pass, the rest (and any failed read) wait for the next poll rather than being stored with the guess. maxCallMs is one call's worst case (the 75s crawl budget, plus a thread read already in flight at that moment, its 20s wait and the session close): the platform starts a call only if that worst case still ends inside the account-guard lease."
     },
     "result": "array",
     "map": {
@@ -250,14 +151,9 @@
       }
     }
   },
-  "observe": {
-    "url": "https://mail.google.com/mail/u/0/#inbox",
-    "readySelector": "tr.zA",
-    "extract": "scripts/observe-extract.js"
-  },
   "name": "Gmail",
   "slug": "gmail",
-  "version": "1.6.15",
-  "minFlockVersion": "0.37.5",
+  "version": "1.6.17-beta.1",
+  "minFlockVersion": "0.37.6-beta.1",
   "author": "flock"
 }

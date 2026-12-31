@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-31T10:21:17Z",
+  "updatedAt": "2026-12-31T16:03:02Z",
   "items": [
     {
       "slug": "linear",
@@ -150,7 +150,7 @@
       "slug": "gmail",
       "type": "connector",
       "name": "Gmail",
-      "description": "Read, search, draft and organize Gmail through your own signed-in browser session: thread reads, batch reads, reply drafts, engaged-domain checks and inbox ingest",
+      "description": "Read, search, draft, send and organize Gmail through Google's own sign-in: thread reads, batch reads, reply drafts, engaged-domain checks and inbox ingest",
       "author": "flock",
       "category": "integration",
       "tags": [
@@ -162,17 +162,17 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/gmail",
-      "latestVersion": "1.6.15",
-      "latestTag": "gmail-v1.6.15",
-      "minFlockVersion": "0.37.5",
+      "latestVersion": "1.6.17-beta.1",
+      "latestTag": "gmail-v1.6.17-beta.1",
+      "minFlockVersion": "0.37.6-beta.1",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-31T10:21:17Z"
+      "updatedAt": "2026-12-31T16:03:02Z"
     },
     {
       "slug": "google-calendar",
       "type": "connector",
       "name": "Google Calendar",
-      "description": "Read your Google Calendar agenda and event details, and create or update events, through your own signed-in browser session.",
+      "description": "Read your Google Calendar agenda and event details, and create or update events, through Google's own sign-in.",
       "author": "flock",
       "category": "integration",
       "tags": [
@@ -183,17 +183,17 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/google-calendar",
-      "latestVersion": "1.0.6",
-      "latestTag": "google-calendar-v1.0.6",
-      "minFlockVersion": "0.24.0",
+      "latestVersion": "1.0.8-beta.1",
+      "latestTag": "google-calendar-v1.0.8-beta.1",
+      "minFlockVersion": "0.37.6-beta.1",
       "publishedAt": "2026-10-06T00:00:00Z",
-      "updatedAt": "2026-12-29T07:38:55Z"
+      "updatedAt": "2026-12-31T16:03:02Z"
     },
     {
       "slug": "google-drive",
       "type": "connector",
       "name": "Google Drive",
-      "description": "List, search, read and download your Google Drive files through your own signed-in browser session; agents upload, organise and create files in Drive's own pages.",
+      "description": "List, search, read, download, upload and organise your Google Drive files through Google's own sign-in.",
       "author": "flock",
       "category": "integration",
       "tags": [
@@ -205,17 +205,17 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/google-drive",
-      "latestVersion": "1.0.2",
-      "latestTag": "google-drive-v1.0.2",
-      "minFlockVersion": "0.24.0",
+      "latestVersion": "1.1.1-beta.1",
+      "latestTag": "google-drive-v1.1.1-beta.1",
+      "minFlockVersion": "0.37.6-beta.1",
       "publishedAt": "2026-10-25T00:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-31T16:03:02Z"
     },
     {
       "slug": "google-docs",
       "type": "connector",
       "name": "Google Docs",
-      "description": "Read your Google Docs and add, insert or replace text through your own signed-in browser session; every edit is read back to confirm it.",
+      "description": "Read, create and edit your Google Docs through Google's own sign-in.",
       "author": "flock",
       "category": "integration",
       "tags": [
@@ -227,17 +227,17 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/google-docs",
-      "latestVersion": "1.0.3",
-      "latestTag": "google-docs-v1.0.3",
-      "minFlockVersion": "0.24.0",
+      "latestVersion": "1.1.1-beta.1",
+      "latestTag": "google-docs-v1.1.1-beta.1",
+      "minFlockVersion": "0.37.6-beta.1",
       "publishedAt": "2026-10-25T00:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-31T16:03:02Z"
     },
     {
       "slug": "google-sheets",
       "type": "connector",
       "name": "Google Sheets",
-      "description": "Read your Google Sheets and update or append cells through your own signed-in browser session; every write is read back to confirm it.",
+      "description": "Read, create and edit your Google Sheets through Google's own sign-in.",
       "author": "flock",
       "category": "integration",
       "tags": [
@@ -249,11 +249,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/google-sheets",
-      "latestVersion": "1.0.2",
-      "latestTag": "google-sheets-v1.0.2",
-      "minFlockVersion": "0.24.0",
+      "latestVersion": "1.1.1-beta.1",
+      "latestTag": "google-sheets-v1.1.1-beta.1",
+      "minFlockVersion": "0.37.6-beta.1",
       "publishedAt": "2026-10-25T00:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-31T16:03:02Z"
     },
     {
       "slug": "zomato-blinkit",

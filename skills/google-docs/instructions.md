@@ -1,79 +1,26 @@
 ---
 name: Google Docs
-description: Read and edit Google Docs documents
+description: Read, create and edit Google Docs documents
 icon: 📄
 category: integration
 requiresInstance: true
-auth:
-  type: browser_session
-  session_name: google
-  setup_instructions: "Log in to your Google account via the browser session manager to access Docs."
 tier: installable
 ---
 
 # Google Docs
 
-You can read and edit existing documents using the connected Google account. A new document is created in the browser (below).
+Call every function with the run_skill tool: skill `google-docs`, the function's name, and its params as an object. With
+several accounts, `"accountHint"` in the params (an email address) picks one.
 
-## Available Functions
+Name the document by `documentId` (its id or link) or by `name`. When several have that name, `AMBIGUOUS_NAME` lists their
+ids: call again with one.
 
-### listDocuments
-List the user's recent docs via Drive. Params: `{ maxResults?: number }`
+- `listDocuments` `{ maxResults? }`: the person's documents, last opened first.
+- `getDocument` `{ documentId }`: its text. An uploaded Word file can be read too, but not edited.
+- `appendText` `{ documentId, text }`: adds to the end. Start `text` with a newline for a new line.
+- `insertText` `{ documentId, text }`: adds at the very beginning.
+- `replaceText` `{ documentId, find, replace }`: replaces every occurrence of `find`, ignoring case, within a paragraph. Use it
+  for a change in the middle.
+- `createDocument` `{ title, text? }`: a new document in My Drive. Gives `{ documentId, title, url }`.
 
-### getDocument
-Get the document's text. Params: `{ documentId: string }` or `{ name: string }` (looked up in
-Drive; several files with that name → AMBIGUOUS_NAME listing each one's id).
-
-### appendText
-Append text to the end of the document body. Params: `{ documentId: string, text: string }`. Start
-`text` with a newline for a new line. Returns `ok` only once the document shows it; `autocorrected: true`
-when Docs changed it as it was typed (e.g. capitalised the first letter): read it back and fix it with
-replaceText if it matters.
-
-### insertText
-Insert text at the very beginning of the document. Params: `{ documentId: string, text: string }`.
-Not at an arbitrary position: for a change in the middle, use replaceText. Confirmed and
-`autocorrected` as appendText.
-
-### replaceText
-Replace every occurrence of a text, ignoring case (Docs' Replace all). Params:
-`{ documentId: string, find: string, replace: string }`. Returns `ok` only once `find` is gone from
-the document.
-
-## In the browser: create a document
-
-There is no create function here. Do it yourself with your `browser` tool on the Google sign-in (`list` shows it: the one
-whose `skills` list google-docs, for the account you want): `open` with that `session` and the url,
-then `act` on its `persistentSessionId`. Tested 2026-10-25:
-
-1. Open `https://docs.google.com/document/create?usp=drive_web&folder=<folderId>` in the same
-   tab (the folder's id is in its Drive address; leave `&folder=…` out for My Drive). Do not use
-   Drive's New menu: it opens the doc in a new tab, which the session refuses.
-2. Click the title (`#docs-title-widget`), then select all in `input.docs-title-input`, type the
-   title, press Enter.
-3. Click `.kix-appview-editor` and type the text. Docs auto-corrects as you type (it capitalised
-   "test" to "Test"): read the text back (getDocument) and fix any change.
-4. Wait for "Saved to Drive". Report the doc's URL (`https://docs.google.com/document/d/<id>/edit`).
-
-## Authentication
-
-This skill uses a **Google browser session**. The user logs in to their Google account via the Flock dashboard browser session manager. All read and write operations work through the browser session.
-
-If the skill is not connected or the session has expired, guide the user to set it up in **Skills & Integrations** in their Flock app.
-
-## Usage
-
-To execute a function, call the run_skill tool with skill `google-docs`, the
-function's name, and its params as an object.
-
-The run_skill tool is the only way to call a function: it picks the account (pass
-`"accountHint"` in the params for a non-default one) and hands the function its
-Google sign-in. Never run the per-function scripts in `scripts/` yourself: 
-outside the run_skill tool they have no sign-in and always answer `NO_AUTH` ("No
-browser session available"), whatever is connected. If the run_skill tool cannot
-find the google-docs skill, tell the owner (the install is broken); do not search the
-filesystem for the skill's scripts.
-
-Example (the run_skill tool, skill `google-docs`):
-- function `appendText`, params `{"documentId":"abc","text":"\n## 2026-05-13\nKickoff."}`
-- function `replaceText`, params `{"documentId":"abc","find":"TBD","replace":"Confirmed"}`
+Example: `appendText`, params `{"documentId": "abc", "text": "\nKickoff on Monday."}`

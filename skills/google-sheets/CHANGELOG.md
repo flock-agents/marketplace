@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1-beta.1
+
+Needs Flock 0.37.6-beta.1.
+
+- Works through Google's own sign-in: connect Google for Google Sheets once, on Google's page. Every function then runs on Google's API, by Flock itself.
+- New: `createSpreadsheet`.
+
 ## 1.0.2
 
 - The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.

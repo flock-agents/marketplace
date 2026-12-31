@@ -1,18 +1,13 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-17T09:30:00.000Z",
-  "sourceVersion": "1.0.3",
-  "sourceTag": "google-docs-v1.0.3",
+  "generatedAt": "2026-12-31T16:03:24.656Z",
+  "sourceVersion": "1.1.1-beta.1",
+  "sourceTag": "google-docs-v1.1.1-beta.1",
   "files": {
-    "CHANGELOG.md": "ab12a13772eb831d399044ec56f5ebe7c38ad5f961fed8b5276738712e50d8d4",
+    "CHANGELOG.md": "9fbd521d048e361d957743e7b04c47a1fdf4aaae367d5ea4d120f2a62a997786",
     "icon.svg": "99b6b0b447aca91d1e982e5ed8c9cf01ccb7f4de167232d208183bf31d831cf4",
-    "scripts/appendText.ts": "feaf9cc9a234401c8f578c7bb0c31928d9027b90d56135f0afc61ab45d733567",
-    "scripts/replaceText.ts": "5531c76e200284bfb20c4a8e944c70626d4f1aaa143d3bc6abe5940179ff5788",
-    "scripts/insertText.ts": "498630273fb3280be74d00eeb1df86c3a5b49b54f33e5be686ebe0235b3b5da9",
     "scripts/docs-exec.sh": "4b1e551c944b0badb98cbe330a139476516b44eb0a396a1cfc2f21edd2617c46",
-    "scripts/listDocuments.ts": "f5200a908ac56b574b2c4725a8517d9c35a72c7fdba9439a0d9f36c8b4541dd8",
-    "scripts/getDocument.ts": "9239e1f96251460b5abf287cb5739d0c7728d842af8c2dd7e21a0cbc6d441ae3",
-    "flock.skill.json": "7baf1f15c61570e1305c40fddb5fc89f1ca01b591282a02f26bcf4000eee421a",
-    "instructions.md": "c04bf6f7d51c1034d12797062c36abe22cc482deabea65eb2e9ea1725d5e3d3d"
+    "flock.skill.json": "8c32c686a14f96a723cc7edddb35f0b5745249458323e0c9c3592364b730a420",
+    "instructions.md": "ce395a73a2dd26865cd4fe64a6cae545a178ff7f15a58bc6c9634b2b5ff109d0"
   }
 }

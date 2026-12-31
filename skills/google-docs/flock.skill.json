@@ -2,9 +2,9 @@
   "id": "google-docs",
   "name": "Google Docs",
   "slug": "google-docs",
-  "description": "Read and edit Google Docs documents",
-  "version": "1.0.3",
-  "minFlockVersion": "0.18.1",
+  "description": "Read, create and edit Google Docs documents",
+  "version": "1.1.1-beta.1",
+  "minFlockVersion": "0.37.6-beta.1",
   "author": "flock",
   "category": "integration",
   "scope": "per-agent",
@@ -16,51 +16,34 @@
   "enabled": true,
   "requires": [
     {
-      "type": "browser_session",
+      "type": "google",
       "service": "google",
-      "description": "Read and edit documents",
-      "recommended": true,
-      "rationale": "A saved Google browser session is the reliable path for Docs: no per-scope OAuth app review, and one session covers all Google skills."
+      "description": "Read, create and edit documents",
+      "recommended": true
     }
   ],
-  "auth": {
-    "type": "browser_session",
-    "session_name": "google",
-    "setup_instructions": "Log in to your Google account via the browser session manager to access Docs."
-  },
   "security": {
     "allowedFunctions": [
       "listDocuments",
       "getDocument",
       "appendText",
       "insertText",
-      "replaceText"
+      "replaceText",
+      "createDocument"
     ],
     "functionEffects": {
       "listDocuments": "read",
       "getDocument": "read",
       "appendText": "write",
       "insertText": "write",
-      "replaceText": "write"
+      "replaceText": "write",
+      "createDocument": "write"
     },
     "functionCategories": {
       "appendText": "commit",
       "insertText": "commit",
-      "replaceText": "commit"
-    }
-  },
-  "functions": {
-    "appendText": {
-      "timeoutMs": 90000,
-      "reason": "Types into the Docs editor in the browser, then reads the document back to confirm the edit: 15-45s per call. A shorter limit kills a write that may still land, and the account stays busy for the next call."
-    },
-    "insertText": {
-      "timeoutMs": 90000,
-      "reason": "Types into the Docs editor in the browser, then reads the document back to confirm the edit: 15-45s per call. A shorter limit kills a write that may still land, and the account stays busy for the next call."
-    },
-    "replaceText": {
-      "timeoutMs": 90000,
-      "reason": "Types into the Docs editor in the browser, then reads the document back to confirm the edit: 15-45s per call. A shorter limit kills a write that may still land, and the account stays busy for the next call."
+      "replaceText": "commit",
+      "createDocument": "commit"
     }
   },
   "network": {
@@ -75,7 +58,7 @@
       },
       {
         "hostname": "www.googleapis.com",
-        "purpose": "Drive API (to list docs) and tokeninfo",
+        "purpose": "Google Drive API (to find a file by its name)",
         "methods": [
           "GET"
         ]
