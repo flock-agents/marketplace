@@ -21,12 +21,12 @@ const morning = task("Morning Briefing");
 const evening = task("Evening Reminder");
 
 describe("version", () => {
-  it("is 1.13.5-beta.1 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.13.5-beta.1");
+  it("is 1.13.5 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.13.5");
     expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.5\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.13.5-beta.1");
-    expect(entry.latestTag).toBe("family-butler-v1.13.5-beta.1");
+    expect(entry.latestVersion).toBe("1.13.5");
+    expect(entry.latestTag).toBe("family-butler-v1.13.5");
   });
 });
 
