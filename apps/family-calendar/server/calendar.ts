@@ -693,7 +693,7 @@ export function stepRefusal(s: unknown, e: EventRow, type: K.EventType, now: Dat
 
 // ---- brief ------------------------------------------------------------------------------------------------------------------
 
-export const BRIEF_FIELDS = ["kind"];
+export const BRIEF_FIELDS = ["kind", "peek"];
 
 /** When an event is over, as a local "YYYY-MM-DDTHH:MM": its last day (end_date, else date) at its end_time, or the end of that
  *  day when it has none; a one-date event whose end_time is before its start_time ends the next morning (an overnight train).
@@ -723,12 +723,14 @@ export interface BriefChange {
 }
 
 /** The day's events (and, in the morning, the to-dos showing) for the family's morning or evening brief, with what imports added, moved or cancelled since the
- *  last brief of either kind; the call moves that mark on. */
+ *  last brief of either kind; the call moves that mark on, unless it only looks (`peek`). */
 export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unknown> | OpError | Promise<Record<string, unknown> | OpError> {
   if (p.kind !== "morning" && p.kind !== "evening") return refuse("kind must be \"morning\" (today) or \"evening\" (tomorrow)");
+  if (p.peek !== undefined && typeof p.peek !== "boolean") return refuse("peek must be true or false");
+  const peek = p.peek === true;
   // Family Calendar 4.0 reads the day from Flock's event store (store-reads.ts).
   const store = storeOf(cal.platform());
-  if (store) return storeBrief(cal, store, p.kind);
+  if (store) return storeBrief(cal, store, p.kind, peek);
   const { db, sqlite } = cal.kit;
   const now = cal.now(), today = isoDate(now);
   const day = p.kind === "morning" ? today : addDays(today, 1);
@@ -765,7 +767,7 @@ export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unkn
   const due = (p.kind === "morning" ? openTodos.filter((t) => t.show_from <= today) : [])
     .sort((a, b) => a.due.localeCompare(b.due) || a.title.localeCompare(b.title))
     .map((t) => ({ title: t.title, due: t.due, event: byId.get(t.event_id)!.title }));
-  setMeta(sqlite, "brief_mark", now.getTime());
+  if (!peek) setMeta(sqlite, "brief_mark", now.getTime());
   return { day, timezone: timezone(), events: onDay, changed, new: news, todos_due: due };
 }
 

@@ -113,8 +113,9 @@ export function changesSince(seen: Seen, e: StoreRow, today: string): Pick<Brief
  *  A cancelled event is told that once, in `changed` only (owner 2026-12-21); one no brief ever saw is not told at all, and
  *  one told so that is on again is said once too. An event Flock joined into another is that other from then on: what the
  *  family was told of it is what the kept one is compared with, so the join itself is silent (followJoins). An event the store
- *  no longer has left the group: nothing is said of it. */
-export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "evening"): Promise<Record<string, unknown> | OpError> {
+ *  no longer has left the group: nothing is said of it.
+ *  `peek`: nothing is marked as told, so the next brief still says it all. */
+export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "evening", peek = false): Promise<Record<string, unknown> | OpError> {
   const { sqlite } = cal.kit;
   const now = cal.now(), today = isoDate(now);
   const day = kind === "morning" ? today : addDays(today, 1);
@@ -188,9 +189,11 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
     : [];
   const ends = Object.fromEntries(Object.entries(toldEnds).filter(([id, last]) => last >= addDays(today, -365) && !changed.some((c) => c.id === id && (c.goes_on || c.status !== "changed"))));
   for (const c of changed) if (c.ends_on) ends[c.id] = c.ends_on;
-  setMeta(sqlite, "brief_ended", ends);
-  setMeta(sqlite, "brief_mark", now.getTime());
-  setMeta(sqlite, "brief_cancelled", off);
-  setMeta(sqlite, "brief_seen", Object.fromEntries(live.map((e) => [e.id, seenOf(e)])));
+  if (!peek) {
+    setMeta(sqlite, "brief_ended", ends);
+    setMeta(sqlite, "brief_mark", now.getTime());
+    setMeta(sqlite, "brief_cancelled", off);
+    setMeta(sqlite, "brief_seen", Object.fromEntries(live.map((e) => [e.id, seenOf(e)])));
+  }
   return { day, timezone: timezone(), events, changed, new: news, todos_due: due };
 }

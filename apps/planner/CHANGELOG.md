@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.9.3-beta.1
+
+- `get_plan` and `get_cart` say that they only look something up (`lookup` in `flock.app.json`), so Flock can look by itself and a routine with nothing to say doesn't wake its agent. An older Flock ignores it.
+
 ## 5.9.2
 
 - The first plan has breakfast, lunch and dinner, except a meal the family left out, does not eat or eats out. A family that asks for one meal only ("planning dinner meals") gets that one. Before, a meal the setup did not read as theirs was never planned.

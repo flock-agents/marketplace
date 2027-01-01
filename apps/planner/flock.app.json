@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.9.2",
+  "version": "5.9.3-beta.1",
   "minFlockVersion": "0.37.2",
   "type": "fullstack",
   "access": "private",
@@ -658,6 +658,7 @@
       },
       {
         "name": "get_plan",
+        "lookup": {},
         "description": "Read only: the plan and what is saved. In the answer, nutrition is each tracked person's day totals; preferences every saved rule, wish and target, with the id a remove names.",
         "use": "A question about the plan, a day, the numbers or what is saved; and before a remove, to find its id.",
         "input": {
@@ -1338,6 +1339,7 @@
       },
       {
         "name": "get_cart",
+        "lookup": {},
         "description": "The carts: one open cart per shopping app, and any being ordered. price and total are the last seen: the checkout's are the real ones. A line is kept until it is ordered or taken off (for_date: the delivery day it was first wanted for); only a meal's need (source meal) goes once its meal is over. A Blinkit, BigBasket or Amazon cart is built on the shop only when the family orders (building_at_order).",
         "use": "Read the carts before changing, copying or ordering one.",
         "input": {

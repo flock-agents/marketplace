@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.5.1-beta.1
+
+Flock can look at the brief by itself, so a routine with nothing to say doesn't wake its agent.
+
+- **`brief` takes `peek: true`:** the same answer, and nothing is marked as told. Without it, each call still moves the "since the last brief" mark on.
+- `brief`, `get_events` and `trip_offers` say that they only look something up (`lookup` in `flock.app.json`). An older Flock ignores it.
+
 ## 4.5.0
 
 Flock prepares the events now, so the app's own routines are gone (2026-12-25). Needs Flock 0.37.1-beta.9.

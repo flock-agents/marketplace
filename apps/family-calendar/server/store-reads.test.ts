@@ -567,3 +567,25 @@ describe("the brief's cancelled line", () => {
     expect((await k.op("brief", { kind: "evening" })).changed).toEqual([k.line]);
   });
 });
+
+describe("a brief that only looks (peek)", () => {
+  it("gives what the brief would and marks nothing as told: a cancelled event is still told by the next real one", async () => {
+    const k = await start();
+    await k.op("brief", { kind: "evening" });
+    k.store.as("email:mail", { ref: "m1", title: "School trip", date: "2026-11-22", status: "cancelled" });
+    k.store.as("email:mail", { ref: "m2", title: "Annual Day", date: "2026-12-12", label: "Shiva's email" });
+    const looked = await k.op("brief", { kind: "evening", peek: true });
+    expect(looked.changed).toMatchObject([{ title: "School trip", status: "cancelled" }]);
+    expect(await k.op("brief", { kind: "evening", peek: true })).toEqual(looked);
+    expect(await k.op("brief", { kind: "evening" })).toEqual(looked);
+    expect((await k.op("brief", { kind: "evening" })).changed).toEqual([]);
+  });
+
+  it("peek is true or false", async () => {
+    expect((await (await start()).op("brief", { kind: "evening", peek: "yes" })).code).toBe("APP_REFUSED");
+  });
+
+  it("names its day, so its answer differs on every day", async () => {
+    expect((await (await start()).op("brief", { kind: "evening", peek: true })).day).toBe("2026-11-23");
+  });
+});
