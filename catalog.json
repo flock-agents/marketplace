@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-31T16:03:02Z",
+  "updatedAt": "2027-01-02T20:04:11Z",
   "items": [
     {
       "slug": "linear",
@@ -162,11 +162,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/gmail",
-      "latestVersion": "1.6.17-beta.1",
-      "latestTag": "gmail-v1.6.17-beta.1",
-      "minFlockVersion": "0.37.6-beta.1",
+      "latestVersion": "1.6.17-beta.2",
+      "latestTag": "gmail-v1.6.17-beta.2",
+      "minFlockVersion": "0.38.0-beta.3",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-31T16:03:02Z"
+      "updatedAt": "2027-01-02T20:04:11Z"
     },
     {
       "slug": "google-calendar",
@@ -185,9 +185,9 @@
       "path": "skills/google-calendar",
       "latestVersion": "1.0.8-beta.1",
       "latestTag": "google-calendar-v1.0.8-beta.1",
-      "minFlockVersion": "0.37.6-beta.1",
+      "minFlockVersion": "0.38.0-beta.3",
       "publishedAt": "2026-10-06T00:00:00Z",
-      "updatedAt": "2026-12-31T16:03:02Z"
+      "updatedAt": "2027-01-02T20:04:11Z"
     },
     {
       "slug": "google-drive",
@@ -205,11 +205,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/google-drive",
-      "latestVersion": "1.1.1-beta.1",
-      "latestTag": "google-drive-v1.1.1-beta.1",
-      "minFlockVersion": "0.37.6-beta.1",
+      "latestVersion": "1.1.1-beta.2",
+      "latestTag": "google-drive-v1.1.1-beta.2",
+      "minFlockVersion": "0.38.0-beta.3",
       "publishedAt": "2026-10-25T00:00:00Z",
-      "updatedAt": "2026-12-31T16:03:02Z"
+      "updatedAt": "2027-01-02T20:04:11Z"
     },
     {
       "slug": "google-docs",
@@ -229,9 +229,9 @@
       "path": "skills/google-docs",
       "latestVersion": "1.1.1-beta.1",
       "latestTag": "google-docs-v1.1.1-beta.1",
-      "minFlockVersion": "0.37.6-beta.1",
+      "minFlockVersion": "0.38.0-beta.3",
       "publishedAt": "2026-10-25T00:00:00Z",
-      "updatedAt": "2026-12-31T16:03:02Z"
+      "updatedAt": "2027-01-02T20:04:11Z"
     },
     {
       "slug": "google-sheets",
@@ -251,9 +251,9 @@
       "path": "skills/google-sheets",
       "latestVersion": "1.1.1-beta.1",
       "latestTag": "google-sheets-v1.1.1-beta.1",
-      "minFlockVersion": "0.37.6-beta.1",
+      "minFlockVersion": "0.38.0-beta.3",
       "publishedAt": "2026-10-25T00:00:00Z",
-      "updatedAt": "2026-12-31T16:03:02Z"
+      "updatedAt": "2027-01-02T20:04:11Z"
     },
     {
       "slug": "zomato-blinkit",

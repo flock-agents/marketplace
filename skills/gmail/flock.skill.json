@@ -75,6 +75,26 @@
     }
   },
   "functions": {
+    "createDraft": {
+      "timeoutMs": 600000,
+      "reason": "A mail with big attachments goes to Google in pieces, which can take longer than the usual limit."
+    },
+    "createReplyDraft": {
+      "timeoutMs": 600000,
+      "reason": "A mail with big attachments goes to Google in pieces, which can take longer than the usual limit."
+    },
+    "replyToMessage": {
+      "timeoutMs": 600000,
+      "reason": "A mail with big attachments goes to Google in pieces, which can take longer than the usual limit."
+    },
+    "sendEmail": {
+      "timeoutMs": 600000,
+      "reason": "A mail with big attachments goes to Google in pieces, which can take longer than the usual limit."
+    },
+    "updateDraft": {
+      "timeoutMs": 600000,
+      "reason": "A mail with big attachments goes to Google in pieces, which can take longer than the usual limit."
+    },
     "getThreads": {
       "maxResultBytes": 1048576,
       "reason": "Reads up to 25 whole conversations at once, for the app that asked and not for an agent to read. A smaller limit would cut the answer short without a word."
@@ -153,7 +173,7 @@
   },
   "name": "Gmail",
   "slug": "gmail",
-  "version": "1.6.17-beta.1",
-  "minFlockVersion": "0.37.6-beta.1",
+  "version": "1.6.17-beta.2",
+  "minFlockVersion": "0.38.0-beta.3",
   "author": "flock"
 }

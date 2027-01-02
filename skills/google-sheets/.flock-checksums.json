@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-31T16:03:24.658Z",
+  "generatedAt": "2027-01-02T20:04:11.553Z",
   "sourceVersion": "1.1.1-beta.1",
   "sourceTag": "google-sheets-v1.1.1-beta.1",
   "files": {
-    "CHANGELOG.md": "7f7f9c2888030f515748a89b4d911120012defe57dc1e1aa0ba8e74a2cce9a81",
+    "CHANGELOG.md": "de1a2a17a4b22815b577fd935f802288952ddbc9984f4bc30dc40f24a6d2c232",
     "icon.svg": "5c9ea33e945d4b39d3b1c8a9357c8b355717d4fc6f47ea2df3e5a58790b5a7bb",
     "scripts/sheets-exec.sh": "6b4dda5c62b4a444a077ced5ebe577d733e7dbe88ff4e351c4b665216fba6ffd",
-    "flock.skill.json": "722c643b76ba3c137930b450342bcf37984dc0c9c60fac682c23f852682a24c4",
+    "flock.skill.json": "828149dffc39209bdd07bb700e33c4e05443dd19e13719714b360e6df515d648",
     "instructions.md": "0df750e43d8fe42893ebb64c49bba4d36e60e468581e65d18ee8aff30c8d5331"
   }
 }

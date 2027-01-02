@@ -1,11 +1,11 @@
 # Changelog
 
-## 1.1.1-beta.1
+## 1.1.1-beta.2
 
-Needs Flock 0.37.6-beta.1.
+Needs Flock 0.38.0-beta.3.
 
-- Works through Google's own sign-in: connect Google for Google Drive once, on Google's page. Every function then runs on Google's API, by Flock itself.
-- New: `createFolder`, `uploadFile`, `renameFile`, `moveFile` and `trashFile`. Renaming, moving and binning work on files and folders Flock made.
+- Works through Google's own sign-in: log in to Google once, on Google's page, and allow Google Drive there. Every function then runs on Google's API, by Flock itself.
+- New: `createFolder`, `uploadFile`, `renameFile`, `moveFile` and `trashFile`. When Google doesn't let Flock change a file, the answer says so.
 
 ## 1.0.2
 

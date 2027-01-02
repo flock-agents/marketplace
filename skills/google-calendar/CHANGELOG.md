@@ -2,9 +2,9 @@
 
 ## 1.0.8-beta.1
 
-Needs Flock 0.37.6-beta.1.
+Needs Flock 0.38.0-beta.3.
 
-- Works through Google's own sign-in: connect Google for Google Calendar once, on Google's page. Every function then runs on Google's API, by Flock itself.
+- Works through Google's own sign-in: log in to Google once, on Google's page, and allow Google Calendar there. Every function then runs on Google's API, by Flock itself.
 - `updateEvent` changes an event with guests only with `notifyGuests: true`, because Google emails each guest about it.
 
 ## 1.0.6

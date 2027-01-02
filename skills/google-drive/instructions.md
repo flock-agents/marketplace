@@ -36,5 +36,4 @@ When several files have the `name`, `AMBIGUOUS_NAME` lists their ids: call again
 
 Each gives `{ ok, fileId, name, kind, url }`. Without `parentId` the new file goes in My Drive.
 
-Renaming, moving and binning work only on files and folders Flock made, and `parentId` and `folderId` are folders Flock made.
-The person changes anything else in Drive themselves.
+When Google doesn't let Flock change a file, the answer says so: its person makes that change in Drive.

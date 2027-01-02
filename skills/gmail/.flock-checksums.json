@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-31T16:03:24.646Z",
-  "sourceVersion": "1.6.17-beta.1",
-  "sourceTag": "gmail-v1.6.17-beta.1",
+  "generatedAt": "2027-01-02T20:04:11.548Z",
+  "sourceVersion": "1.6.17-beta.2",
+  "sourceTag": "gmail-v1.6.17-beta.2",
   "files": {
-    "CHANGELOG.md": "71e37bd8ae7cd0a738983f50c4039f60f29eb896e7d448bdb1ec92e1c77a36c9",
+    "CHANGELOG.md": "45cc13cfaa7340d933fe35ca94745fcab9418f645239f1d91d7bc63b6e2f77f1",
     "icon.svg": "40c228f85eadb886954e48734e43fcaccd895af7633e3ff3f4ec88b993f55184",
     "scripts/gmail-exec.sh": "f81449463f850a1548a97210d4628f59bae45afa7facbddbd5383587eedb11d0",
-    "flock.skill.json": "6dacf74fcc6a1eea092cc464fa6eabdfce37895dd6d7288548918485d310a637",
+    "flock.skill.json": "3686840ccf820dbff934df674387de6875df41cd6a81532013a0463816869f15",
     "instructions.md": "9922017b77282cc67fcb4c984623389c2b4b0f7aebe9146e0983e9a826277ef2"
   }
 }

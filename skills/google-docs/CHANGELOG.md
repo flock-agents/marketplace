@@ -2,9 +2,9 @@
 
 ## 1.1.1-beta.1
 
-Needs Flock 0.37.6-beta.1.
+Needs Flock 0.38.0-beta.3.
 
-- Works through Google's own sign-in: connect Google for Google Docs once, on Google's page. Every function then runs on Google's API, by Flock itself.
+- Works through Google's own sign-in: log in to Google once, on Google's page, and allow Google Docs there. Every function then runs on Google's API, by Flock itself.
 - New: `createDocument`.
 
 ## 1.0.3

@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-31T16:03:24.656Z",
+  "generatedAt": "2027-01-02T20:04:11.552Z",
   "sourceVersion": "1.1.1-beta.1",
   "sourceTag": "google-docs-v1.1.1-beta.1",
   "files": {
-    "CHANGELOG.md": "9fbd521d048e361d957743e7b04c47a1fdf4aaae367d5ea4d120f2a62a997786",
+    "CHANGELOG.md": "8e21cdaca02495ddf8e967a9515cf0708ab4462200db50e69924c1346a22a8ba",
     "icon.svg": "99b6b0b447aca91d1e982e5ed8c9cf01ccb7f4de167232d208183bf31d831cf4",
     "scripts/docs-exec.sh": "4b1e551c944b0badb98cbe330a139476516b44eb0a396a1cfc2f21edd2617c46",
-    "flock.skill.json": "8c32c686a14f96a723cc7edddb35f0b5745249458323e0c9c3592364b730a420",
+    "flock.skill.json": "2d942f2e6a439bdc45c23a743ff46c138daef2c866d44fefe2bbca399c7c0c92",
     "instructions.md": "ce395a73a2dd26865cd4fe64a6cae545a178ff7f15a58bc6c9634b2b5ff109d0"
   }
 }

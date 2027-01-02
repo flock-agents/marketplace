@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-31T16:03:24.651Z",
+  "generatedAt": "2027-01-02T20:04:11.550Z",
   "sourceVersion": "1.0.8-beta.1",
   "sourceTag": "google-calendar-v1.0.8-beta.1",
   "files": {
-    "CHANGELOG.md": "3aa48ea9da09fcb3ac17365f8599205ceb6052deff46a1250457725a77e537f6",
+    "CHANGELOG.md": "cbd00e36d56ba851f547a7c3069c5d5d633d2e5ced70cc2370abe48d00afb614",
     "icon.svg": "0096e1f8eda91794a3c75f608a4df8cea5f6a57f31079a35936698266ee5fcd2",
     "scripts/calendar-exec.sh": "ee9c0e623eff4e13f427cdd384a7b73086642bbbd0836fccfd45e0fe8d3fd921",
-    "flock.skill.json": "1d4b942ec09d8f376ed70819ebfa729fe3caf61ae922b4f2aae584b1d592c574",
+    "flock.skill.json": "83b14d6ebe274d6c6fbe2adf1b8570e4c56b5f70fde019361b5ec6a427535d5f",
     "instructions.md": "d9b81057bcdd142671b8340344dd5303049e4eadf312982e007394cf4676f6b6"
   }
 }

@@ -1,11 +1,12 @@
 # Changelog
 
-## 1.6.17-beta.1
+## 1.6.17-beta.2
 
-Needs Flock 0.37.6-beta.1.
+Needs Flock 0.38.0-beta.3.
 
-- Works through Google's own sign-in: connect Google for Gmail once, on Google's page. Every function then runs on Google's API, by Flock itself.
+- Works through Google's own sign-in: log in to Google once, on Google's page, and allow Gmail there. Every function then runs on Google's API, by Flock itself.
 - The instructions are shorter and follow what the functions now do.
+- Writing a mail with big attachments has up to 10 minutes.
 
 ## 1.6.15
 
